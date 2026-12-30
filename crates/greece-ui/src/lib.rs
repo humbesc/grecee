@@ -2,10 +2,10 @@
 //!
 //! This crate intentionally does not depend on `greece-core`.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn crate_compiles() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+pub mod i18n;
+pub mod theme;
+
+pub use i18n::{I18n, I18nError};
+pub use theme::{
+    Metrics, Theme, ThemeContextExt, ThemeCrossfade, ThemeOverrides, ThemeState, set_theme,
+};

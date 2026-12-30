@@ -1350,6 +1350,7 @@ dependencies = [
  "fluent-langneg",
  "gpui",
  "intl-memoizer",
+ "log",
  "proptest",
  "unic-langid",
 ]
