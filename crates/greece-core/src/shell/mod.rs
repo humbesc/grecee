@@ -1,0 +1,66 @@
+//! Shells, regions, and responsive panel layout.
+//!
+//! A [`Shell`] is the full-window layout for the active screen. Built-in
+//! shells are [`WorkspaceShell`] (panels around a content area) and
+//! [`FullscreenShell`] (a single content region). Every shell publishes a
+//! [`LayoutContext`] each frame so screens can read the content-area geometry
+//! without knowing which shell is active.
+
+mod fullscreen;
+mod identity;
+mod panel;
+mod region;
+mod workspace;
+
+#[cfg(test)]
+mod tests;
+
+pub use fullscreen::FullscreenShell;
+pub use identity::{Footing, ShellId, TitleBarOptions};
+pub use panel::{Panel, PanelSpring};
+pub use region::{BehaviorMap, Region, RegionBehavior, RegionGeometry, ShellGeometry};
+pub use workspace::WorkspaceShell;
+
+use crate::layout::LayoutContext;
+use crate::room::Breakpoints;
+use crate::routing::{self, RouterHandle};
+use gpui::{AnyView, App, Context, Render, Window};
+
+/// A full-window layout that owns the active screen.
+pub trait Shell: Render {
+    /// Stable identity used by screen registrations.
+    ///
+    /// Built-in shells override this. Custom shells that are registered under
+    /// a `#[route(shell = "...")]` name should override it as well, or use
+    /// `App::shell_named`.
+    fn id(&self) -> ShellId {
+        ShellId::DEFAULT
+    }
+
+    /// Chrome options drawn above this shell.
+    fn title_bar_options(&self, cx: &App) -> TitleBarOptions;
+
+    /// Reserved band at the foot of the shell.
+    fn footing(&self, window: &Window, cx: &App) -> Footing;
+
+    /// Replaces the content region's view.
+    fn set_content(&mut self, view: AnyView, cx: &mut Context<Self>);
+
+    /// Current geometry and navigation state.
+    fn layout_context(&self, window: &Window, cx: &App) -> LayoutContext;
+
+    /// Applies the app-level breakpoint configuration.
+    ///
+    /// Shells that lay out responsive regions can override this. The default
+    /// ignores the value.
+    fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut Context<Self>) {
+        let _ = (breakpoints, cx);
+    }
+}
+fn router_navigation(cx: &App) -> (bool, bool) {
+    if cx.try_global::<RouterHandle>().is_some() {
+        (routing::can_go_back(cx), routing::can_go_forward(cx))
+    } else {
+        (false, false)
+    }
+}

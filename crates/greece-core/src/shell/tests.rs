@@ -1,0 +1,388 @@
+use super::*;
+use crate::layout::{GpuiContextExt, LayoutContext};
+use crate::room::{Breakpoints, Room};
+use crate::routing::{self, AnyRoute, Route, RouteKey};
+use gpui::{
+    AnyView, App, AppContext, Context, Edges, Entity, IntoElement, Pixels, Render, Size, Styled,
+    TestAppContext, VisualTestContext, Window, div, px,
+};
+use proptest::prelude::*;
+use std::any::Any;
+
+const ROOMS: [Room; 4] = [Room::Narrow, Room::Regular, Room::Wide, Room::Spacious];
+
+struct TestPanel;
+
+impl Render for TestPanel {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full()
+    }
+}
+
+fn panel(cx: &mut gpui::App) -> Panel {
+    Panel::new(cx.new(|_| TestPanel))
+}
+
+fn test_shell(
+    viewport_width: f32,
+    left_size: f32,
+    configure: impl FnOnce(WorkspaceShell) -> WorkspaceShell,
+    cx: &mut TestAppContext,
+) -> (Entity<WorkspaceShell>, VisualTestContext) {
+    let shell = cx.update(|cx| {
+        let shell = configure(
+            WorkspaceShell::new().region(Region::Left, panel(cx).inline_size(px(left_size))),
+        );
+        let content = cx.new(|_| TestPanel);
+        shell.content(content)
+    });
+
+    let window = cx.open_window(Size::new(px(viewport_width), px(800.0)), |_, _| shell);
+    let shell = window.entity(cx).expect("shell root entity");
+    let visual = VisualTestContext::from_window(window.into(), cx);
+    (shell, visual)
+}
+
+fn read_layout(cx: &mut VisualTestContext) -> LayoutContext {
+    cx.update(|_, cx| cx.global::<LayoutContext>().clone())
+}
+
+#[test]
+fn shell_ids_are_name_based() {
+    let workspace = ShellId::default();
+    assert_eq!(workspace, ShellId::from_name("Workspace"));
+    assert_eq!(workspace.name(), "Workspace");
+    assert_eq!(workspace, workspace.clone());
+
+    let fullscreen = ShellId::from_name("Fullscreen");
+    assert_ne!(workspace, fullscreen);
+    assert_eq!(fullscreen.as_str(), "Fullscreen");
+}
+
+#[test]
+fn behavior_map_falls_back_to_visible() {
+    let map = BehaviorMap::new();
+    assert_eq!(map.get(Region::Left, Room::Narrow), RegionBehavior::Visible);
+    assert_eq!(
+        map.layout_width(Region::Left, Room::Narrow, px(200.0)),
+        Some(px(200.0))
+    );
+}
+
+fn behavior_strategy() -> impl Strategy<Value = RegionBehavior> {
+    prop_oneof![
+        Just(RegionBehavior::Visible),
+        (0.0f32..800.0).prop_map(|width| RegionBehavior::Collapsed(px(width))),
+        Just(RegionBehavior::Overlay),
+        Just(RegionBehavior::Hidden),
+    ]
+}
+
+// Feature: greece-framework, Property 4: RegionBehavior completeness
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn region_behavior_completeness(
+        behaviors in prop::collection::vec(
+            behavior_strategy(),
+            Region::ALL.len() * ROOMS.len(),
+        ),
+        declared in 0.0f32..2000.0,
+    ) {
+        let mut map = BehaviorMap::new();
+        for (region_index, region) in Region::ALL.into_iter().enumerate() {
+            for (room_index, room) in ROOMS.into_iter().enumerate() {
+                map.set(region, room, behaviors[region_index * ROOMS.len() + room_index]);
+            }
+        }
+
+        for (region_index, region) in Region::ALL.into_iter().enumerate() {
+            for (room_index, room) in ROOMS.into_iter().enumerate() {
+                let behavior = behaviors[region_index * ROOMS.len() + room_index];
+                prop_assert_eq!(map.get(region, room), behavior);
+
+                let expected = match behavior {
+                    RegionBehavior::Visible => Some(px(declared)),
+                    RegionBehavior::Collapsed(width) => Some(width),
+                    RegionBehavior::Overlay => Some(px(0.0)),
+                    RegionBehavior::Hidden => None,
+                };
+                prop_assert_eq!(map.layout_width(region, room, px(declared)), expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn workspace_defaults_to_narrow_overlay() {
+    let behaviors = BehaviorMap::new().at(Region::Left, Room::Narrow, RegionBehavior::Overlay);
+    assert_eq!(
+        behaviors.get(Region::Left, Room::Narrow),
+        RegionBehavior::Overlay
+    );
+    assert_eq!(
+        behaviors.get(Region::Left, Room::Regular),
+        RegionBehavior::Visible
+    );
+}
+
+#[gpui::test]
+fn workspace_publishes_layout_for_each_room(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (_, mut visual) = test_shell(1400.0, 240.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Spacious);
+    assert_eq!(layout.content_width, px(1160.0));
+    assert_eq!(layout.safe_insets.left, px(240.0));
+
+    visual.simulate_resize(Size::new(px(1000.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Wide);
+    assert_eq!(layout.content_width, px(760.0));
+    assert_eq!(layout.safe_insets.left, px(240.0));
+
+    visual.simulate_resize(Size::new(px(720.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Regular);
+    assert_eq!(layout.content_width, px(480.0));
+    assert_eq!(layout.safe_insets.left, px(240.0));
+
+    visual.simulate_resize(Size::new(px(400.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Narrow);
+    assert_eq!(layout.content_width, px(400.0));
+    assert_eq!(layout.safe_insets.left, px(0.0));
+}
+
+#[gpui::test]
+fn region_behavior_changes_with_room(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let behaviors = BehaviorMap::new()
+        .at(Region::Left, Room::Narrow, RegionBehavior::Overlay)
+        .at(
+            Region::Left,
+            Room::Regular,
+            RegionBehavior::Collapsed(px(48.0)),
+        )
+        .at(Region::Left, Room::Wide, RegionBehavior::Visible)
+        .at(Region::Left, Room::Spacious, RegionBehavior::Visible);
+
+    let (_, mut visual) = test_shell(700.0, 240.0, |shell| shell.behaviors(behaviors), cx);
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Regular);
+    assert_eq!(layout.safe_insets.left, px(48.0));
+    assert_eq!(layout.content_width, px(652.0));
+
+    visual.simulate_resize(Size::new(px(400.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Narrow);
+    assert_eq!(layout.safe_insets.left, px(0.0));
+    assert_eq!(layout.content_width, px(400.0));
+
+    visual.simulate_resize(Size::new(px(1000.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Wide);
+    assert_eq!(layout.safe_insets.left, px(240.0));
+    assert_eq!(layout.content_width, px(760.0));
+}
+
+#[gpui::test]
+fn room_uses_content_width_not_viewport_width(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let behaviors = BehaviorMap::new()
+        .at(Region::Left, Room::Narrow, RegionBehavior::Visible)
+        .at(Region::Left, Room::Regular, RegionBehavior::Visible)
+        .at(Region::Left, Room::Wide, RegionBehavior::Visible)
+        .at(Region::Left, Room::Spacious, RegionBehavior::Visible);
+
+    // Viewport 700 is Regular, but the 300px panel leaves 400px of content.
+    let (_, mut visual) = test_shell(700.0, 300.0, |shell| shell.behaviors(behaviors), cx);
+    visual.run_until_parked_with_frame();
+
+    visual.update(|_, cx| {
+        assert_eq!(cx.global::<LayoutContext>().room, Room::Narrow);
+        assert_eq!(cx.room(), Room::Narrow);
+        assert_eq!(cx.layout().content_width, px(400.0));
+        assert_eq!(cx.layout().safe_insets.left, px(300.0));
+    });
+}
+
+#[gpui::test]
+fn unregistered_regions_are_omitted(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| WorkspaceShell::new().content(cx.new(|_| TestPanel)));
+    let window = cx.open_window(Size::new(px(900.0), px(700.0)), |_, _| shell);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.content_width, px(900.0));
+    assert_eq!(layout.safe_insets, Edges::default());
+    assert_eq!(layout.room, Room::Wide);
+}
+
+#[gpui::test]
+fn layout_context_includes_router_flags(cx: &mut TestAppContext) {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum TestRoute {
+        Home,
+        Detail,
+    }
+
+    impl Route for TestRoute {
+        fn route_key(&self) -> RouteKey {
+            RouteKey::of::<Self>(match self {
+                TestRoute::Home => 0,
+                TestRoute::Detail => 1,
+            })
+        }
+    }
+
+    impl AnyRoute for TestRoute {
+        fn route_key(&self) -> RouteKey {
+            Route::route_key(self)
+        }
+
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+
+        fn into_any(self: Box<Self>) -> Box<dyn Any> {
+            self
+        }
+
+        fn eq_route(&self, other: &dyn AnyRoute) -> bool {
+            other.as_any().downcast_ref::<Self>() == Some(self)
+        }
+    }
+
+    cx.update(|cx| {
+        routing::init(cx);
+        routing::navigate(TestRoute::Home, cx);
+        routing::navigate(TestRoute::Detail, cx);
+    });
+
+    let (_, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert!(layout.can_go_back);
+    assert!(!layout.can_go_forward);
+}
+
+#[gpui::test]
+fn panel_open_close_is_driven_by_layout_width(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+    assert_eq!(read_layout(&mut visual).safe_insets.left, px(240.0));
+
+    shell.update(&mut visual, |shell, cx| {
+        shell.set_panel_open(Region::Left, false);
+        // Advance the spring deterministically before the next render.
+        for _ in 0..240 {
+            shell.advance_springs(1.0 / 60.0);
+        }
+        cx.notify();
+    });
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(0.0));
+    assert_eq!(layout.content_width, px(900.0));
+}
+
+#[gpui::test]
+fn panel_spring_drives_layout_width_not_transform(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+    assert_eq!(read_layout(&mut visual).safe_insets.left, px(240.0));
+
+    shell.update(&mut visual, |shell, cx| {
+        shell.set_panel_open(Region::Left, false);
+        for _ in 0..6 {
+            shell.advance_springs(1.0 / 60.0);
+        }
+        cx.notify();
+    });
+
+    let (width, spring) = visual.read(|cx| {
+        let shell = shell.read(cx);
+        (
+            shell.current_inline_size(Region::Left),
+            *shell.springs.get(&Region::Left).expect("panel spring"),
+        )
+    });
+    assert!(width > px(0.0));
+    assert!(width < px(240.0));
+    assert_eq!(spring.stiffness, PanelSpring::default().stiffness);
+    assert_eq!(spring.damping, PanelSpring::default().damping);
+    assert_eq!(spring.target, 0.0);
+
+    shell.update(&mut visual, |shell, cx| {
+        for _ in 0..240 {
+            shell.advance_springs(1.0 / 60.0);
+        }
+        cx.notify();
+    });
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(0.0));
+    assert_eq!(layout.content_width, px(900.0));
+}
+
+#[gpui::test]
+fn fullscreen_shell_uses_configured_breakpoints(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let breakpoints = Breakpoints::new(0.0, 700.0, 900.0, 1200.0);
+    let shell = cx.update(|cx| {
+        FullscreenShell::new()
+            .breakpoints(breakpoints)
+            .content(cx.new(|_| TestPanel))
+    });
+    let window = cx.open_window(Size::new(px(640.0), px(480.0)), |_, _| shell);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.content_width, px(640.0));
+    assert_eq!(layout.room, Room::Narrow);
+}
+
+#[gpui::test]
+fn fullscreen_shell_hides_chrome_and_fills_content(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| FullscreenShell::new().content(cx.new(|_| TestPanel)));
+    let window = cx.open_window(Size::new(px(640.0), px(480.0)), |_, _| shell);
+    let shell = window.entity(cx).expect("fullscreen shell");
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked_with_frame();
+
+    visual.update(|window, cx| {
+        let layout = cx.global::<LayoutContext>();
+        assert_eq!(layout.content_width, px(640.0));
+        assert_eq!(layout.room, Room::Regular);
+        assert_eq!(layout.safe_insets, Edges::default());
+
+        let shell = shell.read(cx);
+        assert_eq!(shell.title_bar_options(cx), TitleBarOptions::hidden());
+        assert_eq!(shell.footing(window, cx), Footing::zero());
+    });
+}
