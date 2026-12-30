@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-core store: Store, StoreDef, dependency ordering, GPUI globals, session-end events, and hooks.">
+    <title>Store and session - greece-core</title>
+    <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../../">User guide</a>
+                <a href="../../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">greece-core &middot; C4 component</p>
+            <h1>Store and session</h1>
+            <p class="lede">Stores are GPUI entities installed as globals before screens. Dependencies determine initialization order, and declared session-end hooks run through Root or a direct fallback.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#public-api">Public API</a>
+                <a class="button" href="#runtime-flow">Runtime flow</a>
+            </div>
+            <span class="version">store.rs &middot; dependency graph &middot; globals &middot; session end</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Store and session</strong>
+            <nav>
+                <a href="../">&larr; greece-core</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#component-view">Component view</a>
+                <a href="#public-api">Public API</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flow">Runtime flow</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../../">Maintainers</a><span aria-hidden="true">/</span><a href="../">greece-core</a><span aria-hidden="true">/</span><span aria-current="page">store</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>store.rs</code> owns registration records, stable dependency sorting, generic entity globals, and session-end notification. It does not know application store fields or business behavior. <code>#[derive(Store)]</code> generates the repetitive create/install/global wiring.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Depends on</th><th>Used for</th><th>Boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td>GPUI entities and globals</td><td>One registered entity per store type and global access from any context.</td><td>Stores are not screen-scoped and are initialized before screens.</td></tr>
+                            <tr><td><code>std::any::TypeId</code></td><td>Dependency declarations and deduplication.</td><td>Dependency ids must correspond to registered stores.</td></tr>
+                            <tr><td><code>app::Root</code></td><td>Normal session-end event subscriber.</td><td>Direct <code>end_session</code> fallback still runs hooks when no Root exists.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="doc-section" id="component-view">
+                <h2>Component view</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1000 400" role="img" aria-labelledby="store-title store-desc">
+                        <title id="store-title">Store and session component relationships</title>
+                        <desc id="store-desc">App collects StoreDefs. Store initialization sorts dependencies, installs entity globals and SessionEndHooks, and creates SessionEndHandle. End session notifies Root, which runs hooks.</desc>
+                        <defs>
+                            <marker id="arrow-store" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-code" x="35" y="50" width="240" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="155" y="90">StoreDef graph</text>
+                        <text class="c4-node-subtitle" x="155" y="118">[TypeId + deps + factory]</text>
+                        <rect class="c4-component" x="380" y="50" width="240" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="90">init_stores</text>
+                        <text class="c4-node-subtitle" x="500" y="118">[Stable topological sort]</text>
+                        <rect class="c4-component" x="725" y="50" width="240" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="845" y="90">Store globals</text>
+                        <text class="c4-node-subtitle" x="845" y="118">[Entity&lt;S&gt;]</text>
+                        <rect class="c4-component" x="380" y="255" width="240" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="295">SessionEndHooks</text>
+                        <text class="c4-node-subtitle" x="500" y="323">[Root or direct fallback]</text>
+                        <a href="../app/"><rect class="c4-component" x="725" y="255" width="240" height="100" rx="10"></rect><text class="c4-node-title" x="845" y="295">Root</text><text class="c4-node-subtitle" x="845" y="323">[SessionEndEvent subscriber]</text></a>
+                        <path class="c4-arrow" d="M275 100 L380 100" marker-end="url(#arrow-store)"></path>
+                        <path class="c4-arrow" d="M620 100 L725 100" marker-end="url(#arrow-store)"></path>
+                        <path class="c4-arrow" d="M500 150 L500 255" marker-end="url(#arrow-store)"></path>
+                        <path class="c4-arrow" d="M620 305 L725 305" marker-end="url(#arrow-store)"></path>
+                        <text class="c4-arrow-label" x="328" y="82">Sorts</text>
+                        <text class="c4-arrow-label" x="673" y="82">Creates</text>
+                        <text class="c4-arrow-label" x="566" y="211">Collects hooks</text>
+                        <text class="c4-arrow-label" x="673" y="287">Runs via</text>
+                    </svg>
+                    <figcaption>Store creation happens before Root exists; Root subscribes to the session emitter created after store initialization.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <h3>Registration and Store</h3>
+                <ul>
+                    <li><code>StoreDef { type_id, deps, factory, on_session_end }</code> is the erased registration record.</li>
+                    <li><code>Store: Sized + 'static</code> requires <code>create(cx) -&gt; Entity&lt;Self&gt;</code> and <code>install(cx, entity)</code>. Optional methods are <code>deps</code>, <code>has_session_end_hook</code>, <code>on_session_end</code>, <code>global</code>, and <code>store_def</code>.</li>
+                    <li><code>init_store::&lt;S&gt;(cx)</code> creates, installs, and also wraps the entity in <code>StoreEntity&lt;S&gt;</code> so generic <code>cx.store::&lt;S&gt;()</code> works.</li>
+                    <li><code>StoreEntity&lt;S&gt; { entity }</code> is a public GPUI global. <code>Store::global(cx)</code> clones its entity.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/store.rs#L17-L104">Registration and Store API</a>.</p>
+                <h3>Ordering</h3>
+                <p><code>topological_order(nodes)</code> returns input indices or a cycle path. Dependencies absent from the node set are ignored. <code>store_initialization_order(stores)</code> validates missing dependencies, deduplicates store types by first registration, and panics on missing stores or cycles.</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/store.rs#L106-L271">Topological sort and store ordering source</a>.</p>
+                <h3>Session-end</h3>
+                <ul>
+                    <li><code>SessionEndHooks::new</code>, <code>run</code>, <code>len</code>, and <code>is_empty</code>; hooks run in registration order.</li>
+                    <li><code>init_stores(cx, stores)</code> initializes and installs the hooks global; <code>init_session(cx)</code> creates or reuses the emitter.</li>
+                    <li><code>SessionEndHandle::entity</code> and <code>emit</code>; <code>SessionEndEvent</code> is the emitted value.</li>
+                    <li><code>end_session(cx)</code> emits through the handle. With Root present, Root runs hooks; without Root, the function invokes them directly.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/store.rs#L274-L386">Session-end API</a>.</p>
+                <h3>Generated API</h3>
+                <p><code>#[derive(Store)]</code> generates <code>S::global(cx)</code>, <code>S::update_global(cx, f)</code>, a per-type global wrapper, and <code>Store</code> create/install implementations. Optional attributes are <code>#[greece(init = "...")]</code> and <code>#[greece(on_session_end = "...")]</code>. <a href="../../greece-macros/#store">Macro details</a>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-core/
+  src/store.rs             StoreDef, StoreEntity, Store, init_store,
+                           topological_order, store_initialization_order,
+                           SessionEndHooks, SessionEndEvent/Handle,
+                           init_session, end_session, unit tests
+  src/app/mod.rs           App::store and startup init_stores/init_session
+  src/app/root.rs          SessionEndEvent subscription and hook execution
+  src/layout.rs            GpuiContextExt::store
+  tests/store_system.rs    Real Store derive integration, ordering,
+                           session behavior with and without Root
+crates/greece-macros/
+  src/store.rs             Store derive and greece attribute parsing</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/store.rs">Open store.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/tests/store_system.rs">Integration tests</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flow">
+                <h2>Initialization and session runtime flow</h2>
+                <h3>Initialization</h3>
+                <ol>
+                    <li><code>App::store::&lt;S&gt;()</code> pushes <code>S::store_def()</code>. The record contains the store type, dependency type ids, a factory that calls <code>init_store</code>, and an optional session hook.</li>
+                    <li><code>store_initialization_order</code> first checks that every declared dependency exists. It removes duplicate registrations by type, retaining the first position, then performs a stable topological sort over the remaining records.</li>
+                    <li><code>init_stores</code> invokes factories in that order. Each factory calls <code>S::create</code>, <code>S::install</code>, and installs the generic <code>StoreEntity&lt;S&gt;</code> wrapper.</li>
+                    <li>Hooks are collected in initialization order and installed in <code>SessionEndHooks</code>. App then calls <code>init_session</code> and later subscribes Root to its event.</li>
+                </ol>
+                <h3>Session end</h3>
+                <ol>
+                    <li>Application code calls <code>end_session(cx)</code>. This initializes/reuses <code>SessionEndHandle</code> and emits <code>SessionEndEvent</code>.</li>
+                    <li>When Root exists, its subscription runs <code>SessionEndHooks::run</code> and notifies GPUI. The direct fallback is skipped to avoid running hooks twice.</li>
+                    <li>Without Root, <code>end_session</code> clones the hooks global and runs it directly. A derived store's hook retrieves its entity with <code>S::global</code> and updates it.</li>
+                </ol>
+                <p class="source-note"><code>SessionEndHandle</code> emission is synchronous; the fallback check uses <code>Root::try_global</code>. Do not call <code>SessionEndHooks::run</code> yourself after <code>end_session</code>.</p>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li><strong>Preferred:</strong> derive <code>Store</code> on a non-generic struct. Without <code>init</code>, the type must implement <code>Default</code>; a custom constructor receives <code>&amp;mut Context&lt;Self&gt;</code> through GPUI's <code>cx.new</code>.</li>
+                    <li><strong>Dependencies:</strong> implement <code>Store::deps()</code> manually, or extend the derive if generated dependency declarations are added later. Missing and cyclic dependencies fail during startup with diagnostics.</li>
+                    <li><strong>Session cleanup:</strong> use <code>#[greece(on_session_end = "clear")]</code> for a method on the store, or a qualified path. A single-segment name is invoked as <code>self.clear(&amp;mut Context)</code>; a path is invoked as a function with <code>(&amp;mut store, &amp;mut Context)</code>.</li>
+                    <li><strong>Manual implementation:</strong> implement <code>create</code> and <code>install</code>, then rely on default <code>store_def</code>. Override <code>has_session_end_hook</code> as well as <code>on_session_end</code> when the hook should be collected.</li>
+                    <li><strong>Access:</strong> use derived <code>S::global</code>/<code>S::update_global</code>, trait <code>Store::global</code>, or <code>cx.store::&lt;S&gt;()</code> through <code>GpuiContextExt</code>.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <ul>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/store.rs#L390-L513">Store unit tests</a> cover stable ordering, dependency-first initialization, duplicate registration, missing dependencies, cycle paths, and repeated cycle nodes.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/tests/store_system.rs"><code>store_system.rs</code></a> checks the same global entity across calls, direct session hooks without Root, Root subscription, one-time initialization, and dependency order with real derives.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/tests/derive_macros.rs#L481-L561">Macro tests</a> verify global reads/mutations, conditional session hooks, and custom constructors.</li>
+                </ul>
+                <pre><code>cargo test -p greece-core store::tests
+cargo test -p greece-core --test store_system
+cargo test -p greece-macros store_</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>greece-core &middot; Store and session</p>
+            <div class="footer-links">
+                <a href="../">greece-core</a>
+                <a href="../app/">App and Root</a>
+                <a href="../shell/#layout-room">Layout</a>
+                <a href="../../greece-macros/#store">Store derive</a>
+                <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/store.rs">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-core screen: Screen, ScreenReg, lifecycle bridge, lazy and eager creation, persistence, and destruction.">
+    <title>Screen - greece-core</title>
+    <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../../">User guide</a>
+                <a href="../../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">greece-core &middot; C4 component</p>
+            <h1>Screen</h1>
+            <p class="lede">A screen is a route's page-sized GPUI entity. Registrations are type-erased, creation is lazy by default, and views persist after their first navigation.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#public-api">Public API</a>
+                <a class="button" href="#runtime-flow">Lifecycle flow</a>
+            </div>
+            <span class="version">screen.rs &middot; ScreenReg &middot; ScreenLifecycle &middot; ScreenHandle</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Screen</strong>
+            <nav>
+                <a href="../">&larr; greece-core</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#component-view">Component view</a>
+                <a href="#public-api">Public API</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flow">Runtime flow</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../../">Maintainers</a><span aria-hidden="true">/</span><a href="../">greece-core</a><span aria-hidden="true">/</span><span aria-current="page">screen</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>screen.rs</code> separates renderable registration from typed lifecycle. <code>ScreenReg</code> is the erased record produced by <code>#[derive(Screen)]</code>; <code>ScreenHandle&lt;S&gt;</code> adapts a concrete <code>Screen</code> back into Root's object-safe <code>ScreenLifecycle</code> interface.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Depends on</th><th>Used for</th><th>Boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>routing::RouteKey</code></td><td>Associates a route variant with one screen registration.</td><td>Does not navigate or own history.</td></tr>
+                            <tr><td><code>shell::ShellId</code></td><td>Selects the shell that should host the screen.</td><td>Does not construct or position shells.</td></tr>
+                            <tr><td>GPUI <code>AnyView</code>, <code>Entity</code>, <code>Render</code></td><td>Type-erased view storage and typed lifecycle access.</td><td>Root owns creation timing and persistence.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/screen.rs#L1-L15">Module contract</a>.</p>
+            </section>
+
+            <section class="doc-section" id="component-view">
+                <h2>Component view</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1000 350" role="img" aria-labelledby="screen-title screen-desc">
+                        <title id="screen-title">Screen registration and lifecycle relationships</title>
+                        <desc id="screen-desc">Screen derive creates ScreenReg. App stores registrations, Root creates AnyView and optionally wraps it in ScreenHandle, which invokes typed Screen lifecycle.</desc>
+                        <defs>
+                            <marker id="arrow-screen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-code" x="30" y="120" width="225" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="142" y="160">ScreenReg</text>
+                        <text class="c4-node-subtitle" x="142" y="188">[key, shell, factory, eager]</text>
+                        <a href="../app/"><rect class="c4-component" x="388" y="120" width="225" height="105" rx="10"></rect><text class="c4-node-title" x="500" y="160">Root</text><text class="c4-node-subtitle" x="500" y="188">[Lazy creation + persistence]</text></a>
+                        <rect class="c4-code" x="745" y="35" width="225" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="857" y="75">ScreenHandle&lt;S&gt;</text>
+                        <text class="c4-node-subtitle" x="857" y="103">[ScreenLifecycle bridge]</text>
+                        <rect class="c4-code" x="745" y="215" width="225" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="857" y="255">Screen entity</text>
+                        <text class="c4-node-subtitle" x="857" y="283">[Render + lifecycle]</text>
+                        <path class="c4-arrow" d="M255 172 L388 172" marker-end="url(#arrow-screen)"></path>
+                        <path class="c4-arrow" d="M613 155 L745 100" marker-end="url(#arrow-screen)"></path>
+                        <path class="c4-arrow" d="M857 140 L857 215" marker-end="url(#arrow-screen)"></path>
+                        <text class="c4-arrow-label" x="322" y="154">Registers</text>
+                        <text class="c4-arrow-label" x="668" y="112">route_with only</text>
+                        <text class="c4-arrow-label" x="918" y="182">Updates entity</text>
+                    </svg>
+                    <figcaption>A factory produces an AnyView. A typed lifecycle bridge exists only when the registration is made with App::route_with.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <h3><code>Screen</code></h3>
+                <p><code>Screen: Render</code> has associated type <code>Route: Route</code>. All lifecycle methods default to no-ops except <code>loading</code>, which returns false. Implement <code>init</code>, <code>set_active</code>, <code>set_inactive</code>, <code>loading</code>, and <code>refresh</code> only when the screen needs them.</p>
+                <p class="signature">trait Screen: Render {<br>&nbsp;&nbsp;type Route: Route;<br>&nbsp;&nbsp;fn init(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;);<br>&nbsp;&nbsp;fn set_active(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;);<br>&nbsp;&nbsp;fn set_inactive(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;);<br>&nbsp;&nbsp;fn loading(&amp;self, cx: &amp;App) -&gt; bool;<br>&nbsp;&nbsp;fn refresh(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;);<br>}</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/screen.rs#L21-L55">Screen trait source</a>.</p>
+                <h3><code>ScreenReg</code> and <code>ScreenLifecycle</code></h3>
+                <ul>
+                    <li><code>ScreenReg { key, shell, factory, eager }</code> has public fields. <code>ScreenReg::new(key, shell, factory)</code> creates a lazy registration; <code>.eager(bool)</code> changes the startup policy.</li>
+                    <li><code>ScreenLifecycle</code> is the object-safe method set Root stores: <code>init</code>, <code>set_active</code>, <code>set_inactive</code>, <code>loading</code>, and <code>refresh</code>, all taking GPUI's <code>App</code> context rather than a typed entity context.</li>
+                    <li><code>ScreenHandle::new(entity, view)</code> stores both typed entity and erased view. Accessors are <code>entity()</code> and <code>view()</code>. Its <code>ScreenLifecycle</code> implementation forwards each call to the typed <code>Screen</code>.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/screen.rs#L57-L157">ScreenReg, ScreenLifecycle, and ScreenHandle source</a>.</p>
+                <h3>Generated API</h3>
+                <p><code>#[derive(Screen)]</code> adds <code>ScreenType::factory(cx) -&gt; AnyView</code> and <code>ScreenType::screen_reg() -&gt; ScreenReg</code>. <code>#[screen(route = ...)]</code> is required; optional arguments are <code>shell</code>, <code>eager</code>, and <code>init</code>. <a href="../../greece-macros/#screen">See generated behavior</a>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-core/
+  src/screen.rs          Screen trait, ScreenReg, ScreenLifecycle,
+                         ScreenHandle and forwarding implementation
+  src/app/root.rs        ensure_screen, transition_to, remove_screen,
+                         Root::screen_view/screen_entity/key_for_screen
+  src/app/mod.rs         App::route and App::route_with registration
+  src/app/tests.rs       Lazy/eager creation and lifecycle behavior
+  tests/macro_contract.rs
+                         Generated ScreenReg and AnyView factory contract
+crates/greece-macros/
+  src/screen.rs          screen attribute parsing and token generation</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/screen.rs">Open screen.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/root.rs#L167-L262">Root creation and transition code</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flow">
+                <h2>Lifecycle runtime flow</h2>
+                <ol>
+                    <li><code>App::route(reg)</code> stores key, shell, factory, and eager policy. <code>App::route_with::&lt;S&gt;(reg)</code> also stores a lifecycle factory and the concrete screen <code>TypeId</code>.</li>
+                    <li>During startup, Root registers every key with an empty view slot. It creates only registrations marked eager by calling the same <code>ensure_screen</code> path used at runtime.</li>
+                    <li>On first navigation, Root invokes <code>ScreenReg.factory</code>. The derived factory constructs the screen with <code>Default::default()</code> or the <code>init</code> constructor and wraps the new entity as <code>AnyView</code>.</li>
+                    <li>If a lifecycle factory exists, Root downcasts the <code>AnyView</code> to the declared screen type and calls <code>Screen::init</code> once. A type mismatch panics rather than silently losing lifecycle calls.</li>
+                    <li>The view is inserted into Root's map. Subsequent navigation reuses it; leaving calls <code>set_inactive</code>, arriving calls <code>set_active</code>.</li>
+                    <li><code>Root::reload</code> calls <code>refresh</code> only when <code>loading</code> is false. <code>destroy_screen::&lt;S&gt;</code> removes both view and lifecycle so the next navigation constructs a fresh entity.</li>
+                </ol>
+                <div class="callout neutral">
+                    <p><strong>Lifecycle requirement:</strong> <code>App::route</code> alone renders the screen but does not invoke typed <code>Screen</code> lifecycle methods. Register through <code>App::route_with::&lt;S&gt;</code> when those callbacks are required.</p>
+                </div>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li>Implement <code>Screen</code> and GPUI <code>Render</code>, then derive <code>Screen</code> for registration. Use <code>#[screen(init = "Constructor::new")]</code> when construction needs context; the function is called as <code>init(cx)</code>.</li>
+                    <li>Use <code>#[screen(eager)]</code> or <code>#[screen(eager = true)]</code> when startup must create the entity before first navigation. The default is lazy.</li>
+                    <li>Override the shell per screen with <code>#[screen(shell = "Fullscreen")]</code>. Without it, the route variant's shell is used; without that, the default shell.</li>
+                    <li>Build a registration manually with <code>ScreenReg::new</code> and any <code>Fn(&amp;mut App) -&gt; AnyView + 'static</code>. Use <code>App::route_with</code> only when the factory's entity type matches <code>S</code>.</li>
+                    <li>Read typed screen entities from application code with <code>Root::screen_entity::&lt;S&gt;(key)</code>, or find a key with <code>Root::key_for_screen::&lt;S&gt;()</code>.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <ul>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/tests.rs#L222-L410">App tests</a> cover lazy creation, <code>init</code>, active/inactive counts, reuse across navigation, eager creation, destruction/recreation, refresh, and loading suppression.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/tests/macro_contract.rs#L42-L70"><code>macro_contract.rs</code></a> verifies generated <code>ScreenReg</code> key/shell/eager fields and that the factory returns the declared entity type.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/tests/derive_macros.rs#L393-L460">Macro tests</a> cover default shell, explicit shell, route-inherited shell, eager, default construction, and custom constructors.</li>
+                </ul>
+                <pre><code>cargo test -p greece-core app::tests
+cargo test -p greece-core --test macro_contract
+cargo test -p greece-macros screen_</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>greece-core &middot; Screen</p>
+            <div class="footer-links">
+                <a href="../">greece-core</a>
+                <a href="../app/">App and Root</a>
+                <a href="../routing/">Routing</a>
+                <a href="../../greece-macros/#screen">Screen derive</a>
+                <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/screen.rs">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

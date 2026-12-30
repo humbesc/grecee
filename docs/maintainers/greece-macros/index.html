@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-macros: Route, Screen, and Store derives, generated APIs, call-site core contract, expansion flow, and tests.">
+    <title>greece-macros - Greece maintainer guide</title>
+    <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../">User guide</a>
+                <a href="../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">C4 container &middot; Procedural macro</p>
+            <h1>greece-macros</h1>
+            <p class="lede">Compile-time registration for routes, screens, and stores. The macros emit ordinary Rust against the public greece-core API; they have no runtime or dependency on core.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#components">Expansion map</a>
+                <a class="button" href="#public-api">Public API</a>
+            </div>
+            <span class="version">Route &middot; Screen &middot; Store &middot; proc-macro2 + quote + syn</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>greece-macros</strong>
+            <nav>
+                <a href="../">&larr; Maintainer overview</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#components">C4 component diagram</a>
+                <a href="#public-api">Public API</a>
+                <a href="#route">Route derive</a>
+                <a href="#screen">Screen derive</a>
+                <a href="#store">Store derive</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flows">Expansion flow</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../">Maintainers</a><span aria-hidden="true">/</span><span aria-current="page">greece-macros</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>greece-macros</code> is a compile-time-only container. Its three proc-macro entry points parse Rust declarations and emit implementations. The generated code names <code>::greece_core::...</code>, which is why applications currently list <code>greece-core</code> as a direct dependency even when using the facade.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Direction</th><th>Dependency</th><th>Reason and boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td>Incoming</td><td><code>greece</code> facade and application crates</td><td>The facade re-exports the derives as <code>greece::Route</code>, <code>Screen</code>, and <code>Store</code> or through <code>greece::macros</code>.</td></tr>
+                            <tr><td>Compile-time</td><td><code>proc-macro2</code>, <code>quote</code>, <code>syn</code> (full)</td><td>Token construction, parsing, spans, and diagnostics.</td></tr>
+                            <tr><td>Generated call-site</td><td><code>greece-core</code> public API</td><td>Expansion targets routing traits, <code>ScreenReg</code>, shell ids, <code>Store</code>, and re-exported <code>gpui</code> types.</td></tr>
+                            <tr><td>Forbidden</td><td>Core or UI as Cargo dependencies</td><td>No runtime library, no global state, and no dependency cycle.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/Cargo.toml">Cargo manifest</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/lib.rs#L1-L105">Call-site contract documented in lib.rs</a>.</p>
+            </section>
+
+            <section class="doc-section" id="components">
+                <h2>C4 component diagram</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1100 530" role="img" aria-labelledby="macro-title macro-desc">
+                        <title id="macro-title">greece-macros expansion map</title>
+                        <desc id="macro-desc">Route, Screen, and Store derive entry points parse declarations and emit implementations against greece-core routing, screen, store, shell, and gpui APIs at the application call site.</desc>
+                        <defs>
+                            <marker id="arrow-macros" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-boundary" x="20" y="20" width="1060" height="490" rx="12"></rect>
+                        <text class="c4-arrow-label" x="550" y="48">greece-macros [Compile-time container]</text>
+                        <rect class="c4-component" x="55" y="80" width="245" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="177" y="120">derive Route</text>
+                        <text class="c4-node-subtitle" x="177" y="148">[route.rs expansion]</text>
+                        <rect class="c4-component" x="55" y="215" width="245" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="177" y="255">derive Screen</text>
+                        <text class="c4-node-subtitle" x="177" y="283">[screen.rs expansion]</text>
+                        <rect class="c4-component" x="55" y="350" width="245" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="177" y="390">derive Store</text>
+                        <text class="c4-node-subtitle" x="177" y="418">[store.rs expansion]</text>
+                        <rect class="c4-code" x="430" y="215" width="240" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="550" y="255">Generated Rust</text>
+                        <text class="c4-node-subtitle" x="550" y="283">[Application call site]</text>
+                        <a href="../greece-core/routing/"><rect class="c4-component" x="800" y="70" width="245" height="90" rx="10"></rect><text class="c4-node-title" x="922" y="107">routing + shell</text><text class="c4-node-subtitle" x="922" y="134">[greece-core API]</text></a>
+                        <a href="../greece-core/screen/"><rect class="c4-component" x="800" y="215" width="245" height="90" rx="10"></rect><text class="c4-node-title" x="922" y="252">screen + gpui</text><text class="c4-node-subtitle" x="922" y="279">[ScreenReg / AnyView]</text></a>
+                        <a href="../greece-core/store/"><rect class="c4-component" x="800" y="360" width="245" height="90" rx="10"></rect><text class="c4-node-title" x="922" y="397">store + gpui</text><text class="c4-node-subtitle" x="922" y="424">[Store / Entity / Global]</text></a>
+                        <path class="c4-arrow" d="M300 130 L430 245" marker-end="url(#arrow-macros)"></path>
+                        <path class="c4-arrow" d="M300 265 L430 265" marker-end="url(#arrow-macros)"></path>
+                        <path class="c4-arrow" d="M300 400 L430 285" marker-end="url(#arrow-macros)"></path>
+                        <path class="c4-arrow" d="M670 245 L800 125" marker-end="url(#arrow-macros)"></path>
+                        <path class="c4-arrow" d="M670 265 L800 265" marker-end="url(#arrow-macros)"></path>
+                        <path class="c4-arrow" d="M670 285 L800 400" marker-end="url(#arrow-macros)"></path>
+                        <text class="c4-arrow-label" x="349" y="184">Emits</text>
+                        <text class="c4-arrow-label" x="724" y="179">Targets</text>
+                        <text class="c4-arrow-label" x="747" y="247">Targets</text>
+                        <text class="c4-arrow-label" x="715" y="374">Targets</text>
+                    </svg>
+                    <figcaption>All arrows describe compile-time token generation and subsequent Rust name resolution, not runtime library calls from the proc-macro crate.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Entry point</th><th>Accepted input</th><th>Attributes</th><th>Source</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>#[proc_macro_derive(Route, attributes(route))]</code></td><td>Non-generic enum; unit, tuple, and struct variants.</td><td><code>#[route(shell = "Name")]</code> per variant.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/lib.rs#L107-L125">lib.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/route.rs">route.rs</a></td></tr>
+                            <tr><td><code>#[proc_macro_derive(Screen, attributes(screen))]</code></td><td>Non-generic struct implementing <code>Render</code> and <code>Screen</code>.</td><td><code>route</code> required; <code>shell</code>, <code>eager</code>, <code>init</code> optional.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/lib.rs#L127-L144">lib.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/screen.rs">screen.rs</a></td></tr>
+                            <tr><td><code>#[proc_macro_derive(Store, attributes(greece))]</code></td><td>Non-generic struct.</td><td><code>#[greece(init = "...")]</code>, <code>#[greece(on_session_end = "...")]</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/lib.rs#L146-L152">lib.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/store.rs">store.rs</a></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>Each entry point parses a <code>DeriveInput</code> and converts <code>syn::Error</code> into compile-error tokens. Unsupported input kinds, generics, missing required arguments, duplicate attributes, and unknown keys produce spanned errors.</p>
+            </section>
+
+            <section class="doc-section" id="route">
+                <h2><code>#[derive(Route)]</code></h2>
+                <p>For each variant, expansion assigns a <code>RouteKey</code> using <code>TypeId::of::&lt;Self&gt;()</code> and the zero-based declaration index. Patterns handle unit, tuple, and named-field variants without requiring payload construction.</p>
+                <h3>Generated implementations</h3>
+                <ul>
+                    <li><code>Route::route_key</code> for the concrete value.</li>
+                    <li><code>RouteRegistration::route_entries</code> with <code>(RouteKey, "Enum::Variant")</code> pairs in declaration order.</li>
+                    <li><code>AnyRoute</code> with downcasting and equality via the concrete route type and value.</li>
+                    <li>Inherent <code>key()</code>, <code>shell()</code>, <code>shell_name()</code>, <code>route_entries()</code>, <code>route_keys()</code>, and <code>assert_registered(is_registered)</code>.</li>
+                </ul>
+                <p>A variant without <code>shell</code> uses <code>ShellId::default()</code> and returns <code>None</code> from <code>shell_name</code>. With an override, expansion calls <code>ShellId::from_name("Name")</code> and returns <code>Some("Name")</code>.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/route.rs#L7-L150">Generated route implementation</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/route.rs#L154-L192">Shell attribute parser</a>.</p>
+            </section>
+
+            <section class="doc-section" id="screen">
+                <h2><code>#[derive(Screen)]</code></h2>
+                <p><code>#[screen(route = AppRoute::Home)]</code> is required. The expression is evaluated inside <code>screen_reg()</code> as <code>__route</code>. Without a shell override, the screen inherits <code>__route.shell()</code>.</p>
+                <ul>
+                    <li><code>shell = "Name"</code> overrides the route's shell with <code>ShellId::from_name</code>.</li>
+                    <li><code>eager</code> or <code>eager = true|false</code> sets <code>ScreenReg.eager</code>. Default is false.</li>
+                    <li><code>init = "Path"</code> calls <code>Path(cx)</code> to construct the screen. Without it, the type must implement <code>Default</code>.</li>
+                </ul>
+                <h3>Generated inherent methods</h3>
+                <p><code>factory(cx: &amp;mut greece_core::gpui::App) -&gt; AnyView</code> constructs the entity with GPUI <code>AppContext::new</code>. <code>screen_reg() -&gt; greece_core::screen::ScreenReg</code> fills key, shell, factory, and eager flag.</p>
+                <p>The route expression's key comes from the <code>Route</code> trait. This is why the route value does not need to be a unit variant, but its type must satisfy the core route contract.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/screen.rs#L7-L91">Generated screen implementation</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/screen.rs#L94-L140">Screen attribute parser</a>.</p>
+            </section>
+
+            <section class="doc-section" id="store">
+                <h2><code>#[derive(Store)]</code></h2>
+                <p>The expansion emits a hidden per-type global wrapper, <code>global(cx)</code>, <code>update_global(cx, f)</code>, and a <code>greece_core::store::Store</code> implementation. The generic <code>StoreEntity&lt;S&gt;</code> wrapper installed by core remains the path used by <code>cx.store::&lt;S&gt;()</code>.</p>
+                <ul>
+                    <li>Without <code>init</code>, <code>create</code> uses <code>Default::default()</code>. With <code>#[greece(init = "Path")]</code>, it calls <code>Path(cx)</code> inside <code>cx.new</code>.</li>
+                    <li><code>install</code> stores the entity in the generated per-type global. <code>global</code> reads it; <code>update_global</code> mutates it.</li>
+                    <li><code>on_session_end = "method"</code> sets <code>has_session_end_hook() = true</code>. A single-segment method becomes <code>self.method(&amp;mut Context)</code>; a qualified path is invoked as <code>path(&amp;mut store, &amp;mut Context)</code>.</li>
+                    <li>The generated global type is public because GPUI globals require a reachable type, but it is marked <code>#[doc(hidden)]</code>.</li>
+                </ul>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/store.rs#L7-L112">Generated store implementation</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros/src/store.rs#L115-L154">Store attribute parser</a>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-macros/
+  src/
+    lib.rs       Proc-macro entry points and call-site contract comments
+    route.rs     Enum validation, variant patterns, Route/AnyRoute/
+                 RouteRegistration expansion, shell attribute parser
+    screen.rs    Struct validation, screen argument parser,
+                 factory and screen_reg expansion
+    store.rs     Struct validation, greece attribute parser,
+                 global wrapper and Store expansion
+  tests/
+    derive_macros.rs
+                 Self-contained stubs of the greece_core contract,
+                 expansion tests for all three derives</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros">Browse greece-macros at d50df47</a>. The test stubs intentionally mirror the required core surface so macro behavior is tested without making the proc-macro crate depend on core.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flows">
+                <h2>Expansion and startup flow</h2>
+                <ol>
+                    <li><strong>Parse:</strong> rustc invokes the selected derive with a <code>TokenStream</code>. <code>syn</code> parses a <code>DeriveInput</code>; <code>parse_macro_input!</code> handles malformed input.</li>
+                    <li><strong>Validate:</strong> expansion checks data kind and generics, then parses only its supported attributes. Duplicate, unknown, or missing required values become <code>syn::Error</code>s with spans.</li>
+                    <li><strong>Emit:</strong> <code>quote!</code> constructs trait impls and inherent methods using absolute <code>::greece_core::</code> and <code>::core::</code> paths.</li>
+                    <li><strong>Resolve:</strong> the application compiler resolves those paths against its direct <code>greece-core</code> dependency. At <code>0.1.0</code>, depending only on <code>greece</code> is insufficient for expansion.</li>
+                    <li><strong>Run:</strong> route derivation feeds the startup registration assertion; screen derivation produces <code>ScreenReg</code>; store derivation supplies the <code>Store</code> implementation used before screen creation.</li>
+                </ol>
+                <h3>Compile-time, not runtime</h3>
+                <p>The proc-macro crate is loaded by the compiler, not called by the application at runtime. Once expansion is complete, no greece-macros code runs in the application process.</p>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points and maintenance</h2>
+                <ul>
+                    <li><strong>Add an attribute:</strong> update the relevant parser and its accepted-key error message, generate the corresponding tokens, add valid and invalid expansion tests, and update the call-site contract comments in <code>lib.rs</code>.</li>
+                    <li><strong>Change core's generated surface:</strong> treat <code>greece-macros/src/lib.rs</code> as a compatibility checklist. Update core, macro output, local test stubs, and <code>greece-core/tests/macro_contract.rs</code> together.</li>
+                    <li><strong>Avoid path regressions:</strong> keep absolute <code>::greece_core::</code> paths in emitted code and keep <code>extern crate self as greece_core</code> plus <code>pub use gpui</code> in core.</li>
+                    <li><strong>Custom constructors:</strong> use <code>init = "Path"</code> on Screen or Store. Screen constructors receive the GPUI app context; Store constructors are called inside <code>cx.new</code> and receive <code>Context&lt;Self&gt;</code>.</li>
+                    <li><strong>Do not add runtime dependencies:</strong> validation belongs in expansion or generated trait implementations, not in code called by the proc-macro crate.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Suite</th><th>Behavior covered</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>derive_macros.rs</code> route tests</td><td>TypeId/variant keys, shell mapping, AnyRoute downcasting and equality, registration entries/order, successful assertion, panic naming a missing variant.</td></tr>
+                            <tr><td><code>derive_macros.rs</code> screen tests</td><td>Default, explicit, and route-inherited shell; eager; entity factory type; custom constructors.</td></tr>
+                            <tr><td><code>derive_macros.rs</code> store tests</td><td>Generated global reads and mutations, session hook only when declared, custom constructors.</td></tr>
+                            <tr><td><code>greece-core/tests/macro_contract.rs</code></td><td>Real core integration for ScreenReg shape, factory output, RouteRegistration entries and keys.</td></tr>
+                            <tr><td><code>greece/tests/end_to_end.rs</code></td><td>Facade re-exports of <code>greece::macros::Route</code>, <code>Screen</code>, and <code>Store</code> in a booting application.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>The macro test file defines local stubs for <code>greece_core</code>. This is intentional: the proc-macro crate stays independent while its expansion contract is tested. When core changes a shape the derive emits, update the stubs and then verify real integration through <code>macro_contract.rs</code>.</p>
+                <pre><code>cargo test -p greece-macros
+cargo test -p greece-core --test macro_contract
+cargo test -p greece --test end_to_end</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Greece 0.1.0 &middot; greece-macros container</p>
+            <div class="footer-links">
+                <a href="../">Maintainer overview</a>
+                <a href="../greece-core/routing/">Routing contract</a>
+                <a href="../greece-core/screen/">Screen contract</a>
+                <a href="../greece-core/store/">Store contract</a>
+                <a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-macros">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-ui: themes, metrics, Fluent localization, accessible components, styling, accessibility helpers, and headless AccessKit test support.">
+    <title>greece-ui - Greece maintainer guide</title>
+    <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../">User guide</a>
+                <a href="../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">C4 container &middot; Rust library</p>
+            <h1>greece-ui</h1>
+            <p class="lede">Theme-driven, localized, accessible GPUI primitives. The UI crate intentionally has no dependency on greece-core; the facade connects its two cross-crate extension points.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#components">Component map</a>
+                <a class="button" href="#public-api">Public API</a>
+            </div>
+            <span class="version">Theme &middot; Fluent &middot; accessible components &middot; AccessKit test support</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>greece-ui</strong>
+            <nav>
+                <a href="../">&larr; Maintainer overview</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#components">C4 component diagram</a>
+                <a href="#public-api">Public API</a>
+                <a href="#theme">Theme and cross-fade</a>
+                <a href="#i18n">Localization</a>
+                <a href="#component-api">Component builders</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flows">Runtime flows</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../">Maintainers</a><span aria-hidden="true">/</span><span aria-current="page">greece-ui</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>greece-ui</code> renders controls, resolves Fluent messages, and provides semantic/accessibility helpers. Components read theme tokens rather than hardcoded values. Its theme and localization APIs work independently of core, with process-wide callback slots for integration.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Direction</th><th>Dependency</th><th>Reason and boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td>Incoming</td><td><code>greece</code> facade, application crates</td><td>The facade re-exports UI types and installs the Fluent loader and cross-fade driver.</td></tr>
+                            <tr><td>Outgoing</td><td><code>gpui</code></td><td>Elements, entities, input, style, focus, roles, and AccessKit tree support.</td></tr>
+                            <tr><td>Outgoing</td><td><code>fluent-bundle</code>, <code>fluent-langneg</code>, <code>intl-memoizer</code>, <code>unic-langid</code></td><td>Concurrent Fluent bundles, locale negotiation, plural/category support, and BCP-47 parsing.</td></tr>
+                            <tr><td>Outgoing</td><td><code>log</code></td><td>Missing-key and formatting diagnostics.</td></tr>
+                            <tr><td>Feature</td><td><code>test-support</code> (default)</td><td>Enables <code>greece_ui::testing</code> and <code>gpui/test-support</code>. Disable default features to omit the helper module.</td></tr>
+                            <tr><td>Forbidden</td><td><code>greece-core</code></td><td>No normal or dev dependency. Use <code>set_crossfade_driver</code> and the facade's core-to-UI Fluent loader instead.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/Cargo.toml">Cargo manifest</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/lib.rs">Public crate root</a>.</p>
+            </section>
+
+            <section class="doc-section" id="components">
+                <h2>C4 component diagram</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1100 560" role="img" aria-labelledby="ui-title ui-desc">
+                        <title id="ui-title">greece-ui component map</title>
+                        <desc id="ui-desc">Components read Theme and Metrics and resolve labels through i18n. A11y helpers provide semantics, and testing inspects AccessKit output. Theme crossfade and Fluent directory registration are facade-connected extension points.</desc>
+                        <defs>
+                            <marker id="arrow-ui-container" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-boundary" x="20" y="20" width="1060" height="520" rx="12"></rect>
+                        <text class="c4-arrow-label" x="550" y="48">greece-ui [Container]</text>
+                        <a href="#theme"><rect class="c4-component" x="60" y="85" width="250" height="110" rx="10"></rect><text class="c4-node-title" x="185" y="125">Theme and Metrics</text><text class="c4-node-subtitle" x="185" y="153">[theme.rs]</text></a>
+                        <a href="#i18n"><rect class="c4-component" x="60" y="350" width="250" height="110" rx="10"></rect><text class="c4-node-title" x="185" y="390">Fluent resolver</text><text class="c4-node-subtitle" x="185" y="418">[i18n.rs + locales/]</text></a>
+                        <a href="#component-api"><rect class="c4-component" x="425" y="85" width="250" height="110" rx="10"></rect><text class="c4-node-title" x="550" y="125">UI builders</text><text class="c4-node-subtitle" x="550" y="153">[components/]</text></a>
+                        <rect class="c4-component" x="425" y="350" width="250" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="550" y="390">A11y and testing</text>
+                        <text class="c4-node-subtitle" x="550" y="418">[a11y.rs, testing.rs]</text>
+                        <rect class="c4-external" x="810" y="85" width="225" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="922" y="125">GPUI + AccessKit</text>
+                        <text class="c4-node-subtitle" x="922" y="153">[External library]</text>
+                        <rect class="c4-external" x="810" y="350" width="225" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="922" y="390">Fluent crates</text>
+                        <text class="c4-node-subtitle" x="922" y="418">[External libraries]</text>
+                        <path class="c4-arrow" d="M425 140 L310 140" marker-end="url(#arrow-ui-container)"></path>
+                        <path class="c4-arrow" d="M485 195 L260 350" marker-end="url(#arrow-ui-container)"></path>
+                        <path class="c4-arrow" d="M550 195 L550 350" marker-end="url(#arrow-ui-container)"></path>
+                        <path class="c4-arrow" d="M675 140 L810 140" marker-end="url(#arrow-ui-container)"></path>
+                        <path class="c4-arrow" d="M675 405 L810 405" marker-end="url(#arrow-ui-container)"></path>
+                        <path class="c4-arrow" d="M310 405 L810 405" marker-end="url(#arrow-ui-container)"></path>
+                        <text class="c4-arrow-label" x="367" y="122">Reads tokens</text>
+                        <text class="c4-arrow-label" x="340" y="278">Resolves labels</text>
+                        <text class="c4-arrow-label" x="606" y="280">Uses semantics</text>
+                        <text class="c4-arrow-label" x="742" y="122">Renders through</text>
+                        <text class="c4-arrow-label" x="742" y="387">Inspects</text>
+                        <text class="c4-arrow-label" x="548" y="450">Negotiates and formats</text>
+                    </svg>
+                    <figcaption>Runtime collaboration stays inside greece-ui and GPUI/Fluent. Cross-crate callbacks connect the facade without reversing the dependency direction.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <p>Public modules are <code>a11y</code>, <code>components</code>, <code>i18n</code>, and <code>theme</code>, plus <code>testing</code> when <code>test-support</code> is enabled. The crate root re-exports the common types and functions. Detailed APIs are grouped below.</p>
+                <h3>Theme exports</h3>
+                <p><code>Theme</code>, <code>ThemeOverrides</code>, <code>ThemeState</code>, <code>ThemeCrossfade</code>, <code>Metrics</code>, <code>ThemeContextExt</code>, <code>LIGHT_THEME</code>, <code>DARK_THEME</code>, <code>DEFAULT_CROSSFADE_DURATION</code>, <code>set_theme</code>, <code>set_crossfade_driver</code>, and <code>clear_crossfade_driver</code>. The driver type alias <code>CrossfadeDriver</code> is public in <code>theme</code>.</p>
+                <h3>Localization exports</h3>
+                <p><code>I18n</code>, <code>I18nError</code>, <code>FluentBundle</code>, <code>FluentArgs</code>, <code>FluentError</code>, <code>FluentResource</code>, <code>FluentValue</code>, <code>DEFAULT_LOCALE</code>, and <code>EN_US_FTL</code>. The <code>t!</code> macro is exported at crate root and resolves through the global resolver.</p>
+                <h3>Accessibility and components</h3>
+                <p><code>A11yList</code>/<code>ListA11y</code>, list helpers, <code>compound_id</code>, <code>compound_accessibility_id</code>, <code>focus_or_fallback</code>, <code>A11yListItemExt</code>; builders <code>Button</code>, <code>Checkbox</code>, <code>FocusTrap</code>, <code>Icon</code>, <code>Image</code>, <code>Label</code>, <code>Separator</code>, <code>Spinner</code>, <code>Switch</code>, <code>TextInput</code>/<code>Input</code>, <code>Tooltip</code>, plus <code>ButtonVariant</code>, <code>ControlState</code>, and <code>StateStyle</code>.</p>
+                <h3>Feature-gated testing</h3>
+                <p><code>A11yTree</code>, <code>A11yTreeSource</code>, <code>a11y_tree</code>, <code>a11y_tree_for_element</code>, and <code>accessibility_tree</code>.</p>
+            </section>
+
+            <section class="doc-section" id="theme">
+                <h2>Theme and cross-fade</h2>
+                <h3>Theme and Metrics</h3>
+                <ul>
+                    <li><code>Theme::light()</code>, <code>dark()</code>, <code>by_name("light"|"dark")</code>, <code>with_overrides</code>, and <code>register(cx)</code>. Public tokens include name, dark flag, metrics, surfaces, text, accent, destructive, success, warning, overlay, and focus colors.</li>
+                    <li><code>Metrics</code> has public spacing 0-6, radius, border, row/control height, and font-size fields. <code>spacing(step)</code> clamps unknown steps to spacing 6; <code>spacing_px(step)</code> returns <code>Pixels</code>.</li>
+                    <li><code>ThemeOverrides::new</code>, <code>apply_to(base)</code>, and alias <code>merge</code> replace only <code>Some</code> fields. Metrics is replaced as a whole when supplied.</li>
+                    <li><code>ThemeState { theme, generation, crossfade }</code> is the GPUI global. <code>set_theme(theme, cx)</code> increments generation, records the previous theme and a 180 ms cross-fade, installs the new state, and refreshes windows.</li>
+                </ul>
+                <h3>Context access</h3>
+                <p><code>ThemeContextExt</code> provides <code>theme()</code>, <code>metrics()</code>, <code>theme_state()</code>, <code>theme_generation()</code>, <code>theme_crossfade()</code>, <code>theme_crossfade_opacity()</code>, and <code>set_theme(theme)</code>. Before a theme is registered, theme access falls back to the built-in light theme and generation zero.</p>
+                <h3>Cross-fade driver</h3>
+                <p><code>ThemeCrossfade</code> exposes <code>generation</code>, <code>started_at</code>, <code>duration</code>, <code>from</code>, <code>progress</code>, <code>opacity</code>, <code>is_complete</code>, and <code>opacity_with(cx)</code>. The default easing is smooth-step. <code>set_crossfade_driver</code> installs a <code>Fn(&amp;App, &amp;ThemeCrossfade) -&gt; f32 + Send + Sync</code> callback; non-finite values fall back to local easing and finite values are clamped to 0..1.</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/theme.rs#L18-L460">Theme API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece/src/facade.rs#L18-L39">Facade driver installation</a>.</p>
+            </section>
+
+            <section class="doc-section" id="i18n">
+                <h2>Localization</h2>
+                <p><code>I18n::new</code> registers the embedded <code>en-US</code> framework bundle. Each locale owns a concurrent <code>FluentBundle</code>; adding resources overrides earlier messages, allowing applications to replace framework strings.</p>
+                <ul>
+                    <li><strong>Register:</strong> <code>register_ftl(locale, source)</code>, <code>register_ftl_file(path)</code>, and <code>register_ftl_dir(dir)</code>. File locale comes from the stem (<code>fr-CA.ftl</code>); directory registration reads sorted <code>*.ftl</code> files and returns a count.</li>
+                    <li><strong>Locale:</strong> <code>set_locale</code>, <code>set_locales</code>, <code>requested_locales</code>, <code>available_locales</code>, and <code>locale_chain</code>. An empty locale list is invalid.</li>
+                    <li><strong>Format:</strong> <code>format(key, args)</code> walks the negotiated chain, uses language-only fallback and en-US, returns the key for a missing message, and logs formatting warnings.</li>
+                    <li><strong>Global helpers:</strong> <code>i18n()</code>, <code>translate</code>, <code>set_locale</code>, <code>set_locales</code>, <code>register_ftl</code>, <code>register_ftl_file</code>, <code>register_ftl_dir</code>, <code>locale_chain</code>, and <code>available_locales</code>. Locks recover from poisoning instead of propagating it.</li>
+                    <li><strong>Errors:</strong> <code>I18nError::{InvalidLocale, InvalidResource, Io, MissingLocaleForPath}</code>.</li>
+                    <li><strong>Macro:</strong> <code>t!("key")</code> or <code>t!("key", name = value)</code> constructs <code>FluentArgs</code> and calls <code>i18n::translate</code>.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/i18n.rs#L18-L356">I18n API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/locales/en-US.ftl">Embedded en-US messages</a>.</p>
+            </section>
+
+            <section class="doc-section" id="component-api">
+                <h2>Component builders</h2>
+                <p>All component functions return a builder and an associated convenience function. Interactive builders accept <code>StateStyle</code>; component rendering reads <code>ThemeContextExt</code> for tokens. Labels and ARIA labels are separate options.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Types and function</th><th>Construction and common options</th><th>Source</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>Button</code>, <code>ButtonVariant</code>, <code>button(id, label)</code></td><td><code>Button::new</code>; <code>icon</code>, <code>variant</code>, <code>disabled</code>, <code>focus_handle</code>, <code>aria_label</code>, <code>style</code>, <code>on_click</code>, <code>text_color</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/button.rs#L121-L257">button.rs</a></td></tr>
+                            <tr><td><code>TextInput</code>, alias <code>Input</code>, <code>text_input(id, value)</code></td><td><code>placeholder</code>, <code>label</code>, <code>aria_label</code>, <code>disabled</code>, <code>focus_handle</code>, <code>style</code>, <code>on_change</code>, <code>on_input</code>, <code>on_submit</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/text_input.rs">text_input.rs</a></td></tr>
+                            <tr><td><code>Checkbox</code>, <code>checkbox(id, checked)</code></td><td><code>label</code>, <code>aria_label</code>, <code>disabled</code>, <code>focus_handle</code>, <code>style</code>, <code>on_change</code>, alias <code>on_toggle</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/checkbox.rs">checkbox.rs</a></td></tr>
+                            <tr><td><code>Switch</code>, <code>switch(id, on)</code></td><td><code>label</code>, <code>aria_label</code>, <code>disabled</code>, <code>focus_handle</code>, <code>style</code>, <code>on_change</code>, alias <code>on_toggle</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/switch.rs">switch.rs</a></td></tr>
+                            <tr><td><code>FocusTrap</code></td><td><code>new(id)</code>, <code>with_tab_stops</code>, <code>child</code>, <code>children</code>, <code>tab_stop</code>, <code>tab_stops</code>, <code>active</code>, <code>on_escape</code>, <code>focus_first</code>, <code>focus_last</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/focus_trap.rs">focus_trap.rs</a></td></tr>
+                            <tr><td><code>Icon</code>, <code>IconSource</code>, <code>icon(source)</code></td><td><code>new</code>, <code>with_id</code>, <code>id</code>, <code>size</code>, <code>color</code>, <code>aria_label</code>, alias <code>alt</code>. Sources convert from paths, strings, and GPUI <code>ImageSource</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/icon.rs">icon.rs</a></td></tr>
+                            <tr><td><code>Image</code>, <code>image(source)</code></td><td><code>new</code>, <code>with_id</code>, <code>id</code>, <code>width</code>, <code>height</code>, <code>size</code>, <code>object_fit</code>, <code>aria_label</code>, <code>alt</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/image.rs">image.rs</a></td></tr>
+                            <tr><td><code>Label</code>, <code>label(text)</code></td><td><code>new</code>, <code>with_id</code>, <code>id</code>, <code>color</code>, <code>size</code>, <code>text_size</code>, <code>weight</code>, <code>bold</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/label.rs">label.rs</a></td></tr>
+                            <tr><td><code>Separator</code>, <code>separator()</code></td><td><code>new</code>, <code>with_id</code>, <code>id</code>, <code>orientation</code>, <code>length</code>, <code>aria_label</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/separator.rs">separator.rs</a></td></tr>
+                            <tr><td><code>Spinner</code>, <code>spinner()</code></td><td><code>new</code>, <code>with_id</code>, <code>id</code>, <code>size</code>, <code>label</code>, <code>show_label</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/spinner.rs">spinner.rs</a></td></tr>
+                            <tr><td><code>Tooltip</code>, <code>tooltip(content)</code></td><td><code>new</code>, <code>with_id</code>, <code>id</code>, <code>child</code>, <code>trigger</code>, <code>open</code>, <code>delay</code>, <code>aria_label</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/tooltip.rs">tooltip.rs</a></td></tr>
+                            <tr><td><code>ControlState</code>, <code>StateStyle</code></td><td>Style layers for default, hover, pressed, and disabled states. <code>default</code>/<code>base</code>, <code>hover</code>/<code>hovered</code>, <code>pressed</code>/<code>active</code>, <code>disabled</code>, <code>resolve</code>, <code>for_state</code>, <code>overlay</code>.</td><td><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/components/style.rs">style.rs</a></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <h3>Accessibility helpers and test support</h3>
+                <p><code>compound_id(kind, stable_item_id)</code> creates a nested stable element id; <code>compound_accessibility_id</code> produces <code>kind/item</code>. <code>list_container</code>, <code>list_item</code>, and <code>A11yList</code> apply list roles, one-based positions, and set sizes. <code>A11yListItemExt::list_position</code> extends stateful elements. <code>focus_or_fallback</code> focuses a rendered primary handle or a fallback.</p>
+                <p><code>a11y_tree(view, cx)</code> enables GPUI's simulated accessibility client, draws one frame, and returns an owned AccessKit <code>A11yTree</code>. Lookup methods include <code>nodes</code>, <code>node</code>, <code>find_by_role</code>, <code>find_by_label</code>, <code>find_by_role_and_label</code>, <code>find_by_author_id</code>, <code>contains_role_and_label</code>, <code>focused_node</code>, and <code>summary</code>. <code>a11y_tree_for_element</code> hosts a one-off element.</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/a11y.rs">a11y.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui/src/testing.rs">testing.rs</a>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-ui/
+  src/
+    lib.rs                 Public modules, feature gates, re-exports
+    theme.rs               Theme, Metrics, overrides, ThemeState,
+                           cross-fade state and driver, ThemeContextExt
+    i18n.rs                I18n, errors, global resolver, t! macro
+    a11y.rs                Stable compound ids, list semantics, focus helper
+    testing.rs             Feature-gated AccessKit tree capture/inspection
+    components/
+      mod.rs               Builder exports and Input alias
+      style.rs             ControlState, StateStyle, state layering
+      button.rs            Button and ButtonVariant
+      text_input.rs        Controlled text input
+      checkbox.rs          Checkbox
+      switch.rs            Switch
+      focus_trap.rs        FocusTrap
+      icon.rs              Icon and IconSource
+      image.rs             Image
+      label.rs             Label
+      separator.rs         Separator
+      spinner.rs           Spinner
+      tooltip.rs           Tooltip
+  locales/en-US.ftl        Embedded framework strings
+  tests/a11y_tree.rs       Roles, labels, stable list ids, focus fallback,
+                           focus trapping</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui">Browse the complete greece-ui tree</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flows">
+                <h2>Important runtime flows</h2>
+                <h3>Theme switch and facade cross-fade</h3>
+                <ol>
+                    <li><code>set_theme</code> clones the previous theme, increments the generation, records a <code>ThemeCrossfade</code> with a 180 ms duration, installs <code>ThemeState</code>, and refreshes windows.</li>
+                    <li><code>cx.theme_crossfade_opacity()</code> calls <code>ThemeCrossfade::opacity_with</code>. With the facade driver installed, that calls <code>greece_core::motion::crossfade_opacity</code>; without it, the UI's smooth-step fallback is used.</li>
+                    <li>Components read the active theme through <code>ThemeContextExt</code>. The generation lets rendering code detect changes without comparing every token.</li>
+                </ol>
+                <h3>Application Fluent directory loading</h3>
+                <ol>
+                    <li>Application code sets <code>greece::App::ftl_dir(path)</code>. The facade's <code>install()</code> has already registered core's FTL loader with <code>greece_ui::i18n::register_ftl_dir</code>.</li>
+                    <li>Core startup calls <code>load_ftl_dir</code>. The UI reads sorted <code>*.ftl</code> files, infers each locale from its filename, and adds resources to the shared resolver.</li>
+                    <li><code>t!</code> formats through the same resolver as framework strings. Later application resources override earlier messages, and each key falls back through the locale chain to en-US.</li>
+                </ol>
+                <h3>Component rendering and accessibility inspection</h3>
+                <p>Builders carry controlled values and callbacks. Render methods apply theme/state styles, roles, stable ids, labels, and focus behavior. Tests can call <code>a11y_tree</code> on the rendered entity, then query roles, labels, author ids, set position/size, and focus.</p>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li><strong>Themes:</strong> start from <code>Theme::light/dark</code>, apply a partial <code>ThemeOverrides</code>, and register the result. Replace <code>Metrics</code> as a whole when customizing the scale.</li>
+                    <li><strong>Cross-crate motion:</strong> install <code>set_crossfade_driver</code>. This is the only supported route for UI cross-fades to use core motion without a dependency cycle. Clear the driver for local easing.</li>
+                    <li><strong>Localization:</strong> register in-memory sources, individual files, or directories. Applications can override framework messages by registering the same key later.</li>
+                    <li><strong>Component styling:</strong> use <code>StateStyle</code> layers and <code>ControlState</code>. <code>StateStyle::overlay</code> composes caller overrides over component defaults.</li>
+                    <li><strong>Reusable semantics:</strong> use <code>A11yList</code> with stable logical item ids rather than row indexes. Use <code>focus_or_fallback</code> when a focused child disappears.</li>
+                    <li><strong>Testing:</strong> disable <code>default-features</code> only for production builds that want to omit the test-support module.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Suite</th><th>Behavior covered</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>theme.rs</code></td><td>Light/dark tokens, partial overrides, global access, generation and cross-fade state, installed driver override.</td></tr>
+                            <tr><td><code>i18n.rs</code></td><td>Embedded framework strings, per-key en-US fallback, language-only fallback, missing keys and plurals, directory loading, <code>t!</code>.</td></tr>
+                            <tr><td><code>components/mod.rs</code></td><td>Builder chains across all primitives.</td></tr>
+                            <tr><td><code>components/style.rs</code></td><td>Fixed state-layer order and sparse field merging.</td></tr>
+                            <tr><td><code>tests/a11y_tree.rs</code></td><td>Stable role/label for every primitive, compound list ids and one-based positions, focus fallback after child removal, tab/shift-tab focus trapping.</td></tr>
+                            <tr><td><code>greece/tests/end_to_end.rs</code></td><td>Theme, cross-fade, Fluent lookup, and UI primitives through the facade.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <pre><code>cargo test -p greece-ui
+cargo test -p greece-ui --test a11y_tree
+cargo test -p greece --test end_to_end</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Greece 0.1.0 &middot; greece-ui container</p>
+            <div class="footer-links">
+                <a href="../">Maintainer overview</a>
+                <a href="../greece-core/">greece-core</a>
+                <a href="../greece-macros/">greece-macros</a>
+                <a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-ui">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>
