@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-core motion: Sprung, Smooth, Entrance, Exit, global pace, reduced motion, frame scheduling, and theme cross-fades.">
+    <title>Motion - greece-core</title>
+    <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../../">User guide</a>
+                <a href="../../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">greece-core &middot; C4 component</p>
+            <h1>Motion</h1>
+            <p class="lede">A damped spring drives layout values, while Entrance and Exit drive visual effects. Global pace and reduced-motion settings keep behavior consistent across shells, effects, and theme cross-fades.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#public-api">Public API</a>
+                <a class="button" href="#runtime-flow">Runtime flow</a>
+            </div>
+            <span class="version">motion/spring.rs &middot; smooth.rs &middot; effects.rs &middot; settings.rs</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Motion</strong>
+            <nav>
+                <a href="../">&larr; greece-core</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#component-view">Component view</a>
+                <a href="#public-api">Public API</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flow">Runtime flow</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../../">Maintainers</a><span aria-hidden="true">/</span><a href="../">greece-core</a><span aria-hidden="true">/</span><span aria-current="page">motion</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>motion/</code> owns scalar animation and motion preferences. <code>Sprung</code> performs analytic damped-spring integration. <code>Smooth</code> feeds one spring into layout width, height, left, or top. <code>Entrance</code>/<code>Exit</code> provide visual opacity, scale, and translation effects. Cross-fade sampling is exposed as a function for the facade to install in <code>greece-ui</code>.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Depends on</th><th>Used for</th><th>Boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td>GPUI window and elements</td><td>Animation-frame requests and applying effect/layout styles.</td><td>Motion has no UI-crate dependency and no theme state.</td></tr>
+                            <tr><td><code>MotionSettings</code> globals</td><td>Pace and reduced-motion preferences, plus GPUI's accessibility flag.</td><td>Motion does not decide when an application changes theme.</td></tr>
+                            <tr><td><code>shell/</code> and <code>greece-ui</code></td><td>Consumers: panel springs and the facade-installed cross-fade driver.</td><td>Arrows point into motion; motion does not depend on either consumer.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="doc-section" id="component-view">
+                <h2>Component view</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1000 420" role="img" aria-labelledby="motion-title motion-desc">
+                        <title id="motion-title">Motion component relationships</title>
+                        <desc id="motion-desc">Sprung feeds Smooth. Settings feed Sprung, Smooth, Entrance, Exit, and crossfade opacity. Workspace panels use springs, while the facade installs crossfade opacity as the UI theme driver.</desc>
+                        <defs>
+                            <marker id="arrow-motion" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-component" x="55" y="60" width="230" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="170" y="100">Sprung</text>
+                        <text class="c4-node-subtitle" x="170" y="128">[spring.rs]</text>
+                        <rect class="c4-component" x="385" y="60" width="230" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="100">Smooth</text>
+                        <text class="c4-node-subtitle" x="500" y="128">[Layout-property value]</text>
+                        <rect class="c4-component" x="715" y="60" width="230" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="830" y="100">Entrance / Exit</text>
+                        <text class="c4-node-subtitle" x="830" y="128">[Visual effects]</text>
+                        <rect class="c4-component" x="385" y="280" width="230" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="320">MotionSettings</text>
+                        <text class="c4-node-subtitle" x="500" y="348">[Pace + ReduceMotion]</text>
+                        <path class="c4-arrow" d="M285 110 L385 110" marker-end="url(#arrow-motion)"></path>
+                        <path class="c4-arrow" d="M500 280 L170 160" marker-end="url(#arrow-motion)"></path>
+                        <path class="c4-arrow" d="M500 280 L500 160" marker-end="url(#arrow-motion)"></path>
+                        <path class="c4-arrow" d="M500 280 L830 160" marker-end="url(#arrow-motion)"></path>
+                        <path class="c4-arrow" d="M615 110 L715 110" marker-end="url(#arrow-motion)"></path>
+                        <text class="c4-arrow-label" x="335" y="92">Owns</text>
+                        <text class="c4-arrow-label" x="294" y="233">Scales</text>
+                        <text class="c4-arrow-label" x="548" y="233">Configures</text>
+                        <text class="c4-arrow-label" x="708" y="233">Configures</text>
+                        <text class="c4-arrow-label" x="665" y="92">Same easing</text>
+                    </svg>
+                    <figcaption>Cross-fade uses the Entrance opacity curve. Smooth intentionally targets layout, not layer transforms.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <h3>Sprung and settings</h3>
+                <ul>
+                    <li><code>Sprung::new(value, target)</code> uses <code>DEFAULT_STIFFNESS = 170</code>, <code>DEFAULT_DAMPING = 26</code>, and <code>DEFAULT_THRESHOLD = 0.01</code>. All six fields are public: value, velocity, target, stiffness, damping, threshold.</li>
+                    <li>Builders: <code>with_config</code>, <code>with_target</code>, <code>with_stiffness</code>, <code>with_damping</code>, <code>with_threshold</code>. Runtime methods: <code>set_target</code>, <code>snap_to_target</code>, <code>resting</code>, <code>follow</code>, <code>follow_with</code>, <code>follow_in</code>, and <code>request_frame</code>. <code>Spring</code> is a type alias.</li>
+                    <li><code>MotionPace::{Slow, Default, Fast}</code> scales speed by 0.5, 1, and 2, stiffness by 0.25, 1, and 4, and damping by 0.5, 1, and 2. Effect durations are 500, 250, and 125 ms.</li>
+                    <li><code>ReduceMotion::{NoPreference, Reduce}</code>; aliases include <code>On</code>, <code>Off</code>, <code>Enabled</code>, and <code>Disabled</code>. <code>MotionSettings::from_app</code> resolves globals and honors GPUI's reduce-motion flag. <code>set_motion_pace</code> and <code>set_reduce_motion</code> install globals.</li>
+                    <li><code>DEFAULT_EFFECT_DURATION</code> is 250 ms; <code>request_frame_if_needed(window, animating)</code> is the shared frame helper.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion/spring.rs">Spring source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion/settings.rs">Settings source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion/mod.rs">Module exports</a>.</p>
+                <h3>Smooth</h3>
+                <p><code>Smooth::new(property, value)</code> or <code>with_settings</code>, with convenience constructors <code>width</code>, <code>height</code>, <code>left</code>, and <code>top</code>. Target/value methods are <code>with_target</code>, <code>set_target</code>, <code>target</code>, <code>value</code>, <code>current</code>, <code>pixels</code>, <code>resting</code>. Advance with <code>follow</code>, <code>follow_with</code>, <code>follow_in</code>, or <code>follow_with_in</code>; apply with <code>apply(Div)</code>. <code>LayoutProperty</code> aliases <code>SmoothProperty</code>.</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion/smooth.rs">Smooth source</a>.</p>
+                <h3>Entrance, Exit, and cross-fade</h3>
+                <p>Both effects expose <code>new</code>, <code>with_pace</code>, <code>with_settings</code>, pace/reduced-motion setters, <code>progress</code>, <code>duration</code>, <code>opacity</code>, <code>scale</code>, <code>translate</code>, <code>resting</code>, follow variants, <code>request_frame</code>, and <code>apply(Div)</code>. <code>Entrance</code> additionally offers <code>with_duration</code> and <code>set_duration</code>. <code>crossfade_opacity(cx, elapsed, duration)</code> creates an Entrance using current motion settings and returns clamped opacity.</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion/effects.rs#L14-L391">Effects and cross-fade source</a>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-core/src/motion/
+  mod.rs       Public exports and request_frame_if_needed
+  spring.rs    DEFAULT_* constants, Sprung, Spring alias,
+               analytic damped integration, frame helpers
+  smooth.rs    SmoothProperty, LayoutProperty alias, Smooth,
+               layout-property follow/apply methods
+  effects.rs   crossfade_opacity, EffectState,
+               Entrance, Exit, visual apply methods
+  settings.rs  DEFAULT_EFFECT_DURATION, MotionPace, ReduceMotion,
+               MotionSettings, global setters
+  tests.rs     Settling, pace order, reduced motion, frame requests,
+               layout application, cross-fade, property tests</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion">Browse motion/ at d50df47</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flow">
+                <h2>Runtime flow</h2>
+                <h3>Spring and layout animation</h3>
+                <ol>
+                    <li>A caller creates <code>Sprung</code> at a value and target. <code>follow_with(dt, pace, reduce_motion)</code> snaps immediately under reduced motion or scales stiffness/damping by pace.</li>
+                    <li>For positive finite stiffness/dt/speed, <code>advance</code> integrates the damped harmonic oscillator analytically. Pace uses a normalized velocity time base so Slow does not settle before Default, and Fast does not settle after it.</li>
+                    <li>When position and velocity are within tolerance, the spring snaps exactly to target. <code>follow_in</code> requests another frame while <code>resting</code> is false.</li>
+                    <li><code>Smooth</code> owns a Sprung plus its property and settings. <code>apply</code> writes the current value to width, height, left, or top. Workspace panels instead multiply resolved layout size by the spring's open factor.</li>
+                </ol>
+                <h3>Effects and theme cross-fade</h3>
+                <ol>
+                    <li><code>Entrance</code> starts at progress zero and <code>Exit</code> at one. <code>follow(dt)</code> advances normalized progress using effective duration; smooth-step easing drives opacity, scale, and translation.</li>
+                    <li><code>crossfade_opacity</code> reads <code>MotionSettings::from_app</code>, builds an Entrance with the caller's duration, advances it by elapsed time, and returns clamped opacity.</li>
+                    <li>The <code>greece</code> facade installs that function with <code>greece_ui::theme::set_crossfade_driver</code>. <code>ThemeCrossfade::opacity_with</code> then samples core motion without a greece-ui-to-core dependency.</li>
+                </ol>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li>Tune any public <code>Sprung</code> field in place, or use <code>with_config</code>. Supplying a custom stiffness/damping pair preserves pace scaling.</li>
+                    <li>Use <code>Smooth::with_settings</code> to snapshot current global motion settings, then call a frame-aware <code>follow_*_in</code> method from render.</li>
+                    <li>Install <code>MotionSettings</code>, <code>MotionPace</code>, or <code>ReduceMotion</code> globals. <code>MotionSettings::from_app</code> also respects GPUI's platform/accessibility reduced-motion flag.</li>
+                    <li>Create custom visual effects with <code>Entrance::with_duration</code> and <code>apply</code>, or follow the same pattern with public opacity/scale/translate values.</li>
+                    <li>Install a different cross-fade driver in greece-ui when embedding core and UI without the facade. Clear it to return to UI's built-in smooth-step fallback.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <ul>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion/tests.rs#L44-L160">Motion tests</a> check convergence, first-step reduced-motion snapping, pace duration/stiffness ordering, clamped entrance progress, layout-property convergence, and immediate effect completion.</li>
+                    <li><code>smooth_requests_frames_until_rest</code> and frame-aware property tests verify animation requests stop at rest. Spring property tests check convergence, reduced-motion snap, and frame-order monotonicity across paces.</li>
+                    <li><code>motion_pace_orders_a_plain_panel_spring</code> and <code>smooth_apply_uses_layout_not_transform</code> protect the panel/layout integration contract.</li>
+                    <li><code>crossfade_opacity_uses_motion_and_honors_reduce_motion</code> and <code>motion_settings_honor_gpui_reduce_motion</code> cover UI-facing motion behavior.</li>
+                </ul>
+                <pre><code>cargo test -p greece-core motion::tests
+cargo test -p greece-core --test store_system
+cargo test -p greece --test end_to_end</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>greece-core &middot; Motion</p>
+            <div class="footer-links">
+                <a href="../">greece-core</a>
+                <a href="../shell/">Shell panels</a>
+                <a href="../../greece-ui/#theme">UI theme</a>
+                <a href="../io/">Io</a>
+                <a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/motion">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

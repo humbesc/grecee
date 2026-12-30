@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-core Io: Tokio runtime, GPUI main-thread callbacks, cancellation, panic capture, global access, and tests.">
+    <title>Io - greece-core</title>
+    <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../../">User guide</a>
+                <a href="../../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">greece-core &middot; C4 component</p>
+            <h1>Io</h1>
+            <p class="lede">Io runs Send futures on a Tokio runtime, then applies their results on the GPUI main thread. The returned Task owns both sides of the operation.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#public-api">Public API</a>
+                <a class="button" href="#runtime-flow">Runtime flow</a>
+            </div>
+            <span class="version">io.rs &middot; Tokio worker runtime &middot; GPUI callback</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Io</strong>
+            <nav>
+                <a href="../">&larr; greece-core</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#component-view">Component view</a>
+                <a href="#public-api">Public API</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flow">Runtime flow</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../../">Maintainers</a><span aria-hidden="true">/</span><a href="../">greece-core</a><span aria-hidden="true">/</span><span aria-current="page">io</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>io.rs</code> is the async boundary between worker threads and GPUI. It owns or borrows a Tokio runtime, sends one result through a one-shot channel, and schedules an <code>apply</code> callback with the GPUI app context. It deliberately keeps async runtime types out of screens and stores.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Depends on</th><th>Used for</th><th>Boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>tokio::runtime::Runtime</code></td><td>Multi-thread worker execution or a caller-supplied runtime.</td><td>The future and its output must be <code>Send + 'static</code>.</td></tr>
+                            <tr><td><code>futures</code>, Tokio one-shot</td><td>Panic capture and one-result delivery.</td><td>Only one output is applied; panics are logged and do not call <code>apply</code>.</td></tr>
+                            <tr><td>GPUI async context and <code>Task</code></td><td>Main-thread callback, cancellation, and window/root refresh.</td><td>The returned Task must be retained; dropping it cancels work.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="doc-section" id="component-view">
+                <h2>Component view</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1000 355" role="img" aria-labelledby="io-title io-desc">
+                        <title id="io-title">Io runtime relationships</title>
+                        <desc id="io-desc">Io spawns a Send future on Tokio. A one-shot channel sends the result to an async GPUI task, which applies it on the main thread and notifies Root. Dropping Task aborts both.</desc>
+                        <defs>
+                            <marker id="arrow-io" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-component" x="35" y="120" width="225" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="147" y="160">Io::spawn</text>
+                        <text class="c4-node-subtitle" x="147" y="188">[gpui::App context]</text>
+                        <rect class="c4-external" x="388" y="35" width="225" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="75">Tokio runtime</text>
+                        <text class="c4-node-subtitle" x="500" y="103">[Send future]</text>
+                        <rect class="c4-component" x="388" y="210" width="225" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="250">GPUI Task</text>
+                        <text class="c4-node-subtitle" x="500" y="278">[Main-thread callback]</text>
+                        <a href="../app/"><rect class="c4-component" x="740" y="210" width="225" height="100" rx="10"></rect><text class="c4-node-title" x="852" y="250">Root / windows</text><text class="c4-node-subtitle" x="852" y="278">[Refresh after apply]</text></a>
+                        <path class="c4-arrow" d="M230 140 L388 95" marker-end="url(#arrow-io)"></path>
+                        <path class="c4-arrow" d="M500 135 L500 210" marker-end="url(#arrow-io)"></path>
+                        <path class="c4-arrow" d="M613 260 L740 260" marker-end="url(#arrow-io)"></path>
+                        <text class="c4-arrow-label" x="300" y="100">Runs future</text>
+                        <text class="c4-arrow-label" x="570" y="180">One-shot result</text>
+                        <text class="c4-arrow-label" x="677" y="242">Notifies</text>
+                    </svg>
+                    <figcaption>The worker sends one value. GPUI applies it and requests a frame; cancellation is tied to the returned Task.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <ul>
+                    <li><code>Io::new()</code> builds a multi-thread Tokio runtime with all drivers enabled. <code>Io::default()</code> is equivalent. <code>Io::from_runtime(Arc&lt;Runtime&gt;)</code> uses an existing runtime.</li>
+                    <li><code>Io::global(cx)</code> clones the global installed by <code>App::run_in</code>. <code>executor()</code> returns <code>&amp;Arc&lt;Runtime&gt;</code>. Io implements <code>Clone</code> and GPUI <code>Global</code>.</li>
+                    <li><code>Io::spawn(future, cx, apply)</code> runs <code>F: Future&lt;Output = R&gt; + Send + 'static</code> on Tokio and returns a GPUI <code>Task&lt;()&gt;</code>. <code>apply: FnOnce(R, &amp;mut App) + 'static</code> runs on the main thread when a value arrives.</li>
+                    <li><code>Root::io()</code> returns the root's clone; <code>cx.io()</code> through <code>GpuiContextExt</code> obtains the global. <code>IoHandle</code> is a compatibility alias for <code>Io</code>.</li>
+                </ul>
+                <p class="signature">pub fn spawn&lt;F, R&gt;(<br>&nbsp;&nbsp;&amp;self,<br>&nbsp;&nbsp;future: F,<br>&nbsp;&nbsp;cx: &amp;mut App,<br>&nbsp;&nbsp;apply: impl FnOnce(R, &amp;mut App) + 'static,<br>) -&gt; Task&lt;()&gt;<br>where F: Future&lt;Output = R&gt; + Send + 'static, R: Send + 'static</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/io.rs#L18-L104">Io public API and spawn implementation</a>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-core/src/
+  io.rs
+    Io::new/from_runtime/global/executor
+    Io::spawn             Tokio task, panic capture, one-shot channel,
+                          GPUI callback, cancellation guard
+    CancelOnDrop          Aborts Tokio work when GPUI Task is dropped
+    notify_root           Root notify or refresh_windows fallback
+    tests                 Main-thread apply, drop cancellation,
+                          panic messages/capture, global access
+  app/
+    mod.rs                Io::new and global installation at startup
+    root.rs               Root::io
+    shell.rs              IoHandle alias
+  layout.rs               GpuiContextExt::io</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/io.rs">Open io.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs#L76-L128">Context access</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flow">
+                <h2>Runtime flow</h2>
+                <ol>
+                    <li><code>Io::spawn</code> clones the runtime and creates a one-shot channel plus a GPUI async context (<code>cx.to_async</code>).</li>
+                    <li>Tokio spawns the future inside <code>AssertUnwindSafe(future).catch_unwind()</code>. A successful output is sent through the channel. A panic is converted to a message and logged with <code>greece: async task panicked: ...</code>; no value is sent.</li>
+                    <li>A <code>CancelOnDrop</code> guard holding the Tokio abort handle is moved into the GPUI task. Dropping the returned <code>Task</code> drops this guard and aborts worker work, including before the GPUI future's first poll.</li>
+                    <li>The GPUI async task awaits the one-shot receiver. In test contexts it uses <code>futures::executor::block_on</code> because GPUI's deterministic scheduler does not wait for external wakeups. Production remains fully asynchronous.</li>
+                    <li>If a value arrives, <code>cx.update</code> invokes <code>apply(value, app)</code>, then <code>notify_root</code>. Root notifies its entity; without Root, Io calls <code>cx.refresh_windows()</code>.</li>
+                    <li>A dropped receiver or panicked worker simply ends the callback without invoking <code>apply</code>.</li>
+                </ol>
+                <div class="callout neutral">
+                    <p><strong>Task ownership matters:</strong> binding the return value to <code>_task</code> keeps it alive for that scope; binding to <code>_</code> drops it immediately. Store the task in the screen/store that owns the operation when work should continue across frames.</p>
+                </div>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li>Provide an existing Tokio runtime with <code>Io::from_runtime</code> when the application already owns runtime configuration. The runtime is shared through <code>Arc</code>.</li>
+                    <li>Use <code>Io::executor()</code> for runtime-level operations that do not need the result-application helper.</li>
+                    <li>Return any <code>Send + 'static</code> result type from the future. Keep UI entities and GPUI-only values inside the main-thread <code>apply</code> closure rather than the worker future.</li>
+                    <li>Install a custom <code>Io</code> global before reading <code>cx.io()</code>. App startup replaces it with its own <code>Io::new()</code>, so custom runtime construction belongs in code that controls bootstrap.</li>
+                    <li>Use the return value's drop behavior to cancel superseded loads or searches. The apply closure is skipped when cancellation wins.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <ul>
+                    <li><code>spawn_applies_result_on_the_main_thread</code> advances Tokio sleep work under the GPUI test scheduler and verifies the result updates a GPUI entity.</li>
+                    <li><code>dropping_the_task_cancels_the_apply_callback</code> verifies cancellation before completion. <code>panics_are_caught_without_crashing</code> verifies a worker panic does not call <code>apply</code>.</li>
+                    <li><code>panic_message_extracts_strings</code> covers <code>&amp;'static str</code> and <code>String</code> panic payloads. <code>io_is_available_as_a_global</code> checks <code>Io::global</code>.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/io.rs#L145-L255">Read the Io tests</a>.</li>
+                </ul>
+                <pre><code>cargo test -p greece-core io::tests
+cargo test -p greece --test end_to_end</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>greece-core &middot; Io</p>
+            <div class="footer-links">
+                <a href="../">greece-core</a>
+                <a href="../app/">App and Root</a>
+                <a href="../store/">Stores</a>
+                <a href="../shell/#layout-room">Context extensions</a>
+                <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/io.rs">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

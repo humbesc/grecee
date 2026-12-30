@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-core: app, routing, shell, screen, store, overlay, motion, Io, layout, room, and toast.">
+    <title>greece-core - Greece maintainer guide</title>
+    <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../">User guide</a>
+                <a href="../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">C4 container &middot; Rust library</p>
+            <h1>greece-core</h1>
+            <p class="lede">Application orchestration without a UI dependency. The core owns startup, routing, persistent screens, shells, stores, dialogs, toasts, async work, and motion.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#components">Component map</a>
+                <a class="button" href="#public-api">Public API</a>
+            </div>
+            <span class="version">Source links pinned to d50df47 &middot; workspace version 0.1.0</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>greece-core</strong>
+            <nav>
+                <a href="../">&larr; Maintainer overview</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#components">C4 component diagram</a>
+                <a href="#public-api">Public API</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flows">Runtime flows</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#layout-toast">Layout, Room, and toast</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../">Maintainers</a><span aria-hidden="true">/</span><span aria-current="page">greece-core</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>greece-core</code> is the runtime container. It turns plain application registrations into GPUI entities, owns the single window's <a href="app/#root"><code>Root</code></a>, and keeps cross-crate policy out of core. It has no normal dependency on <code>greece-ui</code> or <code>greece-macros</code>.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Direction</th><th>Dependency</th><th>Reason</th></tr></thead>
+                        <tbody>
+                            <tr><td>Incoming</td><td><code>greece</code>, application crates</td><td>The facade re-exports core; applications must also name core directly at <code>0.1.0</code> because derive output uses absolute <code>::greece_core::</code> paths.</td></tr>
+                            <tr><td>Outgoing</td><td><code>gpui</code>, <code>gpui_platform</code></td><td>Entities, windows, rendering, input, actions, and the desktop application loop. Both use the workspace-pinned <code>sonorahq/gpui</code> revision.</td></tr>
+                            <tr><td>Outgoing</td><td><code>tokio</code>, <code>futures</code>, <code>log</code></td><td>The <code>Io</code> worker runtime, future composition and cancellation plumbing, and panic/error reporting.</td></tr>
+                            <tr><td>Test-only</td><td><code>greece-macros</code>, <code>proptest</code>, GPUI test support</td><td>Macro contract tests and deterministic unit/property tests. These do not add a production dependency on the derives.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>The crate alias <code>extern crate self as greece_core;</code> lets its own tests and macro-facing code use the same absolute path that an application sees. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/lib.rs#L1-L55">Read the public crate root</a>.</p>
+            </section>
+
+            <section class="doc-section" id="components">
+                <h2>C4 component diagram</h2>
+                <p>Each box below links to its component guide. <code>layout.rs</code>, <code>room.rs</code>, and <code>toast.rs</code> remain top-level modules; their behavior is documented with the components that publish or render them.</p>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1100 690" role="img" aria-labelledby="core-title core-desc">
+                        <title id="core-title">greece-core component map</title>
+                        <desc id="core-desc">App and Root coordinate routing, shell, screen, store, overlay and toast, motion, Io, layout and room components. Select a component to open its guide.</desc>
+                        <defs>
+                            <marker id="arrow-core-container" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-boundary" x="20" y="20" width="1060" height="650" rx="12"></rect>
+                        <text class="c4-arrow-label" x="550" y="48">greece-core [Container]</text>
+
+                        <a href="app/">
+                            <rect class="c4-component" x="370" y="70" width="360" height="100" rx="10"></rect>
+                            <text class="c4-node-title" x="550" y="110">App builder and Root</text>
+                            <text class="c4-node-subtitle" x="550" y="138">[Component: app/]</text>
+                        </a>
+                        <a href="routing/">
+                            <rect class="c4-component" x="55" y="240" width="215" height="100" rx="10"></rect>
+                            <text class="c4-node-title" x="162" y="280">Router</text>
+                            <text class="c4-node-subtitle" x="162" y="308">[routing.rs]</text>
+                        </a>
+                        <a href="shell/">
+                            <rect class="c4-component" x="305" y="240" width="215" height="100" rx="10"></rect>
+                            <text class="c4-node-title" x="412" y="280">Shells and regions</text>
+                            <text class="c4-node-subtitle" x="412" y="308">[shell/]</text>
+                        </a>
+                        <a href="screen/">
+                            <rect class="c4-component" x="555" y="240" width="215" height="100" rx="10"></rect>
+                            <text class="c4-node-title" x="662" y="280">Screens</text>
+                            <text class="c4-node-subtitle" x="662" y="308">[screen.rs]</text>
+                        </a>
+                        <a href="overlay/">
+                            <rect class="c4-component" x="805" y="240" width="235" height="100" rx="10"></rect>
+                            <text class="c4-node-title" x="922" y="280">Dialogs and toasts</text>
+                            <text class="c4-node-subtitle" x="922" y="308">[overlay.rs, toast.rs]</text>
+                        </a>
+                        <a href="store/">
+                            <rect class="c4-component" x="55" y="465" width="215" height="105" rx="10"></rect>
+                            <text class="c4-node-title" x="162" y="505">Stores and session</text>
+                            <text class="c4-node-subtitle" x="162" y="533">[store.rs]</text>
+                        </a>
+                        <a href="io/">
+                            <rect class="c4-component" x="305" y="465" width="215" height="105" rx="10"></rect>
+                            <text class="c4-node-title" x="412" y="505">Io</text>
+                            <text class="c4-node-subtitle" x="412" y="533">[io.rs]</text>
+                        </a>
+                        <a href="motion/">
+                            <rect class="c4-component" x="555" y="465" width="215" height="105" rx="10"></rect>
+                            <text class="c4-node-title" x="662" y="505">Motion</text>
+                            <text class="c4-node-subtitle" x="662" y="533">[motion/]</text>
+                        </a>
+                        <a href="shell/#layout-room">
+                            <rect class="c4-component" x="805" y="465" width="235" height="105" rx="10"></rect>
+                            <text class="c4-node-title" x="922" y="505">Layout and Room</text>
+                            <text class="c4-node-subtitle" x="922" y="533">[layout.rs, room.rs]</text>
+                        </a>
+
+                        <path class="c4-arrow" d="M465 170 L190 240" marker-end="url(#arrow-core-container)"></path>
+                        <path class="c4-arrow" d="M520 170 L420 240" marker-end="url(#arrow-core-container)"></path>
+                        <path class="c4-arrow" d="M580 170 L655 240" marker-end="url(#arrow-core-container)"></path>
+                        <path class="c4-arrow" d="M650 170 L895 240" marker-end="url(#arrow-core-container)"></path>
+                        <path class="c4-arrow" d="M450 170 L180 465" marker-end="url(#arrow-core-container)"></path>
+                        <path class="c4-arrow" d="M535 170 L420 465" marker-end="url(#arrow-core-container)"></path>
+                        <path class="c4-arrow" d="M610 170 L650 465" marker-end="url(#arrow-core-container)"></path>
+                        <path class="c4-arrow" d="M412 340 L922 465" marker-end="url(#arrow-core-container)"></path>
+                        <text class="c4-arrow-label" x="285" y="195">Subscribes</text>
+                        <text class="c4-arrow-label" x="454" y="208">Hosts</text>
+                        <text class="c4-arrow-label" x="636" y="208">Activates</text>
+                        <text class="c4-arrow-label" x="804" y="195">Mounts</text>
+                        <text class="c4-arrow-label" x="270" y="350">Initializes</text>
+                        <text class="c4-arrow-label" x="476" y="350">Owns</text>
+                        <text class="c4-arrow-label" x="638" y="350">Samples</text>
+                        <text class="c4-arrow-label" x="735" y="432">Publishes</text>
+                    </svg>
+                    <figcaption>C4 component view. Arrows describe runtime collaboration, not Cargo dependencies. Follow any component into its source, API, flow, extension, and test guide.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <p><code>lib.rs</code> exposes ten public modules, re-exports <code>gpui</code>, and lifts the most common types to the crate root. Component guides list exact constructors and methods; this table is the module-level map.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Module</th><th>Public surface</th><th>Guide</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>app</code></td><td><code>App</code>, <code>Root</code>, <code>RootHandle</code>, <code>ScreenReg</code> aliases, actions, configuration, <code>destroy_screen</code>, shell adapters.</td><td><a href="app/">App and Root</a></td></tr>
+                            <tr><td><code>routing</code></td><td><code>RouteKey</code>, <code>Route</code>, <code>AnyRoute</code>, <code>RouteRegistration</code>, <code>Router</code>, <code>RouterHandle</code>, <code>NavigationEvent</code>, and global navigation functions.</td><td><a href="routing/">Routing</a></td></tr>
+                            <tr><td><code>shell</code></td><td><code>Shell</code>, <code>WorkspaceShell</code>, <code>FullscreenShell</code>, <code>Panel</code>, <code>PanelSpring</code>, regions, behaviors, geometry, chrome, and identity.</td><td><a href="shell/">Shell</a></td></tr>
+                            <tr><td><code>screen</code></td><td><code>Screen</code>, <code>ScreenLifecycle</code>, <code>ScreenReg</code>, <code>ScreenHandle</code>.</td><td><a href="screen/">Screen</a></td></tr>
+                            <tr><td><code>store</code></td><td><code>Store</code>, <code>StoreDef</code>, <code>StoreEntity</code>, dependency ordering, session handles, hooks, and events.</td><td><a href="store/">Store</a></td></tr>
+                            <tr><td><code>overlay</code></td><td><code>Overlay</code>, <code>AnyOverlay</code>, <code>IntoDialog</code>, <code>Overlays</code>.</td><td><a href="overlay/">Overlay</a></td></tr>
+                            <tr><td><code>motion</code></td><td><code>Sprung</code>/<code>Spring</code>, <code>Smooth</code>, <code>Entrance</code>, <code>Exit</code>, motion settings, and cross-fade sampling.</td><td><a href="motion/">Motion</a></td></tr>
+                            <tr><td><code>io</code></td><td><code>Io</code>, its Tokio runtime accessor, and <code>Io::spawn</code>.</td><td><a href="io/">Io</a></td></tr>
+                            <tr><td><code>layout</code>, <code>room</code></td><td><code>LayoutContext</code>, <code>GpuiContextExt</code>, <code>Room</code>, <code>Breakpoints</code>.</td><td><a href="shell/#layout-room">Shell layout</a></td></tr>
+                            <tr><td><code>toast</code></td><td><code>Toast</code>, <code>ToastStack</code>, <code>ToastHandle</code>, initialization and placement helpers.</td><td><a href="overlay/#toast">Toast layer</a></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="source-note">Compatibility names at the crate root include <code>IoHandle = Io</code>, <code>OverlayStack = Overlays</code>, <code>ToastLayer = ToastStack</code>, <code>Spring = Sprung</code>, and <code>LayoutProperty = SmoothProperty</code>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-core/
+  src/
+    lib.rs                 Public modules and root re-exports
+    app/
+      mod.rs               Builder and startup ordering
+      actions.rs           NavigateBack, NavigateForward, Reload
+      config.rs            AppConfig and Fluent loader slot
+      root.rs              Root, transitions, render, destroy_screen
+      shell.rs             AnyShell, ShellHandle, aliases, EmptyScreen
+      tests.rs             App/root integration tests
+    shell/
+      mod.rs               Shell trait and public exports
+      workspace.rs         WorkspaceShell and responsive geometry
+      fullscreen.rs        FullscreenShell
+      panel.rs             Panel and PanelSpring
+      region.rs            Region, RegionBehavior, BehaviorMap, geometry
+      identity.rs          ShellId, TitleBarOptions, Footing
+      tests.rs             Shell, layout, and spring tests
+    motion/
+      mod.rs               Motion exports and frame helper
+      spring.rs            Sprung and Spring alias
+      smooth.rs            Layout-property animation
+      effects.rs           Entrance, Exit, crossfade_opacity
+      settings.rs          Pace, reduced motion, global settings
+      tests.rs             Motion and property tests
+    routing.rs             Route identity, Router, history, globals
+    screen.rs              Screen lifecycle and registration
+    store.rs               Store graph and session-end dispatch
+    overlay.rs             Dialog mount state and layer order
+    io.rs                  Tokio-to-GPUI async bridge
+    layout.rs              LayoutContext and GpuiContextExt
+    room.rs                Room and Breakpoints
+    toast.rs               Toast stack, weak handle, timers
+  tests/
+    macro_contract.rs      Derive output against core API
+    store_system.rs        Store initialization and session hooks</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core">Browse the complete greece-core tree at the pinned revision</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flows">
+                <h2>Important runtime flows</h2>
+                <h3>One-window startup</h3>
+                <ol>
+                    <li><code>App::run_in</code> rejects a second bootstrap, initializes layout, stores <code>AppConfig</code>, loads Fluent through the registered callback, and runs the theme initializer.</li>
+                    <li>It creates the initial router, registers navigation actions and <code>Reload</code> key bindings, initializes stores in dependency order, creates the session emitter, <code>Io</code>, and toast stack.</li>
+                    <li>It constructs registered shells or a default <code>WorkspaceShell</code>, applies breakpoints, verifies route registration, creates <code>Root</code>, subscribes to router and session events, creates eager screens, and activates the initial route.</li>
+                    <li>Only then does it derive title-bar options, open one window, and enter the platform loop for <code>App::run</code>.</li>
+                </ol>
+                <h3>Navigation to a persistent screen</h3>
+                <p><code>Router</code> emits <code>NavigationEvent::Moved</code>. <code>Root</code> creates the target screen if needed, calls the previous screen's <code>set_inactive</code>, chooses and updates the target shell, calls the new screen's <code>set_active</code>, and notifies GPUI. Screen views remain in the root's map after their first creation. <a href="app/#navigation-flow">See the full lifecycle sequence</a>.</p>
+                <h3>Session end and background work</h3>
+                <p><code>end_session</code> emits through <code>SessionEndHandle</code>; the root subscription invokes the registered store hooks. Separately, <code>Io::spawn</code> runs a <code>Send</code> future on Tokio, returns its result on the GPUI thread, notifies the root, and aborts pending work when the returned task is dropped.</p>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li><strong>Routes and screens:</strong> implement <code>Route</code>, <code>AnyRoute</code>, <code>RouteRegistration</code>, <code>Screen</code>, and <code>Render</code>, normally through the derives. Register the resulting <code>ScreenReg</code> and optionally the typed lifecycle with <code>App::route_with</code>.</li>
+                    <li><strong>Shells:</strong> implement <code>Shell</code> and register with <code>App::shell</code> or <code>App::shell_named</code>. Core adapts the entity through <code>AnyShell</code>.</li>
+                    <li><strong>Stores:</strong> implement <code>Store</code> (or derive it), declare dependency <code>TypeId</code>s, and optionally a session-end hook.</li>
+                    <li><strong>Dialogs:</strong> implement <code>Overlay</code> and register an entity factory with <code>App::dialog</code>. <code>IntoDialog</code> also accepts erased overlays and always-on <code>AnyView</code>s.</li>
+                    <li><strong>Localization bridge:</strong> install <code>set_ftl_dir_loader</code>. The <code>greece</code> facade installs the UI implementation; direct core users can supply their own.</li>
+                    <li><strong>Runtime and motion:</strong> provide an existing Tokio runtime with <code>Io::from_runtime</code>, and configure <code>MotionSettings</code>, <code>MotionPace</code>, or <code>ReduceMotion</code> globally.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="layout-toast">
+                <h2>Layout, Room, and toast</h2>
+                <p>These are core modules but not separate C4 component pages. Their behavior crosses the shell/root boundary.</p>
+                <h3><code>layout.rs</code> and <code>room.rs</code></h3>
+                <p><code>Room</code> classifies content width, not raw viewport width, using <code>Breakpoints</code> (defaults <code>0</code>, <code>480</code>, <code>720</code>, and <code>1100</code> logical pixels). A shell publishes <code>LayoutContext</code> with the current room, content width, safe insets, and router back/forward flags. <code>GpuiContextExt</code> exposes <code>cx.layout()</code>, <code>cx.room()</code>, <code>cx.store()</code>, <code>cx.io()</code>, and <code>cx.toasts()</code> on both <code>gpui::App</code> and entity contexts.</p>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs#L15-L128">Layout API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs#L10-L72">Room and breakpoints</a> &middot; <a href="shell/#layout-room">How shells resolve and publish layout</a>.</p>
+                <h3><code>toast.rs</code></h3>
+                <p><code>ToastStack</code> owns messages and expiry tasks. <code>ToastHandle</code> stores a <code>WeakEntity</code>, so screens and stores can push without retaining the stack. The root renders the stack above dialogs and offsets it by the active shell's <code>Footing</code> using <code>toast_bottom_offset</code>. Defaults are four seconds per toast. <a href="overlay/#toast">Read the toast runtime flow and API</a>.</p>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Suite</th><th>Behavior covered</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>app/tests.rs</code></td><td>Startup, minimum size, lazy and eager screens, lifecycle calls, active-screen destruction, reload, shell registration, route assertions, Fluent loader.</td></tr>
+                            <tr><td><code>shell/tests.rs</code></td><td>Name-based shell ids, responsive behavior maps, content-width rooms, layout publication, router flags, panel springs, fullscreen chrome.</td></tr>
+                            <tr><td><code>motion/tests.rs</code></td><td>Spring settling, pace ordering, reduced-motion snapping, layout-driven smoothing, frame requests, cross-fade behavior.</td></tr>
+                            <tr><td><code>routing.rs</code>, <code>store.rs</code>, <code>overlay.rs</code>, <code>io.rs</code>, <code>layout.rs</code>, <code>room.rs</code>, <code>toast.rs</code></td><td>Focused unit and property tests beside the implementation.</td></tr>
+                            <tr><td><code>tests/macro_contract.rs</code></td><td>Real derive output against <code>ScreenReg</code>, <code>RouteKey</code>, shell ids, and route registration.</td></tr>
+                            <tr><td><code>tests/store_system.rs</code></td><td>Store globals, session events with and without a root, one-time initialization, dependency order.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <pre><code>cargo test -p greece-core
+cargo test -p greece-core --test macro_contract
+cargo test -p greece-core --test store_system</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Greece 0.1.0 &middot; greece-core container</p>
+            <div class="footer-links">
+                <a href="../">Maintainer overview</a>
+                <a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core">Source</a>
+                <a href="../greece-ui/">greece-ui</a>
+                <a href="../greece-macros/">greece-macros</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

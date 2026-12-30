@@ -24,7 +24,7 @@
         <div class="hero-inner">
             <p class="eyebrow">Maintainer guide</p>
             <h1>Greece, viewed through C4.</h1>
-            <p class="lede">System context, workspace containers, runtime components, and the code-level map for the refactored module tree.</p>
+            <p class="lede">System context, workspace containers, runtime components, and the code-level map for the refactored module tree. Each container and greece-core component has a dedicated guide.</p>
             <div class="hero-actions">
                 <a class="button primary" href="#code">Code map</a>
                 <a class="button" href="#build-and-test">Build and test</a>
@@ -39,6 +39,9 @@
             <nav>
                 <a href="#context">1. System context</a>
                 <a href="#containers">2. Containers</a>
+                <a href="greece-core/">&nbsp;&nbsp;greece-core</a>
+                <a href="greece-ui/">&nbsp;&nbsp;greece-ui</a>
+                <a href="greece-macros/">&nbsp;&nbsp;greece-macros</a>
                 <a href="#components">3. Components</a>
                 <a href="#code">4. Code-level map</a>
                 <a href="#dependency-rules">Dependency rules</a>
@@ -97,7 +100,7 @@
 
             <section class="doc-section" id="containers">
                 <h2>2. Containers</h2>
-                <p>The deployable units are Rust crates in one Cargo workspace. The <code>greece</code> facade is the application entry point. It combines the core runtime, UI crate, and derive macros without reversing their dependencies. Current derive output also requires applications to name <code>greece-core</code> directly.</p>
+                <p>The deployable units are Rust crates in one Cargo workspace. The <code>greece</code> facade is the application entry point and <strong>re-export facade</strong>: it exposes <code>greece_core</code>, <code>greece_ui</code>, and <code>greece_macros</code> under one crate and installs the two runtime bridges. It has no separate C4 page. Current derive output also requires applications to name <code>greece-core</code> directly. Follow a container below for its component map, API, source tree, runtime flows, extension points, and tests.</p>
                 <figure class="c4-figure">
                     <svg viewBox="0 0 1120 650" role="img" aria-labelledby="containers-title containers-desc">
                         <title id="containers-title">Greece workspace containers</title>
@@ -161,8 +164,22 @@
                     </svg>
                     <figcaption>Containers: the facade is the only crate that connects core and UI. Macros emit code against greece-core but do not depend on it.</figcaption>
                 </figure>
+                <div class="cards">
+                    <a class="card link-card" href="greece-core/">
+                        <h3>greece-core</h3>
+                        <p>Runtime orchestration, 10 public modules, and eight deep component guides for app, routing, shell, screen, store, overlay, motion, and Io.</p>
+                    </a>
+                    <a class="card link-card" href="greece-ui/">
+                        <h3>greece-ui</h3>
+                        <p>Theme, metrics, Fluent localization, accessible builders, state styling, A11y helpers, and headless AccessKit test support.</p>
+                    </a>
+                    <a class="card link-card" href="greece-macros/">
+                        <h3>greece-macros</h3>
+                        <p>Route, Screen, and Store derive expansion, generated call-site APIs, core contract, and compile-time validation.</p>
+                    </a>
+                </div>
                 <div class="callout neutral">
-                    <p>At <code>0.1.0</code>, application manifests also list <code>greece-core</code> directly because derive expansion uses absolute <code>::greece_core::...</code> paths. That call-site requirement does not change the container boundaries above or permit <code>greece-ui</code> to import core.</p>
+                    <p>At <code>0.1.0</code>, application manifests also list <code>greece-core</code> directly because derive expansion uses absolute <code>::greece_core::...</code> paths. That call-site requirement does not change the container boundaries above or permit <code>greece-ui</code> to import core. The facade's <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece/src/lib.rs">re-exports</a> and <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece/src/facade.rs">bridge implementations</a> are documented here rather than on a separate facade page.</p>
                 </div>
             </section>
 
@@ -234,6 +251,18 @@
                     </svg>
                     <figcaption>Component view of greece-core. Shells publish layout globally; Root reacts to router movement and drives lifecycle.</figcaption>
                 </figure>
+                <p>Deep component guides:</p>
+                <ul class="pill-list">
+                    <li><a href="greece-core/app/">app/</a></li>
+                    <li><a href="greece-core/routing/">routing.rs</a></li>
+                    <li><a href="greece-core/shell/">shell/</a></li>
+                    <li><a href="greece-core/screen/">screen.rs</a></li>
+                    <li><a href="greece-core/store/">store.rs</a></li>
+                    <li><a href="greece-core/overlay/">overlay.rs + toast.rs</a></li>
+                    <li><a href="greece-core/motion/">motion/</a></li>
+                    <li><a href="greece-core/io/">io.rs</a></li>
+                    <li><a href="greece-core/shell/#layout-room">layout.rs + room.rs</a></li>
+                </ul>
 
                 <h3>greece-ui components</h3>
                 <figure class="c4-figure">
@@ -281,6 +310,7 @@
                     </svg>
                     <figcaption>greece-ui does not import greece-core. Core integration is installed by the facade through loader and cross-fade driver callbacks.</figcaption>
                 </figure>
+                <p><a href="greece-ui/">Open the greece-ui container guide</a> for its complete component API, source-tree map, runtime flows, extension points, and accessibility tests. The <a href="greece-macros/">greece-macros container guide</a> covers compile-time expansion.</p>
 
                 <div class="callout neutral">
                     <p>Important bridge signatures: <code>set_ftl_dir_loader</code> in <code>greece-core/src/app/config.rs</code>, <code>register_ftl_dir</code> in <code>greece-ui/src/i18n.rs</code>, <code>set_crossfade_driver</code> in <code>greece-ui/src/theme.rs</code>, and <code>crossfade_opacity</code> in <code>greece-core/src/motion/effects.rs</code>.</p>
@@ -391,7 +421,7 @@
     src/screen.rs              Screen expansion
     src/store.rs               Store expansion
     tests/derive_macros.rs     Self-contained expansion tests</code></pre>
-                <p>Documentation source lives outside the crate tree: <code>docs/index.html</code>, <code>docs/maintainers/index.html</code>, and <code>docs/assets/site.css</code>. The deployment workflow is <code>.github/workflows/pages.yml</code>.</p>
+                <p>Documentation source lives outside the crate tree: <code>docs/index.html</code>, <code>docs/maintainers/index.html</code>, and <code>docs/assets/site.css</code>. The C4 guides add <code>greece-core/</code>, <code>greece-ui/</code>, and <code>greece-macros/</code> directory indexes below <code>docs/maintainers/</code>, with eight component indexes below <code>greece-core/</code>. The deployment workflow is <code>.github/workflows/pages.yml</code>.</p>
             </section>
 
             <section class="doc-section" id="dependency-rules">
@@ -458,28 +488,39 @@ cargo test -p greece --test end_to_end</code></pre>
 
             <section class="doc-section" id="docs-site">
                 <h2>Documentation site</h2>
-                <p>The site is plain HTML and CSS with two real directory routes. It has no JavaScript, package manifest, or build step.</p>
+                <p>The site is plain HTML and CSS with thirteen real directory routes, including this guide and the eleven nested C4 pages. It has no JavaScript, package manifest, or build step.</p>
                 <div class="table-wrap">
                     <table>
-                        <thead><tr><th>Route</th><th>Source</th></tr></thead>
+                        <thead><tr><th>Route</th><th>Source</th><th>Purpose</th></tr></thead>
                         <tbody>
-                            <tr><td><code>/</code></td><td><code>docs/index.html</code></td></tr>
-                            <tr><td><code>/maintainers/</code></td><td><code>docs/maintainers/index.html</code></td></tr>
+                            <tr><td><code>/</code></td><td><code>docs/index.html</code></td><td>User guide</td></tr>
+                            <tr><td><code>/maintainers/</code></td><td><code>docs/maintainers/index.html</code></td><td>C4 overview</td></tr>
+                            <tr><td><code>/maintainers/greece-core/</code></td><td><code>docs/maintainers/greece-core/index.html</code></td><td>Core container</td></tr>
+                            <tr><td><code>/maintainers/greece-core/app/</code></td><td><code>docs/maintainers/greece-core/app/index.html</code></td><td>App and Root</td></tr>
+                            <tr><td><code>/maintainers/greece-core/routing/</code></td><td><code>docs/maintainers/greece-core/routing/index.html</code></td><td>Routing</td></tr>
+                            <tr><td><code>/maintainers/greece-core/shell/</code></td><td><code>docs/maintainers/greece-core/shell/index.html</code></td><td>Shell, layout, and Room</td></tr>
+                            <tr><td><code>/maintainers/greece-core/screen/</code></td><td><code>docs/maintainers/greece-core/screen/index.html</code></td><td>Screen lifecycle</td></tr>
+                            <tr><td><code>/maintainers/greece-core/store/</code></td><td><code>docs/maintainers/greece-core/store/index.html</code></td><td>Store and session</td></tr>
+                            <tr><td><code>/maintainers/greece-core/overlay/</code></td><td><code>docs/maintainers/greece-core/overlay/index.html</code></td><td>Overlay and toast</td></tr>
+                            <tr><td><code>/maintainers/greece-core/motion/</code></td><td><code>docs/maintainers/greece-core/motion/index.html</code></td><td>Motion</td></tr>
+                            <tr><td><code>/maintainers/greece-core/io/</code></td><td><code>docs/maintainers/greece-core/io/index.html</code></td><td>Io</td></tr>
+                            <tr><td><code>/maintainers/greece-ui/</code></td><td><code>docs/maintainers/greece-ui/index.html</code></td><td>UI container</td></tr>
+                            <tr><td><code>/maintainers/greece-macros/</code></td><td><code>docs/maintainers/greece-macros/index.html</code></td><td>Macros container</td></tr>
                         </tbody>
                     </table>
                 </div>
                 <p>Preview from the repository root:</p>
                 <pre><code>python3 -m http.server 8000 --directory docs</code></pre>
-                <p>Open <code>http://127.0.0.1:8000/</code> and <code>http://127.0.0.1:8000/maintainers/</code>. Using a static HTTP server preserves the directory routes and relative asset resolution.</p>
+                <p>Open <code>http://127.0.0.1:8000/</code>, <code>http://127.0.0.1:8000/maintainers/</code>, and the nested container/component routes from the table. Using a static HTTP server preserves directory routes and relative asset resolution.</p>
                 <h3>Deployment</h3>
                 <p><code>.github/workflows/pages.yml</code> uploads <code>docs/</code> with the official GitHub Pages actions on pushes to <code>main</code> that touch the site or workflow. It can also be run manually.</p>
                 <ol>
                     <li>In the GitHub repository, open <strong>Settings &gt; Pages</strong>.</li>
                     <li>Under <strong>Build and deployment</strong>, set <strong>Source</strong> to <strong>GitHub Actions</strong>.</li>
                     <li>Merge the documentation branch into <code>main</code>, or run the workflow from a branch that contains it.</li>
-                    <li>After deployment, use <code>https://humbesc.github.io/grecee/</code> for users and <code>https://humbesc.github.io/grecee/maintainers/</code> for maintainers.</li>
+                    <li>After deployment, use <code>https://humbesc.github.io/grecee/</code> for users and <code>https://humbesc.github.io/grecee/maintainers/</code> for maintainers. Container and component routes hang below <code>maintainers/</code>.</li>
                 </ol>
-                <p>Keep asset and navigation URLs relative: <code>assets/site.css</code> from the user page and <code>../assets/site.css</code> from the maintainer page. Absolute root URLs such as <code>/assets/site.css</code> break the project Pages base path.</p>
+                <p>Keep asset and navigation URLs relative: <code>assets/site.css</code> from the user page, <code>../assets/site.css</code> from the maintainer overview, <code>../../assets/site.css</code> from a container page, and <code>../../../assets/site.css</code> from a core component page. Absolute root URLs such as <code>/assets/site.css</code> break the project Pages base path.</p>
             </section>
 
             <section class="doc-section" id="contributing">
@@ -492,7 +533,7 @@ cargo test -p greece --test end_to_end</code></pre>
                     <li>Run formatting, the full workspace build, and the full workspace tests.</li>
                     <li>Use a concise conventional commit such as <code>feat:</code>, <code>fix:</code>, <code>refactor:</code>, or <code>docs:</code>.</li>
                 </ol>
-                <p>Keep this site static and dependency-free. Add new pages as directory indexes, use the shared header and stylesheet, and verify both routes at a narrow viewport.</p>
+                <p>Keep this site static and dependency-free. Add new pages as directory indexes, use the shared header and stylesheet, keep source links pinned to a reviewed revision, and verify every route at narrow and wide viewports. The maintainer overview must link each container page; do not add a separate facade page.</p>
             </section>
 
             <section class="doc-section" id="releasing">
@@ -502,7 +543,7 @@ cargo test -p greece --test end_to_end</code></pre>
                     <li>Review the public API and update the workspace version in the root <code>Cargo.toml</code>. Update the matching versions on internal workspace dependencies when preparing a publishable release.</li>
                     <li>Review <code>Cargo.lock</code> and keep the GPUI fork pinned to the intended immutable revision.</li>
                     <li>Run <code>cargo fmt --all -- --check</code>, <code>cargo build --workspace</code>, and <code>cargo test --workspace</code> from a clean checkout of the release candidate.</li>
-                    <li>Preview both documentation routes and check their GitHub source links and relative assets.</li>
+                    <li>Preview every documentation route and check nested links, anchors, assets, and the pinned GitHub source links.</li>
                     <li>Tag the verified commit and publish only the crates intended for the release. Do not treat a successful Pages deployment as a crate release.</li>
                 </ol>
                 <p>Until a release process is formalized, repository tags and the GitHub release notes are the release record.</p>

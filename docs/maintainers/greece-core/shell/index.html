@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-core shell, layout, and room: Shell, WorkspaceShell, FullscreenShell, panels, regions, responsive behavior, geometry, and LayoutContext.">
+    <title>Shell, layout, and Room - greece-core</title>
+    <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../../">User guide</a>
+                <a href="../../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">greece-core &middot; C4 component</p>
+            <h1>Shell, layout, and Room</h1>
+            <p class="lede">Shells own full-window composition. Regions resolve responsive behavior against content width, publish LayoutContext, and animate panel layout through springs.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#public-api">Public API</a>
+                <a class="button" href="#runtime-flow">Layout flow</a>
+            </div>
+            <span class="version">shell/ &middot; layout.rs &middot; room.rs &middot; responsive geometry</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Shell and layout</strong>
+            <nav>
+                <a href="../">&larr; greece-core</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#component-view">Component view</a>
+                <a href="#public-api">Public API</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flow">Runtime flow</a>
+                <a href="#layout-room">Layout and Room</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../../">Maintainers</a><span aria-hidden="true">/</span><a href="../">greece-core</a><span aria-hidden="true">/</span><span aria-current="page">shell</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p>The shell module supplies the active full-window layout and publishes the geometry screens consume. <code>WorkspaceShell</code> composes inline, overlay, and floating panels; <code>FullscreenShell</code> supplies one content region. Layout and room are top-level supporting modules documented on this page.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Depends on</th><th>Used for</th><th>Boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>layout</code>, <code>room</code></td><td><code>LayoutContext</code>, content-width <code>Room</code>, and configurable <code>Breakpoints</code>.</td><td>Screens read published layout; they do not calculate shell geometry.</td></tr>
+                            <tr><td><code>routing</code></td><td>Back/forward availability included in <code>LayoutContext</code>.</td><td>Shells never mutate the router.</td></tr>
+                            <tr><td><code>motion</code></td><td>Panel springs and frame requests while opening or closing.</td><td>Panel motion changes layout width, not a paint-only transform.</td></tr>
+                            <tr><td>GPUI render/window APIs</td><td>Viewport measurement, view composition, chrome options, notification.</td><td>No dependency on greece-ui; panel and content views are type-erased <code>AnyView</code>s.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="doc-section" id="component-view">
+                <h2>Component view</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1000 440" role="img" aria-labelledby="shell-title shell-desc">
+                        <title id="shell-title">Shell, layout, and Room component relationships</title>
+                        <desc id="shell-desc">Root selects a Shell. WorkspaceShell resolves panels through BehaviorMap and Room, publishes LayoutContext, and uses motion springs. FullscreenShell publishes full viewport layout.</desc>
+                        <defs>
+                            <marker id="arrow-shell" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <a href="../app/"><rect class="c4-component" x="380" y="20" width="240" height="85" rx="10"></rect><text class="c4-node-title" x="500" y="58">Root</text><text class="c4-node-subtitle" x="500" y="84">[app/root.rs]</text></a>
+                        <rect class="c4-component" x="380" y="170" width="240" height="95" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="208">Shell implementations</text>
+                        <text class="c4-node-subtitle" x="500" y="236">[Workspace / Fullscreen]</text>
+                        <rect class="c4-component" x="50" y="330" width="230" height="85" rx="10"></rect>
+                        <text class="c4-node-title" x="165" y="366">Regions and panels</text>
+                        <text class="c4-node-subtitle" x="165" y="392">[BehaviorMap]</text>
+                        <rect class="c4-component" x="385" y="330" width="230" height="85" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="366">LayoutContext</text>
+                        <text class="c4-node-subtitle" x="500" y="392">[layout.rs / room.rs]</text>
+                        <a href="../motion/"><rect class="c4-component" x="720" y="330" width="230" height="85" rx="10"></rect><text class="c4-node-title" x="835" y="366">Panel springs</text><text class="c4-node-subtitle" x="835" y="392">[motion/]</text></a>
+                        <path class="c4-arrow" d="M500 105 L500 170" marker-end="url(#arrow-shell)"></path>
+                        <path class="c4-arrow" d="M450 265 L200 330" marker-end="url(#arrow-shell)"></path>
+                        <path class="c4-arrow" d="M500 265 L500 330" marker-end="url(#arrow-shell)"></path>
+                        <path class="c4-arrow" d="M560 265 L810 330" marker-end="url(#arrow-shell)"></path>
+                        <text class="c4-arrow-label" x="565" y="143">set_content / render</text>
+                        <text class="c4-arrow-label" x="286" y="307">Resolves</text>
+                        <text class="c4-arrow-label" x="552" y="307">Publishes</text>
+                        <text class="c4-arrow-label" x="733" y="307">Advances</text>
+                    </svg>
+                    <figcaption>Root selects a shell; shell render resolves geometry and publishes layout for screens and panels.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Public API</h2>
+                <h3>Shell contract and implementations</h3>
+                <p><code>Shell: Render</code> requires <code>title_bar_options</code>, <code>footing</code>, <code>set_content</code>, and <code>layout_context</code>. <code>id</code> defaults to <code>ShellId::DEFAULT</code>, and <code>set_breakpoints</code> defaults to a no-op. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/mod.rs#L24-L58">Shell trait source</a>.</p>
+                <ul>
+                    <li><code>WorkspaceShell::new()</code>, <code>region</code>, <code>set_region</code>, <code>remove_region</code>, <code>has_region</code>, <code>panel</code>, <code>panel_mut</code>, <code>set_panel_open</code>, <code>toggle_panel</code>, <code>behaviors</code>, <code>behavior</code>, <code>behavior_map</code>, <code>breakpoints</code>, <code>spring</code>, <code>spring_config</code>, <code>content</code>, <code>with_title_bar_options</code>, <code>with_footing</code>, <code>behavior_room</code>, and <code>geometry(viewport)</code>.</li>
+                    <li><code>FullscreenShell::new()</code>, <code>content</code>, and <code>breakpoints</code>. Its id is <code>Fullscreen</code>, title bar is hidden, footing is zero, and layout uses full viewport width.</li>
+                    <li><code>Panel::new(view)</code> defaults to 240 logical pixels and open. Builders are <code>inline_size</code> and <code>open</code>; accessors are <code>view</code>, <code>desired_inline_size</code>, <code>is_open</code>, and <code>set_open</code>. <code>PanelSpring::new(stiffness, damping)</code> defaults to 170 and 26.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/workspace.rs#L44-L177">WorkspaceShell API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/fullscreen.rs">FullscreenShell API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/panel.rs">Panel API</a>.</p>
+                <h3>Regions and chrome</h3>
+                <ul>
+                    <li><code>Region::{Left, Right, Top, Bottom, Center, Floating}</code>; <code>Region::ALL</code>, <code>is_horizontal</code>, and <code>is_vertical</code>.</li>
+                    <li><code>RegionBehavior::{Visible, Collapsed(Pixels), Overlay, Hidden}</code> with <code>layout_width</code>, <code>is_overlay</code>, and <code>is_hidden</code>. Missing <code>BehaviorMap</code> entries fall back to Visible.</li>
+                    <li><code>ShellGeometry</code> exposes <code>room</code>, <code>content_width</code>, <code>safe_insets</code>, and per-region <code>RegionGeometry</code>.</li>
+                    <li><code>ShellId::from_name</code>, <code>from_static</code>, <code>name</code>, <code>as_str</code>, <code>DEFAULT</code> (<code>Workspace</code>). <code>TitleBarOptions::{new, hidden, with_height}</code>; <code>Footing::{zero, new}</code>.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/region.rs">Region source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/identity.rs">Identity and chrome source</a>.</p>
+                <h3>LayoutContext, GpuiContextExt, Room, and Breakpoints</h3>
+                <ul>
+                    <li><code>LayoutContext::new(room, content_width, safe_insets, can_go_back, can_go_forward)</code> and <code>publish(cx)</code>. All five fields are public.</li>
+                    <li><code>GpuiContextExt</code> adds <code>layout()</code>, <code>room()</code>, <code>store::&lt;S&gt;()</code>, <code>io()</code>, and <code>toasts()</code> to <code>App</code> and entity <code>Context</code>.</li>
+                    <li><code>Room::{Narrow, Regular, Wide, Spacious}</code> and <code>Room::from_width(px, breakpoints)</code>. Default breakpoint minima are 0, 480, 720, and 1100.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs#L15-L128">Layout source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs#L10-L72">Room source</a>.</p>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-core/src/
+  shell/
+    mod.rs         Shell trait, public exports, router_navigation
+    workspace.rs   WorkspaceShell, responsive resolution, panel springs,
+                   inline/overlay/floating rendering, LayoutContext publish
+    fullscreen.rs  Single-content shell, hidden title bar, full-width Room
+    panel.rs       Panel and PanelSpring
+    region.rs      Region, RegionBehavior, BehaviorMap,
+                   RegionGeometry, ShellGeometry
+    identity.rs    ShellId, TitleBarOptions, Footing
+    tests.rs       Rooms, behaviors, panel motion, chrome, layout publication
+  layout.rs        LayoutContext, init, GpuiContextExt for App and Context
+  room.rs          Room, Breakpoints, width classification, monotonicity test</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell">Browse shell/</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs">layout.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs">room.rs</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flow">
+                <h2>Responsive layout runtime flow</h2>
+                <ol>
+                    <li>Root calls <code>Shell::set_content</code> when the active screen or shell changes. The shell owns the view; Root does not position individual regions.</li>
+                    <li>During <code>WorkspaceShell::render</code>, <code>resolve_room</code> starts with the current or viewport-derived room. It subtracts open left/right inline panel sizes, classifies the resulting content width, and checks that the candidate room is self-consistent.</li>
+                    <li>If a panel would switch between inline and overlay and make the candidate oscillate, the shell keeps the current room. This hysteresis prevents frame-to-frame layout flicker.</li>
+                    <li>Each registered region resolves through <code>BehaviorMap::get(region, room)</code>. Visible uses declared size, Collapsed a reduced size, Overlay zero inline size, and Hidden no layout entry. Unregistered regions are omitted.</li>
+                    <li>The panel spring advances toward the panel's open target using global motion settings. The spring value scales layout size; a frame is requested until all springs rest.</li>
+                    <li><code>geometry_for_room</code> produces region geometry, content width, safe insets, and a room computed from content width. The shell publishes the corresponding <code>LayoutContext</code> with router navigation flags.</li>
+                    <li>Render places inline left/center/right regions, top and bottom bands, overlay regions for narrow layouts, and the floating region. Fullscreen follows the simpler path: full viewport width, default insets, hidden title bar.</li>
+                </ol>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/workspace.rs#L314-L523">Workspace room resolution, springs, and render</a>.</p>
+            </section>
+
+            <section class="doc-section" id="layout-room">
+                <h2>Layout and Room contract</h2>
+                <p><code>Room</code> is a width class for the <strong>content area</strong>, not the raw window. <code>WorkspaceShell</code> subtracts active inline panels before classification; a window can therefore be wide while its content room remains regular or narrow. The default left region becomes <code>RegionBehavior::Overlay</code> in <code>Room::Narrow</code>.</p>
+                <p><code>LayoutContext</code> is a GPUI global replaced during shell render. Screens and panels call <code>cx.layout()</code> or <code>cx.room()</code>. The context also exposes <code>safe_insets</code>, <code>can_go_back</code>, and <code>can_go_forward</code>. <code>layout::init</code> installs the empty default before shell construction so early reads have a defined value.</p>
+                <p>The same <code>GpuiContextExt</code> trait is the shared access path for stores, Io, and toasts. Its implementations delegate to <code>Store::global</code>, <code>Io::global</code>, and <code>ToastHandle::global</code>, keeping call sites independent of concrete global wrapper types.</p>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li><strong>Custom shell:</strong> implement <code>Shell</code> and <code>Render</code>. Publish <code>LayoutContext</code> from render and honor <code>set_breakpoints</code> if the shell is responsive. Register with <code>App::shell</code> or <code>shell_named</code>.</li>
+                    <li><strong>Custom region policy:</strong> use <code>BehaviorMap::at</code> or <code>WorkspaceShell::behavior</code> for each region/room pair. Missing entries intentionally fall back to Visible.</li>
+                    <li><strong>Custom panels:</strong> wrap any <code>Render</code> entity in <code>Panel</code>. Configure inline size, open state, behavior, and spring. <code>Region::Center</code> replaces shell content when registered; <code>Floating</code> renders as an inset overlay.</li>
+                    <li><strong>Window chrome:</strong> return <code>TitleBarOptions</code> and <code>Footing</code> from the shell. Root uses title-bar options when opening the window and footing when placing toasts.</li>
+                    <li><strong>Breakpoints:</strong> pass <code>Breakpoints::new(narrow, regular, wide, spacious)</code> to <code>App::breakpoints</code>; values are minimum content widths.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <ul>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/tests.rs#L51-L244">Shell tests</a> cover name-based ids, fallback behavior, region/room resolution, published layout for every room, omitted regions, content-width classification, and router flags.</li>
+                    <li><code>panel_open_close_is_driven_by_layout_width</code> and <code>panel_spring_drives_layout_width_not_transform</code> verify layout-driven panel animation. Fullscreen tests verify custom breakpoints, hidden chrome, and full content width.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs#L80-L160">Room tests</a> cover default/custom boundaries, ordering, and a 128-case monotonicity property.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs#L130-L178">Layout tests</a> check default values and <code>App</code>/entity-context reads.</li>
+                </ul>
+                <pre><code>cargo test -p greece-core shell::tests
+cargo test -p greece-core room::tests
+cargo test -p greece-core layout::tests</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>greece-core &middot; Shell, layout, and Room</p>
+            <div class="footer-links">
+                <a href="../">greece-core</a>
+                <a href="../app/">App and Root</a>
+                <a href="../motion/">Motion</a>
+                <a href="../overlay/#toast">Toast</a>
+                <a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

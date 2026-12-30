@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 component guide for greece-core overlay and toast: dialog visibility, one-frame mount grace, layer ordering, toast stack, weak handles, timers, and placement.">
+    <title>Overlay and toast - greece-core</title>
+    <link rel="stylesheet" href="../../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../../">User guide</a>
+                <a href="../../" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">greece-core &middot; C4 component</p>
+            <h1>Overlay and toast</h1>
+            <p class="lede">Dialogs mount by visibility and layer with one closing grace frame. Toasts use a root-owned stack and a weak global handle for fire-and-forget notifications.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#public-api">Public API</a>
+                <a class="button" href="#runtime-flow">Runtime flow</a>
+            </div>
+            <span class="version">overlay.rs &middot; toast.rs &middot; root composition</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Overlay and toast</strong>
+            <nav>
+                <a href="../">&larr; greece-core</a>
+                <a href="#responsibility">Responsibility and dependencies</a>
+                <a href="#component-view">Component view</a>
+                <a href="#public-api">Overlay API</a>
+                <a href="#toast">Toast API and flow</a>
+                <a href="#source-tree">Source-tree map</a>
+                <a href="#runtime-flow">Dialog runtime flow</a>
+                <a href="#extension-points">Extension points</a>
+                <a href="#tests">Tests</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../../">Maintainers</a><span aria-hidden="true">/</span><a href="../">greece-core</a><span aria-hidden="true">/</span><span aria-current="page">overlay</span>
+            </nav>
+
+            <section class="doc-section" id="responsibility">
+                <h2>Responsibility and dependencies</h2>
+                <p><code>overlay.rs</code> owns dialog visibility state and stacking. <code>toast.rs</code> owns transient messages, expiry tasks, and weak access. <a href="../app/">Root</a> composes both above the active shell during render. They share the page because they meet in that render pass but remain independent modules.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Depends on</th><th>Used for</th><th>Boundary</th></tr></thead>
+                        <tbody>
+                            <tr><td>GPUI <code>AnyView</code>, <code>Entity</code>, <code>Render</code></td><td>Type-erased dialog views and toast stack rendering.</td><td>Dialog factories are registered through App; screens do not mount dialogs directly.</td></tr>
+                            <tr><td>GPUI timers and entities</td><td>Toast expiry and the root-owned stack.</td><td><code>ToastHandle</code> is weak and cannot keep the stack alive.</td></tr>
+                            <tr><td><code>shell::Footing</code></td><td>Toast bottom offset above shell chrome and safe inset.</td><td>Overlay does not calculate shell geometry.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="doc-section" id="component-view">
+                <h2>Component view</h2>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1000 390" role="img" aria-labelledby="overlay-title overlay-desc">
+                        <title id="overlay-title">Overlay and toast component relationships</title>
+                        <desc id="overlay-desc">Root uses Overlays to mount dialogs by open state and layer. ToastStack renders above dialogs, while ToastHandle gives screens and stores weak global access.</desc>
+                        <defs>
+                            <marker id="arrow-overlay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <a href="../app/"><rect class="c4-component" x="380" y="20" width="240" height="90" rx="10"></rect><text class="c4-node-title" x="500" y="58">Root render</text><text class="c4-node-subtitle" x="500" y="84">[app/root.rs]</text></a>
+                        <rect class="c4-component" x="70" y="245" width="250" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="195" y="285">Overlays</text>
+                        <text class="c4-node-subtitle" x="195" y="313">[mount state + layer sort]</text>
+                        <rect class="c4-component" x="375" y="245" width="250" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="500" y="285">ToastStack</text>
+                        <text class="c4-node-subtitle" x="500" y="313">[messages + expiry timers]</text>
+                        <rect class="c4-component" x="680" y="245" width="250" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="805" y="285">ToastHandle</text>
+                        <text class="c4-node-subtitle" x="805" y="313">[WeakEntity global]</text>
+                        <path class="c4-arrow" d="M445 110 L220 245" marker-end="url(#arrow-overlay)"></path>
+                        <path class="c4-arrow" d="M500 110 L500 245" marker-end="url(#arrow-overlay)"></path>
+                        <path class="c4-arrow" d="M570 110 L785 245" marker-end="url(#arrow-overlay)"></path>
+                        <path class="c4-arrow" d="M680 298 L625 298" marker-end="url(#arrow-overlay)"></path>
+                        <text class="c4-arrow-label" x="293" y="176">Mounts dialogs</text>
+                        <text class="c4-arrow-label" x="552" y="176">Renders above</text>
+                        <text class="c4-arrow-label" x="733" y="176">Offsets via Footing</text>
+                        <text class="c4-arrow-label" x="652" y="280">Pushes to</text>
+                    </svg>
+                    <figcaption>Application code uses ToastHandle; dialog state is supplied by registered Overlay entities. Root controls composition order.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="public-api">
+                <h2>Overlay API</h2>
+                <ul>
+                    <li><code>Overlay: Render</code> requires <code>open(&amp;self, window, cx) -&gt; bool</code> and optionally <code>layer() -&gt; usize</code>, defaulting to zero. Higher layers render later.</li>
+                    <li><code>AnyOverlay</code> is the object-safe interface: <code>open</code>, <code>layer</code>, <code>entity_id</code>, and <code>view</code>. It is implemented for <code>Entity&lt;V&gt;</code> where <code>V: Overlay</code>.</li>
+                    <li><code>IntoDialog::into_dialog</code> is implemented for typed overlay entities, <code>Box&lt;dyn AnyOverlay&gt;</code>, and plain <code>AnyView</code>. Plain views are always open at layer zero.</li>
+                    <li><code>Overlays::should_mount(entity_id, open)</code> implements the one-frame grace state. <code>mount</code>, <code>mount_any</code>, and <code>mount_all</code> produce views for the current render; <code>is_mounted</code> reads the most recent pass. <code>drawn</code> is public.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/overlay.rs#L13-L202">Overlay API source</a>.</p>
+            </section>
+
+            <section class="doc-section" id="toast">
+                <h2>Toast API and flow</h2>
+                <ul>
+                    <li><code>Toast { message, duration }</code>; <code>Toast::new(message)</code> uses <code>DEFAULT_TOAST_DURATION</code> of four seconds. Builders are <code>with_duration</code> and its alias <code>duration</code>.</li>
+                    <li><code>ToastStack::new</code>, <code>push</code>, <code>len</code>, <code>is_empty</code>, <code>toasts</code>, <code>active</code>, and <code>clear</code>. Each push gets a wrapping id and a GPUI task that removes it after its duration.</li>
+                    <li><code>ToastHandle::new(&amp;Entity&lt;ToastStack&gt;)</code>, <code>global(cx)</code>, <code>push(toast, cx)</code>, and <code>is_alive()</code>. It stores a <code>WeakEntity</code>, so pushes become no-ops after the stack dies.</li>
+                    <li><code>init_toasts(cx)</code> creates or reuses the live stack and installs the handle global. <code>toast_bottom_offset(footing)</code> returns <code>footing.height + footing.safe_inset</code>.</li>
+                </ul>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/toast.rs#L15-L197">Toast API source</a>.</p>
+                <h3>Push and expiry</h3>
+                <ol>
+                    <li>Screens/stores call <code>cx.toasts().push(Toast::new("Saved"), cx)</code> through <code>GpuiContextExt</code>, or clone <code>ToastHandle::global(cx)</code>.</li>
+                    <li>The handle upgrades its weak reference and appends the toast to the root-owned stack. The stack starts a timer and notifies GPUI.</li>
+                    <li>Root renders toasts in insertion order. When a timer fires, the matching id is removed and the stack notifies again.</li>
+                    <li>Root places the stack above dialogs and applies the active shell's footing offset. The toast visual itself is intentionally a simple dark rounded message.</li>
+                </ol>
+            </section>
+
+            <section class="doc-section" id="source-tree">
+                <h2>Source-tree map</h2>
+                <pre class="tree"><code>crates/greece-core/src/
+  overlay.rs   Overlay, AnyOverlay, IntoDialog, AlwaysOnDialog,
+               Overlays, stable layer sorting, mount grace, tests
+  toast.rs     DEFAULT_TOAST_DURATION, Toast, ActiveToast, ToastStack,
+               ToastHandle, init_toasts, toast_bottom_offset, tests
+  app/
+    mod.rs     App::dialog and toast stack initialization
+    root.rs    Dialog mounting, toast layer render, is_dialog_mounted
+    shell.rs   OverlayStack and ToastLayer compatibility aliases
+  layout.rs    GpuiContextExt::toasts
+  shell/identity.rs
+               Footing used for bottom placement</code></pre>
+                <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/overlay.rs">overlay.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/toast.rs">toast.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/root.rs#L264-L300">Root render</a>.</p>
+            </section>
+
+            <section class="doc-section" id="runtime-flow">
+                <h2>Dialog runtime flow</h2>
+                <ol>
+                    <li><code>App::dialog(factory)</code> stores the factory. Startup invokes it once per registered dialog, so visibility changes are read from a persistent entity.</li>
+                    <li>Each Root render calls <code>Overlays::mount_all</code> over the registered type-erased dialogs.</li>
+                    <li>For each dialog, Root asks <code>open(window, cx)</code> and records its layer. Open dialogs enter the <code>drawn</code> set and mount. A dialog that was drawn and then closes remains mounted for one grace frame so it can return focus.</li>
+                    <li><code>mount_all</code> stable-sorts by ascending layer. Equal layers retain registration order; higher layers render later and therefore above lower layers.</li>
+                    <li>The resulting views are appended after the active shell. The toast layer is appended after dialogs. <code>Root::is_dialog_mounted(entity_id)</code> reflects the most recent mount pass, including grace.</li>
+                </ol>
+                <p class="source-note">The one-frame behavior is state-based, not a timer. Calling <code>should_mount(id, false)</code> twice after a drawn open pass mounts once and then removes the dialog.</p>
+            </section>
+
+            <section class="doc-section" id="extension-points">
+                <h2>Extension points</h2>
+                <ul>
+                    <li>Implement <code>Overlay</code> on a GPUI entity and register its factory with <code>App::dialog</code>. Return <code>true</code> from <code>open</code> only when the entity should be mounted; use <code>layer</code> to coordinate multiple dialogs.</li>
+                    <li>Use an <code>AnyView</code> dialog for an always-on overlay, or implement <code>AnyOverlay</code>/<code>IntoDialog</code> when custom type erasure is needed.</li>
+                    <li>Use <code>Overlays::mount</code> or <code>mount_all</code> directly when embedding the mount policy outside Root.</li>
+                    <li>Push any <code>Toast</code> with a custom <code>Duration</code>, clear the stack through the typed entity, or read <code>toasts()</code>/<code>active()</code> in insertion order.</li>
+                    <li>Configure a shell's <code>Footing</code> to reserve bottom chrome and keep the toast layer above it. <code>toast_bottom_offset</code> is public for custom Root composition.</li>
+                </ul>
+            </section>
+
+            <section class="doc-section" id="tests">
+                <h2>Tests and validation</h2>
+                <ul>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/overlay.rs#L209-L342">Overlay tests</a> check one-frame grace, reopening, strictly ascending layer order over generated layer sets, real entity mounting, and unmounting after grace.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/toast.rs#L199-L253">Toast tests</a> check weak-handle pushes, <code>cx.toasts()</code>, and expiry through GPUI's test clock.</li>
+                    <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece/tests/end_to_end.rs#L162-L417">Facade end-to-end tests</a> exercise a dialog's open state and toast delivery through the real Root.</li>
+                </ul>
+                <pre><code>cargo test -p greece-core overlay::tests
+cargo test -p greece-core toast::tests
+cargo test -p greece --test end_to_end</code></pre>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>greece-core &middot; Overlay and toast</p>
+            <div class="footer-links">
+                <a href="../">greece-core</a>
+                <a href="../app/">App and Root</a>
+                <a href="../shell/#layout-room">Shell footing</a>
+                <a href="../store/">Session stores</a>
+                <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/overlay.rs">Source</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>
