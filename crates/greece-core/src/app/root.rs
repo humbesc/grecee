@@ -1,0 +1,319 @@
+//! The window root entity, screen lifecycle, and shell composition.
+
+use crate::io::Io;
+use crate::overlay::{AnyOverlay, Overlays};
+use crate::routing::{self, AnyRoute, RouteKey, Router};
+use crate::screen::ScreenLifecycle;
+use crate::shell::{ShellId, TitleBarOptions};
+use crate::store::{self};
+use crate::toast::{self, ToastStack};
+use gpui::{
+    AnyView, App as GpuiApp, Context, Entity, EntityId, Global, IntoElement, ParentElement, Render,
+    Styled, Subscription, Window, div, rgb,
+};
+use std::any::TypeId;
+use std::collections::HashMap;
+
+use super::{AnyShell, InitialRoute, RegisteredScreen};
+
+/// Global handle to the application's [`Root`] entity.
+#[derive(Clone)]
+pub struct RootHandle {
+    root: Entity<Root>,
+}
+
+impl RootHandle {
+    /// Wraps a root entity.
+    pub fn new(root: Entity<Root>) -> Self {
+        Self { root }
+    }
+
+    /// Returns a clone of the root entity.
+    pub fn entity(&self) -> Entity<Root> {
+        self.root.clone()
+    }
+}
+
+impl Global for RootHandle {}
+
+/// The single render root owned by the application window.
+///
+/// `Root` owns the shell map, the lazily-created screens, and the router
+/// subscription that drives screen transitions.
+pub struct Root {
+    pub(super) router: Entity<Router>,
+    pub(super) shells: HashMap<ShellId, Box<dyn AnyShell>>,
+    pub(super) shell_order: Vec<ShellId>,
+    pub(super) active_shell: ShellId,
+    pub(super) screens: HashMap<RouteKey, Option<AnyView>>,
+    pub(super) lifecycle: HashMap<RouteKey, Box<dyn ScreenLifecycle>>,
+    pub(super) registrations: HashMap<RouteKey, RegisteredScreen>,
+    pub(super) screen_types: HashMap<TypeId, RouteKey>,
+    pub(super) active_screen: Option<RouteKey>,
+    pub(super) dialogs: Vec<Box<dyn AnyOverlay>>,
+    pub(super) overlays: Overlays,
+    pub(super) toasts: Entity<ToastStack>,
+    pub(super) io: Io,
+    pub(super) initial_route: InitialRoute,
+    pub(super) _subscriptions: Vec<Subscription>,
+}
+
+impl Root {
+    /// Returns the root entity registered for `cx`.
+    pub fn global(cx: &GpuiApp) -> Entity<Self> {
+        cx.global::<RootHandle>().entity()
+    }
+
+    /// Returns the root entity if the app has been bootstrapped.
+    pub fn try_global(cx: &GpuiApp) -> Option<Entity<Self>> {
+        cx.try_global::<RootHandle>().map(RootHandle::entity)
+    }
+
+    /// The currently active shell id.
+    pub fn active_shell(&self) -> ShellId {
+        self.active_shell.clone()
+    }
+
+    /// True when `id` has a registered shell.
+    pub fn has_shell(&self, id: &ShellId) -> bool {
+        self.shells.contains_key(id)
+    }
+
+    /// The route key of the active screen.
+    pub fn active_screen(&self) -> Option<RouteKey> {
+        self.active_screen
+    }
+
+    /// The created view for `key`, or `None` while it is still lazy.
+    pub fn screen_view(&self, key: RouteKey) -> Option<AnyView> {
+        self.screens.get(&key).and_then(Clone::clone)
+    }
+
+    /// The typed screen entity for `key` when it exists.
+    pub fn screen_entity<S: 'static>(&self, key: RouteKey) -> Option<Entity<S>> {
+        self.screen_view(key)?.downcast::<S>().ok()
+    }
+
+    /// Returns the key registered for screen type `S`.
+    pub fn key_for_screen<S: 'static>(&self) -> Option<RouteKey> {
+        self.screen_types.get(&TypeId::of::<S>()).copied()
+    }
+
+    /// Returns the async bridge.
+    pub fn io(&self) -> &Io {
+        &self.io
+    }
+
+    /// Returns the toast stack entity.
+    pub fn toasts(&self) -> Entity<ToastStack> {
+        self.toasts.clone()
+    }
+
+    /// Whether a dialog entity was mounted during the last render pass.
+    ///
+    /// This includes the one-frame grace period after a dialog closes.
+    pub fn is_dialog_mounted(&self, entity_id: EntityId) -> bool {
+        self.overlays.is_mounted(entity_id)
+    }
+
+    /// Runs the session-end hooks declared by registered stores.
+    pub(super) fn session_ended(&mut self, cx: &mut Context<Self>) {
+        let hooks = cx.global::<store::SessionEndHooks>().clone();
+        hooks.run(cx);
+        cx.notify();
+    }
+
+    /// Re-runs the active screen's refresh hook unless it is loading.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.active_screen else {
+            return;
+        };
+        let Some(lifecycle) = self.lifecycle.get_mut(&key) else {
+            return;
+        };
+        if lifecycle.loading(cx) {
+            return;
+        }
+        lifecycle.refresh(cx);
+        cx.notify();
+    }
+
+    pub(super) fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions {
+        self.shells
+            .get(&self.active_shell)
+            .map(|shell| shell.title_bar_options(cx))
+            .unwrap_or_default()
+    }
+
+    fn target_shell(&self, key: RouteKey) -> ShellId {
+        let requested = self
+            .registrations
+            .get(&key)
+            .map(|registered| registered.reg.shell.clone())
+            .unwrap_or_default();
+        if self.shells.contains_key(&requested) {
+            return requested;
+        }
+        if self.shells.contains_key(&ShellId::DEFAULT) {
+            return ShellId::DEFAULT;
+        }
+        self.shell_order
+            .first()
+            .cloned()
+            .unwrap_or_else(ShellId::default)
+    }
+
+    pub(super) fn ensure_screen(&mut self, key: RouteKey, cx: &mut Context<Self>) {
+        if self
+            .screens
+            .get(&key)
+            .is_some_and(|screen| screen.is_some())
+        {
+            return;
+        }
+        if !self.registrations.contains_key(&key) {
+            panic!("greece: no screen registered for route key {key:?}");
+        }
+
+        let view = {
+            let registration = &self.registrations[&key];
+            (registration.reg.factory)(cx)
+        };
+        self.screen_types.entry(view.entity_type()).or_insert(key);
+        let mut lifecycle = {
+            let registration = &self.registrations[&key];
+            registration
+                .lifecycle
+                .as_ref()
+                .map(|factory| factory(view.clone()))
+        };
+        if let Some(lifecycle) = lifecycle.as_mut() {
+            lifecycle.init(cx);
+        }
+
+        self.screens.insert(key, Some(view));
+        if let Some(lifecycle) = lifecycle {
+            self.lifecycle.insert(key, lifecycle);
+        }
+    }
+
+    pub(super) fn transition_to(&mut self, key: RouteKey, cx: &mut Context<Self>) {
+        self.ensure_screen(key, cx);
+
+        let target_shell = self.target_shell(key);
+        let shell_changed = target_shell != self.active_shell;
+        let screen_changed = self.active_screen != Some(key);
+
+        if screen_changed {
+            if let Some(previous) = self.active_screen {
+                if let Some(lifecycle) = self.lifecycle.get_mut(&previous) {
+                    lifecycle.set_inactive(cx);
+                }
+            }
+        }
+
+        if shell_changed {
+            self.active_shell = target_shell.clone();
+        }
+
+        if screen_changed || shell_changed {
+            if let Some(view) = self.screens.get(&key).and_then(Clone::clone) {
+                if let Some(shell) = self.shells.get_mut(&target_shell) {
+                    shell.set_content(view, cx);
+                }
+            }
+        }
+
+        if screen_changed {
+            if let Some(lifecycle) = self.lifecycle.get_mut(&key) {
+                lifecycle.set_active(cx);
+            }
+            self.active_screen = Some(key);
+        }
+
+        cx.notify();
+    }
+
+    fn remove_screen(&mut self, key: RouteKey, cx: &mut Context<Self>) {
+        let was_active = self.active_screen == Some(key);
+        self.screens.remove(&key);
+        self.lifecycle.remove(&key);
+        self.screen_types.retain(|_, registered| *registered != key);
+        if was_active {
+            self.active_screen = None;
+            if let Some(shell) = self.shells.get_mut(&self.active_shell) {
+                shell.clear_content(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn make_initial_route(&self) -> Box<dyn AnyRoute> {
+        (self.initial_route.make)()
+    }
+}
+
+impl Render for Root {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut root = div().relative().size_full().overflow_hidden();
+        root = root.child(div().absolute().inset_0().bg(rgb(0x17171f)));
+
+        if let Some(shell) = self.shells.get(&self.active_shell) {
+            root = root.child(div().absolute().inset_0().child(shell.view()));
+        }
+
+        let mounted = {
+            let dialogs = &self.dialogs;
+            self.overlays
+                .mount_all(dialogs.iter().map(|dialog| dialog.as_ref()), window, cx)
+        };
+        for dialog in mounted {
+            root = root.child(div().absolute().inset_0().child(dialog));
+        }
+
+        let footing = self
+            .shells
+            .get(&self.active_shell)
+            .map(|shell| shell.footing(window, cx))
+            .unwrap_or_default();
+        root = root.child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .items_end()
+                .pb(toast::toast_bottom_offset(footing))
+                .child(self.toasts.clone()),
+        );
+        root
+    }
+}
+
+/// Destroys a registered screen and removes it from the root.
+///
+/// If the screen is active, the router moves back first. When there is no back
+/// history, navigation falls back to the app's initial route. A subsequent
+/// navigation to the destroyed route creates the screen again.
+///
+/// Returns `false` when no matching screen type was registered.
+pub fn destroy_screen<S: 'static>(cx: &mut GpuiApp) -> bool {
+    let Some(root) = Root::try_global(cx) else {
+        return false;
+    };
+    let Some(key) = root.read(cx).key_for_screen::<S>() else {
+        return false;
+    };
+
+    let is_active = root.read(cx).active_screen == Some(key);
+    if is_active {
+        if !routing::back(cx) {
+            let initial = root.read(cx).make_initial_route();
+            routing::navigate_boxed(initial, cx);
+        }
+    }
+
+    root.update(cx, |root, cx| root.remove_screen(key, cx));
+    true
+}

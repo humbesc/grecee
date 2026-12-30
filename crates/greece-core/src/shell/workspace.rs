@@ -1,0 +1,523 @@
+//! The split-panel workspace shell.
+
+use crate::layout::LayoutContext;
+use crate::motion::{self, MotionSettings, Sprung};
+use crate::room::{Breakpoints, Room};
+use gpui::{
+    AnyView, App, Context, Edges, IntoElement, ParentElement, Pixels, Render, Size, Styled, Window,
+    div, px,
+};
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use super::{
+    BehaviorMap, Footing, Panel, PanelSpring, Region, RegionBehavior, RegionGeometry, Shell,
+    ShellGeometry, TitleBarOptions, router_navigation,
+};
+
+/// A split-panel shell with Left, Right, Top, and Bottom regions.
+pub struct WorkspaceShell {
+    regions: BTreeMap<Region, Panel>,
+    behaviors: BehaviorMap,
+    content: Option<AnyView>,
+    title_bar: TitleBarOptions,
+    footing: Footing,
+    breakpoints: Breakpoints,
+    spring: PanelSpring,
+    pub(super) springs: BTreeMap<Region, Sprung>,
+    room: Room,
+    room_initialized: bool,
+    last_tick: Option<Instant>,
+}
+
+impl Default for WorkspaceShell {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WorkspaceShell {
+    /// Creates an empty workspace shell.
+    ///
+    /// The default behavior map sends the Left region to
+    /// [`RegionBehavior::Overlay`] in the [`Room::Narrow`] room.
+    pub fn new() -> Self {
+        let mut behaviors = BehaviorMap::new();
+        behaviors.set(Region::Left, Room::Narrow, RegionBehavior::Overlay);
+
+        Self {
+            regions: BTreeMap::new(),
+            behaviors,
+            content: None,
+            title_bar: TitleBarOptions::default(),
+            footing: Footing::zero(),
+            breakpoints: Breakpoints::default(),
+            spring: PanelSpring::default(),
+            springs: BTreeMap::new(),
+            room: Room::Narrow,
+            room_initialized: false,
+            last_tick: None,
+        }
+    }
+
+    /// Registers `panel` for `region`, replacing any previous registration.
+    pub fn region(mut self, region: Region, panel: impl Into<Panel>) -> Self {
+        self.regions.insert(region, panel.into());
+        self
+    }
+
+    /// Registers `panel` for `region` without consuming the shell.
+    pub fn set_region(&mut self, region: Region, panel: impl Into<Panel>) {
+        self.regions.insert(region, panel.into());
+    }
+
+    /// Removes a region registration.
+    pub fn remove_region(&mut self, region: Region) -> Option<Panel> {
+        self.regions.remove(&region)
+    }
+
+    /// Returns true when `region` has a panel.
+    pub fn has_region(&self, region: Region) -> bool {
+        self.regions.contains_key(&region)
+    }
+
+    /// Returns the registered panel.
+    pub fn panel(&self, region: Region) -> Option<&Panel> {
+        self.regions.get(&region)
+    }
+
+    /// Returns the registered panel mutably.
+    pub fn panel_mut(&mut self, region: Region) -> Option<&mut Panel> {
+        self.regions.get_mut(&region)
+    }
+
+    /// Sets a region's open state.
+    pub fn set_panel_open(&mut self, region: Region, open: bool) {
+        if let Some(panel) = self.regions.get_mut(&region) {
+            panel.set_open(open);
+        }
+    }
+
+    /// Toggles a region's open state, returning the new value.
+    pub fn toggle_panel(&mut self, region: Region) -> bool {
+        if let Some(panel) = self.regions.get_mut(&region) {
+            let open = !panel.is_open();
+            panel.set_open(open);
+            open
+        } else {
+            false
+        }
+    }
+
+    /// Replaces the behavior map.
+    pub fn behaviors(mut self, behaviors: BehaviorMap) -> Self {
+        self.behaviors = behaviors;
+        self
+    }
+
+    /// Declares one behavior entry.
+    pub fn behavior(mut self, region: Region, room: Room, behavior: RegionBehavior) -> Self {
+        self.behaviors.set(region, room, behavior);
+        self
+    }
+
+    /// Returns the behavior map.
+    pub fn behavior_map(&self) -> &BehaviorMap {
+        &self.behaviors
+    }
+
+    /// Sets breakpoints used to classify the content area.
+    pub fn breakpoints(mut self, breakpoints: Breakpoints) -> Self {
+        self.breakpoints = breakpoints;
+        self
+    }
+
+    /// Configures the panel spring.
+    pub fn spring(mut self, stiffness: f32, damping: f32) -> Self {
+        self.spring = PanelSpring::new(stiffness, damping);
+        self
+    }
+
+    /// Configures the panel spring from a [`PanelSpring`] value.
+    pub fn spring_config(mut self, spring: PanelSpring) -> Self {
+        self.spring = spring;
+        self
+    }
+
+    /// Sets the initial content view.
+    pub fn content(mut self, content: impl Into<AnyView>) -> Self {
+        self.content = Some(content.into());
+        self
+    }
+
+    /// Sets title bar options.
+    pub fn with_title_bar_options(mut self, options: TitleBarOptions) -> Self {
+        self.title_bar = options;
+        self
+    }
+
+    /// Sets the footing descriptor.
+    pub fn with_footing(mut self, footing: Footing) -> Self {
+        self.footing = footing;
+        self
+    }
+
+    /// The room used to resolve behaviors for the current layout.
+    pub fn behavior_room(&self) -> Room {
+        self.room
+    }
+
+    /// Resolves the current geometry for `viewport`.
+    pub fn geometry(&self, viewport: Size<Pixels>) -> ShellGeometry {
+        let room = if self.room_initialized {
+            self.room
+        } else {
+            Room::from_width(viewport.width.as_f32(), &self.breakpoints)
+        };
+        self.geometry_for_room(viewport, room)
+    }
+
+    fn geometry_for_room(&self, viewport: Size<Pixels>, room: Room) -> ShellGeometry {
+        let mut regions = Vec::new();
+        let mut left = 0.0;
+        let mut right = 0.0;
+        let mut top = 0.0;
+        let mut bottom = 0.0;
+
+        for region in Region::ALL {
+            if !self.regions.contains_key(&region) {
+                continue;
+            }
+
+            let behavior = self.behaviors.get(region, room);
+            let inline_size = self.inline_size_for_room(region, room);
+            if region != Region::Center && region != Region::Floating {
+                match region {
+                    Region::Left => left = inline_size.as_f32(),
+                    Region::Right => right = inline_size.as_f32(),
+                    Region::Top => top = inline_size.as_f32(),
+                    Region::Bottom => bottom = inline_size.as_f32(),
+                    Region::Center | Region::Floating => {}
+                }
+            }
+
+            regions.push(RegionGeometry {
+                region,
+                behavior,
+                inline_size,
+            });
+        }
+
+        let content_width = px((viewport.width.as_f32() - left - right).max(0.0));
+        let content_room = Room::from_width(content_width.as_f32(), &self.breakpoints);
+
+        ShellGeometry {
+            room: content_room,
+            content_width,
+            safe_insets: Edges {
+                top: px(top),
+                right: px(right),
+                bottom: px(bottom),
+                left: px(left),
+            },
+            regions,
+        }
+    }
+
+    fn behavior_size(behavior: RegionBehavior, panel: &Panel) -> f32 {
+        match behavior {
+            RegionBehavior::Visible => panel.desired_inline_size().as_f32(),
+            RegionBehavior::Collapsed(width) => width.as_f32(),
+            RegionBehavior::Overlay | RegionBehavior::Hidden => 0.0,
+        }
+        .max(0.0)
+    }
+
+    fn open_target(panel: &Panel) -> f32 {
+        if panel.is_open() { 1.0 } else { 0.0 }
+    }
+
+    fn current_open_factor(&self, region: Region) -> f32 {
+        let Some(panel) = self.regions.get(&region) else {
+            return 0.0;
+        };
+        let target = Self::open_target(panel);
+        self.springs
+            .get(&region)
+            .map(|state| state.value)
+            .unwrap_or(target)
+            .clamp(0.0, 1.0)
+    }
+
+    pub(super) fn current_inline_size(&self, region: Region) -> Pixels {
+        let Some(panel) = self.regions.get(&region) else {
+            return px(0.0);
+        };
+        let behavior = self.behaviors.get(region, self.room);
+        px(Self::behavior_size(behavior, panel) * self.current_open_factor(region))
+    }
+
+    fn inline_size_for_room(&self, region: Region, room: Room) -> Pixels {
+        let Some(panel) = self.regions.get(&region) else {
+            return px(0.0);
+        };
+        let behavior = self.behaviors.get(region, room);
+        px(Self::behavior_size(behavior, panel) * self.current_open_factor(region))
+    }
+
+    fn current_overlay_size(&self, region: Region) -> Pixels {
+        let Some(panel) = self.regions.get(&region) else {
+            return px(0.0);
+        };
+        let behavior = self.behaviors.get(region, self.room);
+        let extent = match behavior {
+            RegionBehavior::Overlay => panel.desired_inline_size().as_f32(),
+            RegionBehavior::Visible if region == Region::Floating => {
+                panel.desired_inline_size().as_f32()
+            }
+            _ => 0.0,
+        };
+        px(extent.max(0.0) * self.current_open_factor(region))
+    }
+
+    fn content_width_for_room(&self, viewport_width: Pixels, room: Room) -> Pixels {
+        let mut inset = 0.0;
+        for region in [Region::Left, Region::Right] {
+            let Some(panel) = self.regions.get(&region) else {
+                continue;
+            };
+            let behavior = self.behaviors.get(region, room);
+            inset += Self::behavior_size(behavior, panel) * Self::open_target(panel);
+        }
+        px((viewport_width.as_f32() - inset).max(0.0))
+    }
+
+    fn resolve_room(&mut self, viewport_width: Pixels) {
+        let breakpoints = self.breakpoints;
+        let mut room = if self.room_initialized {
+            self.room
+        } else {
+            Room::from_width(viewport_width.as_f32(), &breakpoints)
+        };
+
+        let width = self.content_width_for_room(viewport_width, room);
+        let candidate = Room::from_width(width.as_f32(), &breakpoints);
+        if candidate != room {
+            let candidate_width = self.content_width_for_room(viewport_width, candidate);
+            let candidate_room = Room::from_width(candidate_width.as_f32(), &breakpoints);
+            if candidate_room == candidate {
+                room = candidate;
+            }
+            // When the two candidate rooms are not self-consistent (the panel
+            // would toggle between inline and overlay), keep the current room.
+            // This hysteresis prevents frame-to-frame oscillation.
+        }
+
+        self.room = room;
+        self.room_initialized = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn advance_springs(&mut self, dt: f32) {
+        self.advance_springs_with(dt, MotionSettings::default());
+    }
+
+    fn advance_springs_with(&mut self, dt: f32, settings: MotionSettings) {
+        let spring_config = self.spring;
+        for region in Region::ALL {
+            let Some(panel) = self.regions.get(&region) else {
+                continue;
+            };
+            let target = Self::open_target(panel);
+
+            if !self.springs.contains_key(&region) {
+                self.springs.insert(
+                    region,
+                    Sprung::with_config(
+                        target,
+                        target,
+                        spring_config.stiffness,
+                        spring_config.damping,
+                        0.01,
+                    ),
+                );
+            }
+
+            let spring = self
+                .springs
+                .get_mut(&region)
+                .expect("panel spring was just inserted");
+            spring.stiffness = spring_config.stiffness;
+            spring.damping = spring_config.damping;
+            spring.target = target;
+            spring.follow_with(dt, settings.pace, settings.reduce_motion);
+        }
+    }
+
+    fn animation_pending(&self) -> bool {
+        self.springs.iter().any(|(region, spring)| {
+            let Some(panel) = self.regions.get(region) else {
+                return false;
+            };
+            spring.target == Self::open_target(panel) && !spring.resting()
+        })
+    }
+
+    fn render_center(&self) -> impl IntoElement {
+        let view = self
+            .regions
+            .get(&Region::Center)
+            .map(|panel| panel.view().clone())
+            .or_else(|| self.content.clone());
+        let mut center = div().flex_1().min_w_0().h_full();
+        if let Some(view) = view {
+            center = center.child(view);
+        }
+        center
+    }
+
+    fn render_inline_region(&self, region: Region) -> Option<impl IntoElement> {
+        let panel = self.regions.get(&region)?;
+        let behavior = self.behaviors.get(region, self.room);
+        if behavior.is_hidden() || behavior.is_overlay() {
+            return None;
+        }
+
+        let size = self.current_inline_size(region);
+        if size <= px(0.0) {
+            return None;
+        }
+
+        let mut element = div().flex_none().overflow_hidden();
+        element = if region.is_horizontal() {
+            element.w(size).h_full()
+        } else {
+            element.h(size).w_full()
+        };
+        Some(element.child(panel.view().clone()))
+    }
+
+    fn render_overlay_region(&self, region: Region) -> Option<impl IntoElement> {
+        let panel = self.regions.get(&region)?;
+        let behavior = self.behaviors.get(region, self.room);
+        if behavior.is_hidden() || !behavior.is_overlay() || !panel.is_open() {
+            return None;
+        }
+
+        let size = self.current_overlay_size(region);
+        if size <= px(0.0) {
+            return None;
+        }
+
+        let mut element = div().absolute().overflow_hidden();
+        element = match region {
+            Region::Left => element.left_0().top_0().bottom_0().w(size),
+            Region::Right => element.right_0().top_0().bottom_0().w(size),
+            Region::Top => element.left_0().right_0().top_0().h(size),
+            Region::Bottom => element.left_0().right_0().bottom_0().h(size),
+            Region::Center | Region::Floating => element.inset_0(),
+        };
+        Some(element.child(panel.view().clone()))
+    }
+
+    fn render_floating(&self) -> Option<impl IntoElement> {
+        let panel = self.regions.get(&Region::Floating)?;
+        if self.behaviors.get(Region::Floating, self.room).is_hidden() || !panel.is_open() {
+            return None;
+        }
+        Some(div().absolute().inset_0().child(panel.view().clone()))
+    }
+}
+
+impl Render for WorkspaceShell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        self.resolve_room(viewport.width);
+
+        let now = Instant::now();
+        let dt = self
+            .last_tick
+            .map(|last| now.duration_since(last).as_secs_f32().min(0.1))
+            .unwrap_or(0.0);
+        self.last_tick = Some(now);
+        self.advance_springs_with(dt, MotionSettings::from_app(cx));
+
+        let geometry = self.geometry_for_room(viewport, self.room);
+        let (can_go_back, can_go_forward) = router_navigation(cx);
+        LayoutContext::new(
+            geometry.room,
+            geometry.content_width,
+            geometry.safe_insets,
+            can_go_back,
+            can_go_forward,
+        )
+        .publish(cx);
+
+        motion::request_frame_if_needed(window, self.animation_pending());
+
+        let mut middle = div().flex().flex_row().flex_1().min_w_0();
+        if let Some(left) = self.render_inline_region(Region::Left) {
+            middle = middle.child(left);
+        }
+        middle = middle.child(self.render_center());
+        if let Some(right) = self.render_inline_region(Region::Right) {
+            middle = middle.child(right);
+        }
+        if let Some(left) = self.render_overlay_region(Region::Left) {
+            middle = middle.child(left);
+        }
+        if let Some(right) = self.render_overlay_region(Region::Right) {
+            middle = middle.child(right);
+        }
+
+        let mut root = div().flex().flex_col().size_full().overflow_hidden();
+        if let Some(top) = self.render_inline_region(Region::Top) {
+            root = root.child(top);
+        }
+        root = root.child(middle);
+        if let Some(bottom) = self.render_inline_region(Region::Bottom) {
+            root = root.child(bottom);
+        }
+        if let Some(top) = self.render_overlay_region(Region::Top) {
+            root = root.child(top);
+        }
+        if let Some(bottom) = self.render_overlay_region(Region::Bottom) {
+            root = root.child(bottom);
+        }
+        if let Some(floating) = self.render_floating() {
+            root = root.child(floating);
+        }
+        root
+    }
+}
+
+impl Shell for WorkspaceShell {
+    fn title_bar_options(&self, _cx: &App) -> TitleBarOptions {
+        self.title_bar
+    }
+
+    fn footing(&self, _window: &Window, _cx: &App) -> Footing {
+        self.footing
+    }
+
+    fn set_content(&mut self, view: AnyView, cx: &mut Context<Self>) {
+        self.content = Some(view);
+        cx.notify();
+    }
+
+    fn layout_context(&self, window: &Window, cx: &App) -> LayoutContext {
+        let geometry = self.geometry(window.viewport_size());
+        let (can_go_back, can_go_forward) = router_navigation(cx);
+        LayoutContext::new(
+            geometry.room,
+            geometry.content_width,
+            geometry.safe_insets,
+            can_go_back,
+            can_go_forward,
+        )
+    }
+
+    fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
+        self.breakpoints = breakpoints;
+    }
+}
