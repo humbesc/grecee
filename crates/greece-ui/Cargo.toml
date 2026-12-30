@@ -1,0 +1,23 @@
+[package]
+name = "greece-ui"
+description = "Theme, localization, and accessible UI primitives for the Greece framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fluent-bundle.workspace = true
+fluent-langneg.workspace = true
+intl-memoizer.workspace = true
+gpui.workspace = true
+log = "0.4"
+unic-langid.workspace = true
+
+[features]
+default = ["test-support"]
+test-support = ["gpui/test-support"]
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+proptest.workspace = true

@@ -1,0 +1,188 @@
+//! Facade-only integration between `greece-core` and `greece-ui`.
+//!
+//! The core crate owns application orchestration but must not depend on the
+//! UI crate. The facade installs the small callbacks that connect core
+//! extension points (Fluent directory loading and theme cross-fades) to their
+//! `greece-ui` implementations. `greece::App` wraps `greece_core::App` so the
+//! callbacks are installed automatically for application code.
+
+use greece_core::gpui::{App as GpuiApp, Pixels, Size};
+use greece_core::{AnyRoute, IntoDialog, Route, RouteRegistration, Screen, Shell, Store};
+use std::path::PathBuf;
+use std::sync::Once;
+
+/// Installs the facade's process-wide integrations.
+///
+/// This is idempotent and is called automatically by [`App::new`],
+/// [`App::run`], [`App::run_with`], and [`App::run_in`]. Call it directly when
+/// using `greece_core::App` and you still want `ftl_dir` and theme cross-fades
+/// to use `greece-ui`.
+pub fn install() {
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        greece_core::app::set_ftl_dir_loader(|path| {
+            greece_ui::i18n::register_ftl_dir(path)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        });
+
+        greece_ui::theme::set_crossfade_driver(|cx, crossfade| {
+            greece_core::motion::crossfade_opacity(
+                cx,
+                crossfade.started_at.elapsed(),
+                crossfade.duration,
+            )
+        });
+    });
+}
+
+/// Application builder used by the `greece` facade.
+///
+/// Every method delegates to [`greece_core::App`]. The wrapper exists so
+/// constructing an application through `greece` installs the Fluent loader
+/// and motion-backed theme cross-fade without requiring the caller to know
+/// about the bridge.
+pub struct App {
+    inner: greece_core::App,
+}
+
+impl App {
+    /// Creates an application builder for `bundle_id`.
+    pub fn new(bundle_id: impl Into<String>) -> Self {
+        install();
+        Self {
+            inner: greece_core::App::new(bundle_id),
+        }
+    }
+
+    /// Sets the window title.
+    pub fn title(mut self, title: impl Into<greece_core::gpui::SharedString>) -> Self {
+        self.inner = self.inner.title(title);
+        self
+    }
+
+    /// Sets the window minimum size in logical pixels.
+    pub fn min_size(mut self, min_size: Size<Pixels>) -> Self {
+        self.inner = self.inner.min_size(min_size);
+        self
+    }
+
+    /// Sets the route the application boots at.
+    pub fn initial<R>(mut self, route: R) -> Self
+    where
+        R: Route + AnyRoute + RouteRegistration,
+    {
+        self.inner = self.inner.initial(route);
+        self
+    }
+
+    /// Registers a shell.
+    pub fn shell<S: Shell>(mut self, shell: S) -> Self {
+        self.inner = self.inner.shell(shell);
+        self
+    }
+
+    /// Registers a shell under an explicit id.
+    pub fn shell_named<S: Shell>(mut self, id: impl Into<greece_core::ShellId>, shell: S) -> Self {
+        self.inner = self.inner.shell_named(id, shell);
+        self
+    }
+
+    /// Registers a screen from `#[derive(Screen)]`.
+    pub fn route(mut self, reg: greece_core::ScreenReg) -> Self {
+        self.inner = self.inner.route(reg);
+        self
+    }
+
+    /// Registers a screen together with its typed lifecycle implementation.
+    pub fn route_with<S>(mut self, reg: greece_core::ScreenReg) -> Self
+    where
+        S: Screen,
+        S::Route: RouteRegistration,
+    {
+        self.inner = self.inner.route_with::<S>(reg);
+        self
+    }
+
+    /// Registers a route enum for the startup registration assertion.
+    pub fn route_type<R>(mut self) -> Self
+    where
+        R: Route + RouteRegistration,
+    {
+        self.inner = self.inner.route_type::<R>();
+        self
+    }
+
+    /// Registers a dialog factory.
+    pub fn dialog<D>(mut self, factory: impl Fn(&mut GpuiApp) -> D + 'static) -> Self
+    where
+        D: IntoDialog + 'static,
+    {
+        self.inner = self.inner.dialog(factory);
+        self
+    }
+
+    /// Registers a store.
+    pub fn store<S: Store>(mut self) -> Self {
+        self.inner = self.inner.store::<S>();
+        self
+    }
+
+    /// Sets the responsive breakpoints used by shells.
+    pub fn breakpoints(mut self, breakpoints: greece_core::Breakpoints) -> Self {
+        self.inner = self.inner.breakpoints(breakpoints);
+        self
+    }
+
+    /// Registers a theme initializer.
+    pub fn theme(mut self, theme: impl FnOnce(&mut GpuiApp) + 'static) -> Self {
+        self.inner = self.inner.theme(theme);
+        self
+    }
+
+    /// Sets the directory containing the application's Fluent resources.
+    ///
+    /// The directory is loaded through the `greece-ui` resolver during
+    /// startup, so `t!` resolves application and framework strings through the
+    /// same locale chain.
+    pub fn ftl_dir(mut self, path: impl Into<PathBuf>) -> Self {
+        self.inner = self.inner.ftl_dir(path);
+        self
+    }
+
+    /// Builds the GPUI application, opens one window, and runs the event loop.
+    pub fn run(self) {
+        install();
+        self.inner.run();
+    }
+
+    /// Runs the application on a caller-provided GPUI application.
+    pub fn run_with(self, application: greece_core::gpui::Application) {
+        install();
+        self.inner.run_with(application);
+    }
+
+    /// Bootstraps the application into an existing GPUI context.
+    pub fn run_in(self, cx: &mut GpuiApp) {
+        install();
+        self.inner.run_in(cx);
+    }
+
+    /// Returns the underlying core builder.
+    pub fn into_core(self) -> greece_core::App {
+        self.inner
+    }
+}
+
+impl From<App> for greece_core::App {
+    fn from(app: App) -> Self {
+        app.inner
+    }
+}
+
+impl From<greece_core::App> for App {
+    fn from(inner: greece_core::App) -> Self {
+        install();
+        Self { inner }
+    }
+}

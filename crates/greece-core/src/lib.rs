@@ -1,0 +1,60 @@
+//! Application orchestration, routing, shell, screen, store, and motion
+//! primitives for the Greece framework.
+
+extern crate self as greece_core;
+
+pub mod app;
+pub mod io;
+pub mod layout;
+pub mod motion;
+pub mod overlay;
+pub mod room;
+pub mod routing;
+pub mod screen;
+pub mod shell;
+pub mod store;
+pub mod toast;
+
+pub use app::{
+    AnyShell, App, AppConfig, DEFAULT_MIN_SIZE, EmptyScreen, IoHandle, NavigateBack,
+    NavigateForward, OverlayStack, Reload, Root, RootHandle, ShellHandle, ToastLayer,
+    clear_ftl_dir_loader, destroy_screen, load_ftl_dir, register_navigation_actions,
+    set_ftl_dir_loader,
+};
+pub use gpui;
+pub use io::Io;
+pub use layout::{GpuiContextExt, LayoutContext};
+pub use motion::{
+    DEFAULT_DAMPING, DEFAULT_EFFECT_DURATION, DEFAULT_STIFFNESS, DEFAULT_THRESHOLD, Entrance, Exit,
+    LayoutProperty, MotionPace, MotionSettings, ReduceMotion, Smooth, SmoothProperty, Spring,
+    Sprung, crossfade_opacity, request_frame_if_needed, set_motion_pace, set_reduce_motion,
+};
+pub use overlay::{AnyOverlay, IntoDialog, Overlay, Overlays};
+pub use room::{Breakpoints, Room};
+pub use routing::{
+    AnyRoute, NavigationEvent, Route, RouteKey, RouteRegistration, Router, RouterHandle, amend,
+    back, can_go_back, can_go_forward, forward, navigate, navigate_boxed, replace,
+};
+pub use screen::{Screen, ScreenHandle, ScreenLifecycle, ScreenReg};
+pub use shell::{
+    BehaviorMap, Footing, FullscreenShell, Panel, PanelSpring, Region, RegionBehavior,
+    RegionGeometry, Shell, ShellGeometry, ShellId, TitleBarOptions, WorkspaceShell,
+};
+pub use store::{
+    SessionEndEmitter, SessionEndEvent, SessionEndHandle, SessionEndHooks, Store, StoreDef,
+    StoreEntity, end_session, init_session, init_store, init_stores, store_initialization_order,
+    topological_order,
+};
+pub use toast::{
+    DEFAULT_TOAST_DURATION, Toast, ToastHandle, ToastStack, init_toasts, toast_bottom_offset,
+};
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn gpui_test_support_is_available() {
+        fn assert_type<T>() {}
+
+        assert_type::<gpui::TestAppContext>();
+    }
+}

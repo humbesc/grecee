@@ -1,0 +1,16 @@
+[package]
+name = "greece"
+description = "A native application framework built on sonorahq/gpui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+greece-core.workspace = true
+greece-macros.workspace = true
+greece-ui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+proptest.workspace = true
