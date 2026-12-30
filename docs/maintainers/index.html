@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="C4 architecture, module ownership, build, test, contribution, and release guide for Greece maintainers.">
+    <title>Maintainer guide - Greece</title>
+    <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../">User guide</a>
+                <a href="./" aria-current="page">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Maintainer guide</p>
+            <h1>Greece, viewed through C4.</h1>
+            <p class="lede">System context, workspace containers, runtime components, and the code-level map for the refactored module tree.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#code">Code map</a>
+                <a class="button" href="#build-and-test">Build and test</a>
+            </div>
+            <span class="version">C4 model &middot; crate boundaries &middot; contribution and release workflow</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>On this page</strong>
+            <nav>
+                <a href="#context">1. System context</a>
+                <a href="#containers">2. Containers</a>
+                <a href="#components">3. Components</a>
+                <a href="#code">4. Code-level map</a>
+                <a href="#dependency-rules">Dependency rules</a>
+                <a href="#ownership">Module ownership</a>
+                <a href="#build-and-test">Build and test</a>
+                <a href="#docs-site">Documentation site</a>
+                <a href="#contributing">Contributing</a>
+                <a href="#releasing">Releasing</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <section class="doc-section" id="context">
+                <h2>1. System context</h2>
+                <p>Greece is the software system under documentation. Application developers write screens, stores, shells, and components against its facade. Greece delegates native windowing, rendering, entities, and input to <code>sonorahq/gpui</code>, which in turn uses the desktop platform.</p>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1000 400" role="img" aria-labelledby="context-title context-desc">
+                        <title id="context-title">Greece system context</title>
+                        <desc id="context-desc">An application developer builds with Greece. Greece renders and reacts through sonorahq GPUI and opens native windows through the desktop platform.</desc>
+                        <defs>
+                            <marker id="arrow-context" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-person" x="30" y="140" width="210" height="130" rx="10"></rect>
+                        <text class="c4-node-title" x="135" y="181">Application developer</text>
+                        <text class="c4-node-subtitle" x="135" y="209">[Person]</text>
+                        <text class="c4-node-subtitle" x="135" y="237">Writes app code</text>
+
+                        <rect class="c4-system" x="350" y="100" width="280" height="190" rx="10"></rect>
+                        <text class="c4-node-title" x="490" y="145">Greece</text>
+                        <text class="c4-node-subtitle" x="490" y="175">[Software System]</text>
+                        <text class="c4-node-subtitle" x="490" y="205">Typed native app framework</text>
+                        <text class="c4-node-subtitle" x="490" y="231">Routing, screens, shells,</text>
+                        <text class="c4-node-subtitle" x="490" y="253">state, UI, motion</text>
+
+                        <rect class="c4-external" x="760" y="45" width="210" height="130" rx="10"></rect>
+                        <text class="c4-node-title" x="865" y="88">sonorahq/gpui</text>
+                        <text class="c4-node-subtitle" x="865" y="117">[External System]</text>
+                        <text class="c4-node-subtitle" x="865" y="144">Rendering and reactivity</text>
+
+                        <rect class="c4-external" x="760" y="255" width="210" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="865" y="297">Desktop platform</text>
+                        <text class="c4-node-subtitle" x="865" y="326">[External System]</text>
+
+                        <path class="c4-arrow" d="M240 205 L350 205" marker-end="url(#arrow-context)"></path>
+                        <text class="c4-arrow-label" x="295" y="190">Builds with</text>
+                        <path class="c4-arrow" d="M630 165 L760 120" marker-end="url(#arrow-context)"></path>
+                        <text class="c4-arrow-label" x="697" y="126">Renders through</text>
+                        <path class="c4-arrow" d="M630 245 L760 300" marker-end="url(#arrow-context)"></path>
+                        <text class="c4-arrow-label" x="704" y="294">Opens windows through</text>
+                    </svg>
+                    <figcaption>System context: application code uses Greece; GPUI and the host platform are outside the Greece boundary.</figcaption>
+                </figure>
+            </section>
+
+            <section class="doc-section" id="containers">
+                <h2>2. Containers</h2>
+                <p>The deployable units are Rust crates in one Cargo workspace. The <code>greece</code> facade is the application entry point. It combines the core runtime, UI crate, and derive macros without reversing their dependencies. Current derive output also requires applications to name <code>greece-core</code> directly.</p>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1120 650" role="img" aria-labelledby="containers-title containers-desc">
+                        <title id="containers-title">Greece workspace containers</title>
+                        <desc id="containers-desc">An application depends on the greece facade. The facade depends on greece-core, greece-ui, and greece-macros. Core and UI depend on GPUI. UI also depends on Fluent libraries.</desc>
+                        <defs>
+                            <marker id="arrow-containers" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-boundary" x="215" y="25" width="625" height="600" rx="12"></rect>
+                        <text class="c4-arrow-label" x="528" y="52">Greece workspace [Software System]</text>
+
+                        <rect class="c4-external" x="25" y="270" width="150" height="115" rx="10"></rect>
+                        <text class="c4-node-title" x="100" y="310">Application</text>
+                        <text class="c4-node-subtitle" x="100" y="339">[External System]</text>
+                        <text class="c4-node-subtitle" x="100" y="365">Screens and stores</text>
+
+                        <rect class="c4-container" x="260" y="265" width="180" height="125" rx="10"></rect>
+                        <text class="c4-node-title" x="350" y="306">greece</text>
+                        <text class="c4-node-subtitle" x="350" y="334">[Container: Rust crate]</text>
+                        <text class="c4-node-subtitle" x="350" y="361">Facade and bridges</text>
+
+                        <rect class="c4-container" x="560" y="70" width="240" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="680" y="110">greece-core</text>
+                        <text class="c4-node-subtitle" x="680" y="138">[Container: Rust crate]</text>
+                        <text class="c4-node-subtitle" x="680" y="163">Runtime orchestration</text>
+
+                        <rect class="c4-container" x="560" y="270" width="240" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="680" y="310">greece-ui</text>
+                        <text class="c4-node-subtitle" x="680" y="338">[Container: Rust crate]</text>
+                        <text class="c4-node-subtitle" x="680" y="363">Theme, Fluent, components</text>
+
+                        <rect class="c4-container" x="560" y="465" width="240" height="110" rx="10"></rect>
+                        <text class="c4-node-title" x="680" y="505">greece-macros</text>
+                        <text class="c4-node-subtitle" x="680" y="533">[Container: proc macro]</text>
+                        <text class="c4-node-subtitle" x="680" y="558">Route, Screen, Store derives</text>
+
+                        <rect class="c4-external" x="910" y="120" width="185" height="120" rx="10"></rect>
+                        <text class="c4-node-title" x="1002" y="161">GPUI fork</text>
+                        <text class="c4-node-subtitle" x="1002" y="189">[External System]</text>
+                        <text class="c4-node-subtitle" x="1002" y="215">Pinned git revision</text>
+
+                        <rect class="c4-external" x="910" y="420" width="185" height="120" rx="10"></rect>
+                        <text class="c4-node-title" x="1002" y="461">Fluent crates</text>
+                        <text class="c4-node-subtitle" x="1002" y="489">[External Libraries]</text>
+                        <text class="c4-node-subtitle" x="1002" y="515">Bundle and negotiation</text>
+
+                        <path class="c4-arrow" d="M175 327 L260 327" marker-end="url(#arrow-containers)"></path>
+                        <text class="c4-arrow-label" x="217" y="312">Uses</text>
+                        <path class="c4-arrow" d="M440 305 L560 140" marker-end="url(#arrow-containers)"></path>
+                        <text class="c4-arrow-label" x="490" y="199">Depends on</text>
+                        <path class="c4-arrow" d="M440 330 L560 325" marker-end="url(#arrow-containers)"></path>
+                        <text class="c4-arrow-label" x="500" y="314">Depends on</text>
+                        <path class="c4-arrow" d="M440 365 L560 500" marker-end="url(#arrow-containers)"></path>
+                        <text class="c4-arrow-label" x="482" y="451">Re-exports</text>
+                        <path class="c4-arrow" d="M800 130 L910 170" marker-end="url(#arrow-containers)"></path>
+                        <path class="c4-arrow" d="M800 325 L910 205" marker-end="url(#arrow-containers)"></path>
+                        <text class="c4-arrow-label" x="875" y="269">Uses</text>
+                        <path class="c4-arrow" d="M800 355 L910 465" marker-end="url(#arrow-containers)"></path>
+                        <text class="c4-arrow-label" x="873" y="431">Uses</text>
+                    </svg>
+                    <figcaption>Containers: the facade is the only crate that connects core and UI. Macros emit code against greece-core but do not depend on it.</figcaption>
+                </figure>
+                <div class="callout neutral">
+                    <p>At <code>0.1.0</code>, application manifests also list <code>greece-core</code> directly because derive expansion uses absolute <code>::greece_core::...</code> paths. That call-site requirement does not change the container boundaries above or permit <code>greece-ui</code> to import core.</p>
+                </div>
+            </section>
+
+            <section class="doc-section" id="components">
+                <h2>3. Components</h2>
+                <h3>greece-core runtime</h3>
+                <p><code>Root</code> is the composition point. It owns the shell map, screen registry, dialogs, overlays, toasts, Io, and the router subscription. Other components remain independently testable modules.</p>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1100 650" role="img" aria-labelledby="core-components-title core-components-desc">
+                        <title id="core-components-title">greece-core components</title>
+                        <desc id="core-components-desc">The app builder and root coordinate routing, shells, screens, overlays, layout, stores, Io, and motion.</desc>
+                        <defs>
+                            <marker id="arrow-core" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-component" x="385" y="30" width="330" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="550" y="70">App builder and Root</text>
+                        <text class="c4-node-subtitle" x="550" y="98">[Component: app/]</text>
+
+                        <rect class="c4-component" x="35" y="230" width="215" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="142" y="270">Router</text>
+                        <text class="c4-node-subtitle" x="142" y="298">[Component: routing.rs]</text>
+
+                        <rect class="c4-component" x="290" y="230" width="215" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="397" y="270">Shells and regions</text>
+                        <text class="c4-node-subtitle" x="397" y="298">[Component: shell/]</text>
+
+                        <rect class="c4-component" x="545" y="230" width="215" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="652" y="270">Screens</text>
+                        <text class="c4-node-subtitle" x="652" y="298">[Component: screen.rs]</text>
+
+                        <rect class="c4-component" x="800" y="230" width="255" height="100" rx="10"></rect>
+                        <text class="c4-node-title" x="927" y="270">Dialogs and toasts</text>
+                        <text class="c4-node-subtitle" x="927" y="298">[overlay.rs, toast.rs]</text>
+
+                        <rect class="c4-component" x="35" y="455" width="215" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="142" y="495">Layout and Room</text>
+                        <text class="c4-node-subtitle" x="142" y="523">[layout.rs, room.rs]</text>
+
+                        <rect class="c4-component" x="290" y="455" width="215" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="397" y="495">Stores and session</text>
+                        <text class="c4-node-subtitle" x="397" y="523">[Component: store.rs]</text>
+
+                        <rect class="c4-component" x="545" y="455" width="215" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="652" y="495">Io</text>
+                        <text class="c4-node-subtitle" x="652" y="523">[Component: io.rs]</text>
+
+                        <rect class="c4-component" x="800" y="455" width="255" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="927" y="495">Motion</text>
+                        <text class="c4-node-subtitle" x="927" y="523">[Component: motion/]</text>
+
+                        <path class="c4-arrow" d="M470 130 L170 230" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="277" y="166">Subscribes to</text>
+                        <path class="c4-arrow" d="M520 130 L410 230" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="455" y="174">Hosts</text>
+                        <path class="c4-arrow" d="M590 130 L640 230" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="637" y="174">Activates</text>
+                        <path class="c4-arrow" d="M660 130 L890 230" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="798" y="166">Mounts</text>
+                        <path class="c4-arrow" d="M445 130 L150 455" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="248" y="344">Shell publishes</text>
+                        <path class="c4-arrow" d="M510 130 L400 455" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="450" y="344">Initializes</text>
+                        <path class="c4-arrow" d="M600 130 L650 455" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="640" y="344">Owns</text>
+                        <path class="c4-arrow" d="M680 130 L910 455" marker-end="url(#arrow-core)"></path>
+                        <text class="c4-arrow-label" x="838" y="344">Uses</text>
+                    </svg>
+                    <figcaption>Component view of greece-core. Shells publish layout globally; Root reacts to router movement and drives lifecycle.</figcaption>
+                </figure>
+
+                <h3>greece-ui components</h3>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1100 430" role="img" aria-labelledby="ui-components-title ui-components-desc">
+                        <title id="ui-components-title">greece-ui components</title>
+                        <desc id="ui-components-desc">UI primitives consume theme, localization, and accessibility helpers. Theme and localization expose extension points used by the facade.</desc>
+                        <defs>
+                            <marker id="arrow-ui" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-component" x="55" y="55" width="235" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="172" y="96">Theme and Metrics</text>
+                        <text class="c4-node-subtitle" x="172" y="124">[Component: theme.rs]</text>
+
+                        <rect class="c4-component" x="55" y="265" width="235" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="172" y="306">Fluent resolver</text>
+                        <text class="c4-node-subtitle" x="172" y="334">[Component: i18n.rs]</text>
+
+                        <rect class="c4-component" x="425" y="55" width="240" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="545" y="96">UI primitives</text>
+                        <text class="c4-node-subtitle" x="545" y="124">[Component: components/]</text>
+
+                        <rect class="c4-component" x="425" y="265" width="240" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="545" y="306">A11y and test support</text>
+                        <text class="c4-node-subtitle" x="545" y="334">[a11y.rs, testing.rs]</text>
+
+                        <rect class="c4-external" x="835" y="55" width="220" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="945" y="96">GPUI and AccessKit</text>
+                        <text class="c4-node-subtitle" x="945" y="124">[External Libraries]</text>
+
+                        <rect class="c4-external" x="835" y="265" width="220" height="105" rx="10"></rect>
+                        <text class="c4-node-title" x="945" y="306">Fluent</text>
+                        <text class="c4-node-subtitle" x="945" y="334">[External Libraries]</text>
+
+                        <path class="c4-arrow" d="M425 105 L290 105" marker-end="url(#arrow-ui)"></path>
+                        <text class="c4-arrow-label" x="357" y="90">Reads tokens</text>
+                        <path class="c4-arrow" d="M490 160 L300 265" marker-end="url(#arrow-ui)"></path>
+                        <text class="c4-arrow-label" x="364" y="239">Resolves labels</text>
+                        <path class="c4-arrow" d="M545 160 L545 265" marker-end="url(#arrow-ui)"></path>
+                        <text class="c4-arrow-label" x="594" y="220">Uses semantics</text>
+                        <path class="c4-arrow" d="M665 105 L835 105" marker-end="url(#arrow-ui)"></path>
+                        <path class="c4-arrow" d="M665 315 L835 315" marker-end="url(#arrow-ui)"></path>
+                        <path class="c4-arrow" d="M290 315 L835 315" marker-end="url(#arrow-ui)"></path>
+                    </svg>
+                    <figcaption>greece-ui does not import greece-core. Core integration is installed by the facade through loader and cross-fade driver callbacks.</figcaption>
+                </figure>
+
+                <div class="callout neutral">
+                    <p>Important bridge signatures: <code>set_ftl_dir_loader</code> in <code>greece-core/src/app/config.rs</code>, <code>register_ftl_dir</code> in <code>greece-ui/src/i18n.rs</code>, <code>set_crossfade_driver</code> in <code>greece-ui/src/theme.rs</code>, and <code>crossfade_opacity</code> in <code>greece-core/src/motion/effects.rs</code>.</p>
+                </div>
+            </section>
+
+            <section class="doc-section" id="code">
+                <h2>4. Code-level map</h2>
+                <p>The core refactor separates the former large modules into <code>app/</code>, <code>shell/</code>, and <code>motion/</code>. The code diagram below shows the two facade bridges that keep those boundaries intact.</p>
+                <figure class="c4-figure">
+                    <svg viewBox="0 0 1100 490" role="img" aria-labelledby="code-title code-desc">
+                        <title id="code-title">Facade integration code map</title>
+                        <desc id="code-desc">The greece facade installs a Fluent directory loader into core and a cross-fade driver into UI. Core loads application Fluent files through UI, and UI samples theme cross-fade opacity through core motion.</desc>
+                        <defs>
+                            <marker id="arrow-code" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                                <path d="M 0 0 L 10 5 L 0 10 z" fill="#52606d"></path>
+                            </marker>
+                        </defs>
+                        <rect class="c4-code" x="35" y="175" width="240" height="135" rx="10"></rect>
+                        <text class="c4-node-title" x="155" y="218">greece::App::install</text>
+                        <text class="c4-node-subtitle" x="155" y="248">[greece/src/facade.rs]</text>
+                        <text class="c4-node-subtitle" x="155" y="276">Idempotent setup</text>
+
+                        <rect class="c4-code" x="410" y="45" width="270" height="115" rx="10"></rect>
+                        <text class="c4-node-title" x="545" y="86">FTL loader slot</text>
+                        <text class="c4-node-subtitle" x="545" y="114">[app/config.rs]</text>
+                        <text class="c4-node-subtitle" x="545" y="140">load_ftl_dir(path)</text>
+
+                        <rect class="c4-code" x="810" y="45" width="250" height="115" rx="10"></rect>
+                        <text class="c4-node-title" x="935" y="86">register_ftl_dir</text>
+                        <text class="c4-node-subtitle" x="935" y="114">[greece-ui/src/i18n.rs]</text>
+                        <text class="c4-node-subtitle" x="935" y="140">Shared resolver</text>
+
+                        <rect class="c4-code" x="410" y="315" width="270" height="115" rx="10"></rect>
+                        <text class="c4-node-title" x="545" y="356">crossfade_opacity</text>
+                        <text class="c4-node-subtitle" x="545" y="384">[motion/effects.rs]</text>
+                        <text class="c4-node-subtitle" x="545" y="410">Entrance curve</text>
+
+                        <rect class="c4-code" x="810" y="315" width="250" height="115" rx="10"></rect>
+                        <text class="c4-node-title" x="935" y="356">ThemeCrossfade</text>
+                        <text class="c4-node-subtitle" x="935" y="384">[greece-ui/src/theme.rs]</text>
+                        <text class="c4-node-subtitle" x="935" y="410">opacity_with(cx)</text>
+
+                        <path class="c4-arrow" d="M275 215 L410 115" marker-end="url(#arrow-code)"></path>
+                        <text class="c4-arrow-label" x="326" y="145">Installs loader</text>
+                        <path class="c4-arrow" d="M680 102 L810 102" marker-end="url(#arrow-code)"></path>
+                        <text class="c4-arrow-label" x="745" y="86">Calls</text>
+                        <path class="c4-arrow" d="M275 275 L810 355" marker-end="url(#arrow-code)"></path>
+                        <text class="c4-arrow-label" x="520" y="330">Installs cross-fade driver</text>
+                        <path class="c4-arrow" d="M810 390 L680 390" marker-end="url(#arrow-code)"></path>
+                        <text class="c4-arrow-label" x="745" y="374">Samples</text>
+                    </svg>
+                    <figcaption>Code-level bridge view. Arrows describe runtime calls; they do not add crate dependencies.</figcaption>
+                </figure>
+
+                <h3>Source tree</h3>
+                <pre class="tree"><code>crates/
+  greece/
+    src/lib.rs                 Facade re-exports
+    src/facade.rs              App wrapper and core-to-UI bridges
+    tests/end_to_end.rs        Headless application integration
+  greece-core/
+    src/lib.rs                 Public core surface
+    src/app/
+      mod.rs                   App builder and startup order
+      actions.rs               Navigation and reload actions
+      config.rs                App config and Fluent loader slot
+      root.rs                  Root, transitions, destroy_screen
+      shell.rs                 Type-erased shell hosting
+      tests.rs                 App and root tests
+    src/shell/
+      mod.rs                   Shell trait and exports
+      workspace.rs             Responsive split-panel shell
+      fullscreen.rs            Single-region shell
+      panel.rs                 Panel and PanelSpring
+      region.rs                Region, behaviors, geometry
+      identity.rs              ShellId, title bar, footing
+      tests.rs                 Shell behavior tests
+    src/motion/
+      mod.rs                   Motion exports
+      spring.rs                Sprung and Spring alias
+      smooth.rs                Layout-property animation
+      effects.rs               Entrance, Exit, cross-fade
+      settings.rs              Pace and reduced motion
+      tests.rs                 Spring and motion tests
+    src/routing.rs             Router, Route, AnyRoute, history
+    src/screen.rs              Screen and ScreenReg
+    src/store.rs               Stores, dependencies, session end
+    src/layout.rs              LayoutContext and context extensions
+    src/io.rs                  Tokio-to-GPUI async bridge
+    src/overlay.rs             Overlay and one-frame mount lifecycle
+    src/toast.rs               Toast stack and weak global handle
+    src/room.rs                Room and Breakpoints
+    tests/macro_contract.rs    Derive output against core API
+    tests/store_system.rs      Store ordering and session hooks
+  greece-ui/
+    src/lib.rs                 UI exports and feature gates
+    src/theme.rs               Theme, Metrics, ThemeState, cross-fade
+    src/i18n.rs                I18n, global resolver, t! macro
+    src/a11y.rs                Stable ids, lists, focus helpers
+    src/testing.rs             Headless AccessKit tree inspection
+    src/components/           Builders and StateStyle
+    tests/a11y_tree.rs         Accessibility regression tests
+    locales/en-US.ftl          Embedded framework strings
+  greece-macros/
+    src/lib.rs                 Proc-macro entry points
+    src/route.rs               Route expansion
+    src/screen.rs              Screen expansion
+    src/store.rs               Store expansion
+    tests/derive_macros.rs     Self-contained expansion tests</code></pre>
+                <p>Documentation source lives outside the crate tree: <code>docs/index.html</code>, <code>docs/maintainers/index.html</code>, and <code>docs/assets/site.css</code>. The deployment workflow is <code>.github/workflows/pages.yml</code>.</p>
+            </section>
+
+            <section class="doc-section" id="dependency-rules">
+                <h2>Dependency rules</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Crate</th><th>Allowed dependencies</th><th>Boundary to preserve</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>greece</code></td><td><code>greece-core</code>, <code>greece-ui</code>, <code>greece-macros</code></td><td>Keep application-facing integration here. Do not push UI types into core.</td></tr>
+                            <tr><td><code>greece-core</code></td><td>GPUI, platform, Tokio, futures, logging</td><td>No normal dependency on <code>greece-ui</code> or <code>greece-macros</code>. Macros are a dev-dependency for tests only.</td></tr>
+                            <tr><td><code>greece-ui</code></td><td>GPUI, Fluent crates, logging</td><td>Never depend on <code>greece-core</code>. Use facade-installed callbacks for cross-crate behavior.</td></tr>
+                            <tr><td><code>greece-macros</code></td><td><code>proc-macro2</code>, <code>quote</code>, <code>syn</code></td><td>No dependency on core or UI. Generated paths target <code>::greece_core::</code> at the application call site.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>The workspace root owns the GPUI fork revision. Do not replace it with upstream GPUI or change the revision as an incidental part of an unrelated change. Internal crate dependencies use workspace paths with matching versions.</p>
+            </section>
+
+            <section class="doc-section" id="ownership">
+                <h2>Module ownership</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Area</th><th>Owns</th><th>Review when changing</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>app/</code></td><td>Builder configuration, startup ordering, root composition, navigation actions, screen destruction.</td><td>One-window boot, default shell, store-before-screen ordering, route assertions, session subscription.</td></tr>
+                            <tr><td><code>routing.rs</code></td><td>Typed route identity, type erasure, trail cursor, navigation events, global functions.</td><td>Back/forward boundaries, forward truncation, replace versus amend, payload equality.</td></tr>
+                            <tr><td><code>screen.rs</code></td><td>Screen trait, registration metadata, typed lifecycle bridge.</td><td>Lazy creation, eager policy, lifecycle call counts, constructor contract.</td></tr>
+                            <tr><td><code>shell/</code></td><td>Shell trait, region layout, responsive behavior, panel springs, chrome, geometry.</td><td>Content-area Room, overlay hysteresis, layout-driven motion, published LayoutContext.</td></tr>
+                            <tr><td><code>store.rs</code></td><td>Store registration, dependency sort, globals, session-end event and hooks.</td><td>Duplicate initialization, missing dependencies, cycles, one hook invocation.</td></tr>
+                            <tr><td><code>overlay.rs</code>, <code>toast.rs</code></td><td>Dialog mount lifecycle, layer order, toast timers and weak handle.</td><td>One-frame dialog grace, stable layer ordering, toast placement above dialogs.</td></tr>
+                            <tr><td><code>io.rs</code></td><td>Tokio runtime, main-thread callback, cancellation, panic capture.</td><td>Task ownership, drop cancellation, panic logging, test scheduler behavior.</td></tr>
+                            <tr><td><code>motion/</code></td><td>Spring integration, pace, reduced motion, layout smoothing, effects.</td><td>Settling, deterministic pace ordering, reduce-motion snap, frame requests.</td></tr>
+                            <tr><td><code>theme.rs</code>, <code>i18n.rs</code></td><td>Token globals, cross-fade state, Fluent bundles, locale negotiation.</td><td>Per-key fallback, application overrides, generation increments, facade bridges.</td></tr>
+                            <tr><td><code>components/</code>, <code>a11y.rs</code></td><td>Controlled builders, semantic styles, roles, stable ids, focus behavior.</td><td>Keyboard paths, labels, controlled callback values, theme token use, AccessKit output.</td></tr>
+                            <tr><td><code>greece-macros</code></td><td>Route, Screen, Store token generation.</td><td>Call-site paths, constructor signatures, route variant indexes, generated public API.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="doc-section" id="build-and-test">
+                <h2>Build and test</h2>
+                <p>Run commands from the workspace root. Cargo must resolve the pinned <code>sonorahq/gpui</code> git dependency.</p>
+                <pre><code>cargo fmt --all
+cargo fmt --all -- --check
+cargo build --workspace
+cargo test --workspace</code></pre>
+                <p>Focused checks while changing one crate:</p>
+                <pre><code>cargo test -p greece-core
+cargo test -p greece-ui
+cargo test -p greece-ui --test a11y_tree
+cargo test -p greece-macros
+cargo test -p greece --test end_to_end</code></pre>
+                <ul>
+                    <li>Core unit and property tests live beside their modules. Integration tests live under each crate's <code>tests/</code> directory.</li>
+                    <li>Property tests are configured for at least 100 cases and carry a <code>Feature: greece-framework, Property N</code> comment.</li>
+                    <li><code>greece/tests/end_to_end.rs</code> boots a real app into <code>TestAppContext</code> and covers navigation, lifecycle, stores, toasts, dialogs, Fluent, theme cross-fade, and content-area layout.</li>
+                    <li><code>greece-ui</code> enables GPUI test support through its default <code>test-support</code> feature. Use <code>default-features = false</code> only when the extra test surface is unwanted.</li>
+                </ul>
+                <div class="callout">
+                    <p>A complete change includes formatting and any generated files that the project build updates. Do not mark work done while the workspace build or tests fail.</p>
+                </div>
+            </section>
+
+            <section class="doc-section" id="docs-site">
+                <h2>Documentation site</h2>
+                <p>The site is plain HTML and CSS with two real directory routes. It has no JavaScript, package manifest, or build step.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Route</th><th>Source</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>/</code></td><td><code>docs/index.html</code></td></tr>
+                            <tr><td><code>/maintainers/</code></td><td><code>docs/maintainers/index.html</code></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>Preview from the repository root:</p>
+                <pre><code>python3 -m http.server 8000 --directory docs</code></pre>
+                <p>Open <code>http://127.0.0.1:8000/</code> and <code>http://127.0.0.1:8000/maintainers/</code>. Using a static HTTP server preserves the directory routes and relative asset resolution.</p>
+                <h3>Deployment</h3>
+                <p><code>.github/workflows/pages.yml</code> uploads <code>docs/</code> with the official GitHub Pages actions on pushes to <code>main</code> that touch the site or workflow. It can also be run manually.</p>
+                <ol>
+                    <li>In the GitHub repository, open <strong>Settings &gt; Pages</strong>.</li>
+                    <li>Under <strong>Build and deployment</strong>, set <strong>Source</strong> to <strong>GitHub Actions</strong>.</li>
+                    <li>Merge the documentation branch into <code>main</code>, or run the workflow from a branch that contains it.</li>
+                    <li>After deployment, use <code>https://humbesc.github.io/grecee/</code> for users and <code>https://humbesc.github.io/grecee/maintainers/</code> for maintainers.</li>
+                </ol>
+                <p>Keep asset and navigation URLs relative: <code>assets/site.css</code> from the user page and <code>../assets/site.css</code> from the maintainer page. Absolute root URLs such as <code>/assets/site.css</code> break the project Pages base path.</p>
+            </section>
+
+            <section class="doc-section" id="contributing">
+                <h2>Contributing</h2>
+                <ol>
+                    <li>Create a focused branch from the current integration branch.</li>
+                    <li>Read the owning module and its tests before changing public behavior. Keep the dependency direction intact.</li>
+                    <li>Add tests beside the changed module or in the relevant crate integration suite. Exercise real state and failure paths rather than only construction.</li>
+                    <li>Update the user guide when a public API, builder method, component option, or callback changes. Update this C4 map when module ownership or dependency boundaries change.</li>
+                    <li>Run formatting, the full workspace build, and the full workspace tests.</li>
+                    <li>Use a concise conventional commit such as <code>feat:</code>, <code>fix:</code>, <code>refactor:</code>, or <code>docs:</code>.</li>
+                </ol>
+                <p>Keep this site static and dependency-free. Add new pages as directory indexes, use the shared header and stylesheet, and verify both routes at a narrow viewport.</p>
+            </section>
+
+            <section class="doc-section" id="releasing">
+                <h2>Releasing</h2>
+                <p>There is no crate publishing workflow yet. The Pages workflow releases documentation only. Crate publication is a separate, deliberate operation.</p>
+                <ol>
+                    <li>Review the public API and update the workspace version in the root <code>Cargo.toml</code>. Update the matching versions on internal workspace dependencies when preparing a publishable release.</li>
+                    <li>Review <code>Cargo.lock</code> and keep the GPUI fork pinned to the intended immutable revision.</li>
+                    <li>Run <code>cargo fmt --all -- --check</code>, <code>cargo build --workspace</code>, and <code>cargo test --workspace</code> from a clean checkout of the release candidate.</li>
+                    <li>Preview both documentation routes and check their GitHub source links and relative assets.</li>
+                    <li>Tag the verified commit and publish only the crates intended for the release. Do not treat a successful Pages deployment as a crate release.</li>
+                </ol>
+                <p>Until a release process is formalized, repository tags and the GitHub release notes are the release record.</p>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Greece 0.1.0 &middot; MIT licensed</p>
+            <div class="footer-links">
+                <a href="../">User guide</a>
+                <a href="https://github.com/humbesc/grecee">Source</a>
+                <a href="https://github.com/humbesc/grecee/actions">Actions</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="User guide for Greece, a native application framework for Rust and sonorahq/gpui.">
+    <title>Greece documentation</title>
+    <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="./">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="./" aria-current="page">User guide</a>
+                <a href="maintainers/">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Rust application framework</p>
+            <h1>Build the application, not the window plumbing.</h1>
+            <p class="lede">Greece gives GPUI applications typed routes, persistent screens, responsive shells, stores, async work, dialogs, toasts, motion, themes, localization, and accessible components.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#quick-start">Quick start</a>
+                <a class="button" href="#ui-components">Browse components</a>
+            </div>
+            <span class="version">Version 0.1.0 &middot; Built on sonorahq/gpui &middot; Desktop first</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>On this page</strong>
+            <nav>
+                <a href="#installation">Installation</a>
+                <a href="#quick-start">Quick start</a>
+                <a href="#app-builder">App builder</a>
+                <a href="#routing">Routing</a>
+                <a href="#shells-and-rooms">Shells and rooms</a>
+                <a href="#screens">Screens</a>
+                <a href="#stores-and-io">Stores and Io</a>
+                <a href="#dialogs-and-toasts">Dialogs and toasts</a>
+                <a href="#motion">Motion</a>
+                <a href="#themes">Themes</a>
+                <a href="#localization">Localization</a>
+                <a href="#ui-components">UI components</a>
+                <a href="#accessibility">Accessibility</a>
+                <a href="#testing">Testing</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <section class="doc-section" id="installation">
+                <h2>Installation</h2>
+                <p>Greece is a pre-release Rust workspace and is not published to crates.io. Applications normally depend on the <code>greece</code> facade crate, which re-exports the core runtime, UI primitives, derive macros, and GPUI.</p>
+                <pre><code>[dependencies]
+greece = { git = "https://github.com/humbesc/grecee", branch = "main" }
+greece-core = { git = "https://github.com/humbesc/grecee", branch = "main" }</code></pre>
+                <p>For a reproducible application build, pin both entries to the same full commit with <code>rev</code> instead of following a branch. When developing beside a checkout, use path dependencies into <code>crates/greece</code> and <code>crates/greece-core</code>.</p>
+                <p>The direct <code>greece-core</code> entry is required at <code>0.1.0</code> because derive macros currently emit absolute <code>::greece_core::...</code> paths. Applications that use <code>#[gpui::test]</code> or GPUI types directly should also add <code>gpui</code> from <code>https://github.com/sonorahq/gpui</code> at revision <code>2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea</code>, matching the workspace pin.</p>
+                <p>Use a recent Rust toolchain with edition 2024 support. Greece uses the <code>sonorahq/gpui</code> fork at that immutable revision; applications do not need to add GPUI separately unless they name it directly. The facade re-exports the matching version as <code>greece::gpui</code>.</p>
+                <div class="callout neutral">
+                    <p>The framework targets native desktop applications. Its public API is available from one crate, but the workspace remains <code>0.1.0</code> and may change before a stable release.</p>
+                </div>
+            </section>
+
+            <section class="doc-section" id="quick-start">
+                <h2>Quick start</h2>
+                <p>A minimal application declares a route enum, derives screen registrations, and supplies an initial route. The builder opens one native window and starts the event loop.</p>
+                <pre><code>use greece::gpui::{
+    AppContext, Context, IntoElement, ParentElement, Render, Window, div,
+};
+use greece::{App, Screen, WorkspaceShell};
+
+#[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
+enum AppRoute {
+    Home,
+    #[route(shell = "Fullscreen")]
+    Player,
+}
+
+#[derive(Default, greece::macros::Screen)]
+#[screen(route = AppRoute::Home)]
+struct HomeScreen;
+
+impl Screen for HomeScreen {
+    type Route = AppRoute;
+}
+
+impl Render for HomeScreen {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Home")
+    }
+}
+
+#[derive(Default, greece::macros::Screen)]
+#[screen(route = AppRoute::Player)]
+struct PlayerScreen;
+
+impl Screen for PlayerScreen {
+    type Route = AppRoute;
+}
+
+impl Render for PlayerScreen {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Now playing")
+    }
+}
+
+fn main() {
+    App::new("dev.example.hello")
+        .title("Hello Greece")
+        .initial(AppRoute::Home)
+        .shell(WorkspaceShell::new())
+        .shell(greece::FullscreenShell::new())
+        .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+        .route_with::&lt;PlayerScreen&gt;(PlayerScreen::screen_reg())
+        .run();
+}</code></pre>
+                <p><code>#[derive(Screen)]</code> generates <code>factory()</code> and <code>screen_reg()</code>. Use <code>route_with</code> when the root should also call the typed lifecycle methods. <code>App::route(HomeScreen::screen_reg())</code> is sufficient for a render-only screen that does not override lifecycle hooks.</p>
+                <p>Every route variant must have a registration. The builder checks this during startup and names the first missing variant.</p>
+            </section>
+
+            <section class="doc-section" id="app-builder">
+                <h2>App builder</h2>
+                <p><code>greece::App</code> is the application-facing wrapper around <code>greece_core::App</code>. It installs the Fluent directory loader and motion-backed theme cross-fade bridge before running.</p>
+                <div class="signature">App::new(bundle_id) -&gt; title -&gt; min_size -&gt; initial -&gt; shell / route / dialog / store -&gt; run</div>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Method</th><th>Purpose</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>new(bundle_id)</code></td><td>Creates a builder with a stable platform application id.</td></tr>
+                            <tr><td><code>title(text)</code></td><td>Sets the native window title. Defaults to <code>Greece</code>.</td></tr>
+                            <tr><td><code>min_size(size)</code></td><td>Sets the minimum logical size. The default is 480 by 400.</td></tr>
+                            <tr><td><code>initial(route)</code></td><td>Selects the boot route and registers its route-type assertion.</td></tr>
+                            <tr><td><code>shell(shell)</code></td><td>Registers a shell under its <code>Shell::id</code>.</td></tr>
+                            <tr><td><code>shell_named(id, shell)</code></td><td>Registers a shell under an explicit id.</td></tr>
+                            <tr><td><code>route(screen_reg)</code></td><td>Registers a renderable screen without a typed lifecycle bridge.</td></tr>
+                            <tr><td><code>route_with::&lt;S&gt;(screen_reg)</code></td><td>Registers a screen and its <code>Screen</code> lifecycle implementation.</td></tr>
+                            <tr><td><code>route_type::&lt;R&gt;()</code></td><td>Adds a route enum to the startup registration check when it was not inferred from <code>initial</code> or <code>route_with</code>.</td></tr>
+                            <tr><td><code>dialog(factory)</code></td><td>Creates one dialog entity at startup. The entity must implement <code>Overlay</code>.</td></tr>
+                            <tr><td><code>store::&lt;S&gt;()</code></td><td>Registers a store for dependency-ordered initialization.</td></tr>
+                            <tr><td><code>breakpoints(value)</code></td><td>Replaces the default room breakpoints for all registered shells.</td></tr>
+                            <tr><td><code>theme(initializer)</code></td><td>Runs a <code>FnOnce(&amp;mut gpui::App)</code> during startup, before screens are created.</td></tr>
+                            <tr><td><code>ftl_dir(path)</code></td><td>Loads every <code>&lt;locale&gt;.ftl</code> file in a directory.</td></tr>
+                            <tr><td><code>run()</code></td><td>Builds GPUI, opens one window, and enters the platform event loop.</td></tr>
+                            <tr><td><code>run_with(application)</code></td><td>Runs on a caller-provided <code>gpui::Application</code>.</td></tr>
+                            <tr><td><code>run_in(cx)</code></td><td>Bootstraps into an existing GPUI app context without entering the event loop. Use this in headless tests.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>Common registrations look like this:</p>
+                <pre><code>use greece::gpui::{px, size};
+
+App::new("dev.example.app")
+    .title("Example")
+    .min_size(size(px(640.0), px(480.0)))
+    .initial(AppRoute::Home)
+    .breakpoints(greece::Breakpoints::new(0.0, 520.0, 800.0, 1200.0))
+    .theme(|cx| greece::Theme::dark().register(cx))
+    .ftl_dir("locales")
+    .dialog(|cx| cx.new(|_| ConfirmDialog::default()))
+    .store::&lt;SessionStore&gt;()
+    .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+    .run();</code></pre>
+                <p>If no shell is registered, the builder installs a default <code>WorkspaceShell</code>. Stores are initialized once before the window opens. The root, router, layout context, Io runtime, toast stack, and global handles are then available to screens.</p>
+            </section>
+
+            <section class="doc-section" id="routing">
+                <h2>Routing</h2>
+                <p>Routes are typed enum values. <code>#[derive(Route)]</code> implements <code>Route</code>, <code>AnyRoute</code>, and <code>RouteRegistration</code>, and generates helpers such as <code>key()</code>, <code>shell()</code>, <code>route_keys()</code>, and <code>route_entries()</code>.</p>
+                <pre><code>#[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
+enum AppRoute {
+    Home,
+    Detail { id: u64 },
+    #[route(shell = "Fullscreen")]
+    Player,
+}</code></pre>
+                <p>A route key contains the route type and the zero-based variant index. The shell attribute maps a variant to a <code>ShellId</code>; without it, the route uses the default <code>"Workspace"</code> shell. A <code>#[screen(shell = "Name")]</code> attribute can override the route's shell for one screen.</p>
+                <h3>Navigation functions</h3>
+                <p>Use the global functions from any code with a GPUI app context:</p>
+                <pre><code>greece::navigate(AppRoute::Detail { id: 42 }, cx);
+greece::back(cx);
+greece::forward(cx);
+greece::replace(AppRoute::Home, cx);
+greece::amend(AppRoute::Detail { id: 42 }, cx);
+
+let can_back = greece::can_go_back(cx);
+let can_forward = greece::can_go_forward(cx);</code></pre>
+                <ul>
+                    <li><code>navigate</code> ignores the current identical route, truncates forward history after a Back, and appends a new entry.</li>
+                    <li><code>back</code> and <code>forward</code> stop at history boundaries.</li>
+                    <li><code>replace</code> replaces the current entry without changing history length and emits navigation.</li>
+                    <li><code>amend</code> updates the current entry without emitting navigation. Use it for state that Back should restore.</li>
+                </ul>
+                <p>To read a payload, downcast the current type-erased route:</p>
+                <pre><code>let current = greece::Router::read(cx)
+    .current()
+    .and_then(|route| route.downcast_ref::&lt;AppRoute&gt;());
+
+if let Some(AppRoute::Detail { id }) = current {
+    // Render the selected item.
+}</code></pre>
+                <p><code>Router::global(cx)</code> returns the router entity when subscriptions are needed. The router emits <code>NavigationEvent::Moved</code>. Greece also registers <code>NavigateBack</code> and <code>NavigateForward</code> actions, and binds Cmd-R and Ctrl-R to the active screen's reload hook.</p>
+            </section>
+
+            <section class="doc-section" id="shells-and-rooms">
+                <h2>Shells and rooms</h2>
+                <p>A shell owns the full-window layout and receives the active screen as its content. Greece includes <code>WorkspaceShell</code> for panels around content and <code>FullscreenShell</code> for a single full-window region.</p>
+                <div class="cards">
+                    <article class="card">
+                        <h3>WorkspaceShell</h3>
+                        <p>Left, Right, Top, Bottom, Center, and Floating regions. The default shell id is <code>Workspace</code>. Left panels become overlays in a narrow room unless their behavior is overridden.</p>
+                    </article>
+                    <article class="card">
+                        <h3>FullscreenShell</h3>
+                        <p>One content region with no surrounding chrome, a hidden title bar, and zero footing. Its id is <code>Fullscreen</code>.</p>
+                    </article>
+                </div>
+                <h3>Panels and region behavior</h3>
+                <p>Panels wrap GPUI entities. Build them where an app context is available, such as a custom bootstrap or a headless test:</p>
+                <pre><code>let shell = cx.update(|cx| {
+    let sidebar = cx.new(|_| Sidebar);
+    greece::WorkspaceShell::new().region(
+        greece::Region::Left,
+        greece::Panel::new(sidebar)
+            .inline_size(greece::gpui::px(240.0))
+            .open(true),
+    )
+});</code></pre>
+                <p><code>WorkspaceShell</code> offers <code>set_region</code>, <code>remove_region</code>, <code>panel</code>, <code>panel_mut</code>, <code>set_panel_open</code>, and <code>toggle_panel</code>. Its spring configuration defaults to stiffness 170 and damping 26; override it with <code>spring(stiffness, damping)</code> or <code>spring_config(PanelSpring::new(...))</code>.</p>
+                <p>Responsive behavior is a sparse <code>BehaviorMap</code>. Missing entries mean <code>Visible</code>:</p>
+                <pre><code>use greece::{BehaviorMap, Region, RegionBehavior, Room};
+use greece::gpui::px;
+
+let behaviors = BehaviorMap::new()
+    .at(Region::Left, Room::Narrow, RegionBehavior::Overlay)
+    .at(Region::Left, Room::Regular, RegionBehavior::Collapsed(px(48.0)))
+    .at(Region::Left, Room::Wide, RegionBehavior::Visible)
+    .at(Region::Left, Room::Spacious, RegionBehavior::Visible);
+
+let shell = greece::WorkspaceShell::new().behaviors(behaviors);</code></pre>
+                <ul>
+                    <li><code>Visible</code> uses the panel's declared inline size.</li>
+                    <li><code>Collapsed(pixels)</code> keeps the panel inline at a reduced size.</li>
+                    <li><code>Overlay</code> floats above content and contributes no layout width.</li>
+                    <li><code>Hidden</code> removes the panel from layout.</li>
+                </ul>
+                <h3>Rooms and LayoutContext</h3>
+                <p><code>Room</code> has four ordered values: <code>Narrow</code>, <code>Regular</code>, <code>Wide</code>, and <code>Spacious</code>. Default minimum content widths are 0, 480, 720, and 1100 logical pixels. Override them with <code>Breakpoints::new</code> or the <code>App::breakpoints</code> builder.</p>
+                <p>Shells publish <code>LayoutContext</code> every render. Read it through <code>GpuiContextExt</code>:</p>
+                <pre><code>use greece::GpuiContextExt;
+
+let layout = cx.layout();
+let room = cx.room();
+let content_width = layout.content_width;
+let safe_left = layout.safe_insets.left;
+let can_go_back = layout.can_go_back;</code></pre>
+                <p><code>Room</code> and <code>content_width</code> describe the content area after inline panels are subtracted, not the full window. <code>safe_insets</code> reports the space reserved by panels.</p>
+                <h3>Custom shells</h3>
+                <p>Implement <code>Shell</code> plus <code>Render</code>. The required methods are <code>title_bar_options</code>, <code>footing</code>, <code>set_content</code>, and <code>layout_context</code>. Override <code>id</code> and <code>set_breakpoints</code> when needed, then register with <code>shell</code> or <code>shell_named</code>. Use <code>TitleBarOptions::hidden()</code> or <code>with_height</code> for window chrome, and <code>Footing::new(height, safe_inset)</code> for bottom content.</p>
+            </section>
+
+            <section class="doc-section" id="screens">
+                <h2>Screens</h2>
+                <p>A screen is a GPUI entity tied to one route variant. It is created lazily by default, retained across navigation, and created only once unless explicitly destroyed.</p>
+                <pre><code>#[derive(greece::macros::Screen)]
+#[screen(
+    route = AppRoute::Detail { id: 1 },
+    shell = "Workspace",
+    eager = false,
+    init = "DetailScreen::new"
+)]
+struct DetailScreen {
+    // Screen state
+}
+
+impl DetailScreen {
+    fn new(_cx: &amp;mut greece::gpui::App) -&gt; Self {
+        Self { /* ... */ }
+    }
+}</code></pre>
+                <p>The screen constructor named by <code>init</code> receives <code>&amp;mut gpui::App</code> and returns the screen. Without <code>init</code>, the type must implement <code>Default</code>. <code>eager</code> creates the entity during startup; <code>eager = false</code> explicitly keeps it lazy.</p>
+                <h3>Lifecycle</h3>
+                <p>Implement <code>greece::Screen</code> and register with <code>route_with</code> to enable all hooks:</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Hook</th><th>When it runs</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>init(&amp;mut self, cx)</code></td><td>Once, immediately after the screen entity is created.</td></tr>
+                            <tr><td><code>set_active(&amp;mut self, cx)</code></td><td>Every time navigation arrives at the screen.</td></tr>
+                            <tr><td><code>set_inactive(&amp;mut self, cx)</code></td><td>When navigation leaves the screen.</td></tr>
+                            <tr><td><code>loading(&amp;self, cx) -&gt; bool</code></td><td>Checked before reload. Return <code>true</code> to suppress another reload. Defaults to <code>false</code>.</td></tr>
+                            <tr><td><code>refresh(&amp;mut self, cx)</code></td><td>Called by the reload action on the active screen when it is not loading.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>Use <code>greece::destroy_screen::&lt;DetailScreen&gt;(cx)</code> to free a screen. It returns <code>false</code> when that type was not registered. Destroying the active screen navigates back first, or returns to the initial route when there is no back entry. The next visit creates a fresh entity.</p>
+                <p><code>Root::global(cx)</code> exposes <code>active_screen()</code>, <code>screen_view(key)</code>, <code>screen_entity::&lt;S&gt;(key)</code>, <code>key_for_screen::&lt;S&gt;()</code>, <code>active_shell()</code>, and <code>has_shell(id)</code> for inspection.</p>
+            </section>
+
+            <section class="doc-section" id="stores-and-io">
+                <h2>Stores and Io</h2>
+                <h3>Stores</h3>
+                <p>A store is a GPUI entity owned by the framework. <code>#[derive(Store)]</code> installs it as a global and generates <code>global(cx)</code> and <code>update_global(cx, callback)</code>.</p>
+                <pre><code>#[derive(Default, greece::macros::Store)]
+#[greece(on_session_end = "clear")]
+struct LibraryStore {
+    items: Vec&lt;String&gt;,
+}
+
+impl LibraryStore {
+    fn clear(&amp;mut self, _cx: &amp;mut greece::gpui::Context&lt;Self&gt;) {
+        self.items.clear();
+    }
+}</code></pre>
+                <p>Register it with <code>.store::&lt;LibraryStore&gt;()</code>. Read or mutate the same entity through the context extension:</p>
+                <pre><code>use greece::GpuiContextExt;
+
+let store = cx.store::&lt;LibraryStore&gt;();
+let count = store.read(cx).items.len();
+
+store.update(cx, |store, cx| {
+    store.items.push("New item".into());
+    cx.notify();
+});
+
+LibraryStore::update_global(cx, |store, cx| {
+    store.items.clear();
+    cx.notify();
+});</code></pre>
+                <p>The derive also accepts <code>#[greece(init = "Store::new")]</code>. That constructor receives <code>&amp;mut Context&lt;Self&gt;</code>, which differs from the screen constructor signature.</p>
+                <p>Duplicate registrations initialize once. Stores can declare <code>Store::deps()</code> manually by implementing the <code>Store</code> trait; dependencies must be registered and are topologically ordered. Missing dependencies and dependency cycles panic with a diagnostic.</p>
+                <p>Call <code>greece::end_session(cx)</code> to emit <code>SessionEndEvent</code>. Every registered store with an <code>on_session_end</code> hook receives its callback. Hook methods have the form <code>fn(&amp;mut self, &amp;mut Context&lt;Self&gt;)</code>.</p>
+                <h3>Io</h3>
+                <p><code>cx.io()</code> returns an <code>Io</code> handle backed by a multi-thread Tokio runtime. <code>spawn</code> runs a <code>Send</code> future in the background and applies its result on the GPUI main thread:</p>
+                <pre><code>let io = cx.io();
+let task = io.spawn(
+    async move {
+        load_items().await
+    },
+    cx,
+    |items, cx| {
+        // Apply the typed result on the main thread.
+        cx.store::&lt;LibraryStore&gt;().update(cx, |store, cx| {
+            store.items = items;
+            cx.notify();
+        });
+    },
+);
+
+// Keep this Task in screen, store, or another owner.
+self.load_task = Some(task);</code></pre>
+                <p>The returned <code>Task&lt;()&gt;</code> must be retained. Dropping it cancels the pending callback and aborts the background work. Background panics are caught and logged; they do not invoke the apply callback or crash the application. Use <code>Io::from_runtime(runtime)</code> when a shared runtime is required.</p>
+            </section>
+
+            <section class="doc-section" id="dialogs-and-toasts">
+                <h2>Dialogs and toasts</h2>
+                <h3>Dialogs</h3>
+                <p>A dialog implements <code>Render</code> and <code>Overlay</code>. The root creates registered dialog entities once and mounts them above the active shell while <code>open</code> returns true.</p>
+                <pre><code>struct ConfirmDialog {
+    visible: bool,
+}
+
+impl greece::Overlay for ConfirmDialog {
+    fn open(&amp;self, _window: &amp;greece::gpui::Window, _cx: &amp;greece::gpui::App) -&gt; bool {
+        self.visible
+    }
+
+    fn layer(&amp;self) -&gt; usize {
+        10
+    }
+}
+
+// In the App builder:
+App::new("dev.example.app")
+    .dialog(|cx| cx.new(|_| ConfirmDialog { visible: false }))
+    // ...
+    .run();</code></pre>
+                <p>Dialogs are stably sorted by ascending <code>layer()</code>; equal layers keep registration order. A dialog remains mounted for one additional frame after closing so it can return focus. <code>Root::is_dialog_mounted(entity_id)</code> exposes that state.</p>
+                <p><code>App::dialog</code> also accepts an <code>AnyView</code>, which is treated as an always-open overlay.</p>
+                <h3>Toasts</h3>
+                <pre><code>use std::time::Duration;
+use greece::{Toast, GpuiContextExt};
+
+cx.toasts().push(
+    Toast::new("Saved").with_duration(Duration::from_secs(6)),
+    cx,
+);</code></pre>
+                <p><code>Toast::new</code> uses a four-second default. <code>cx.toasts()</code> returns a weak <code>ToastHandle</code>, so screens and stores do not retain the toast stack. The root draws toasts above dialogs and offsets them by the active shell's <code>Footing</code>.</p>
+            </section>
+
+            <section class="doc-section" id="motion">
+                <h2>Motion</h2>
+                <p>Greece motion primitives use an analytically integrated damped spring. They can be advanced manually or through frame-aware helpers that request another GPUI frame while moving.</p>
+                <h3>Springs</h3>
+                <pre><code>use greece::{MotionPace, ReduceMotion, Sprung};
+
+let mut spring = Sprung::new(0.0, 1.0)
+    .with_stiffness(170.0)
+    .with_damping(26.0);
+
+spring.follow(1.0 / 60.0);
+spring.follow_with(1.0 / 60.0, MotionPace::Fast, ReduceMotion::NoPreference);
+let value = spring.value;
+let settled = spring.resting();</code></pre>
+                <p><code>Spring</code> is an alias for <code>Sprung</code>. Defaults are stiffness 170, damping 26, and rest threshold 0.01. Set a new target with <code>set_target</code>, or use <code>snap_to_target</code> to finish immediately. <code>follow_in(window, dt, pace, reduce_motion)</code> advances and requests frames automatically.</p>
+                <h3>Global preferences</h3>
+                <pre><code>greece::set_motion_pace(cx, greece::MotionPace::Slow);
+greece::set_reduce_motion(cx, true);
+
+let settings = greece::MotionSettings::from_app(cx);
+let entrance = greece::Entrance::with_settings(settings);</code></pre>
+                <p><code>MotionPace::Slow</code>, <code>Default</code>, and <code>Fast</code> run at 0.5, 1, and 2 times default speed. Reduced motion snaps springs to their targets and gives entrance and exit effects zero duration. Greece also honors GPUI's own <code>App::reduce_motion()</code> flag.</p>
+                <h3>Layout and effects</h3>
+                <pre><code>let mut width = greece::Smooth::width(240.0).with_target(320.0);
+let current = width.follow_in(window, dt);
+let element = width.apply(greece::gpui::div());
+
+let mut entrance = greece::Entrance::new();
+entrance.follow(dt);
+let opacity = entrance.opacity();
+let scale = entrance.scale();
+let offset = entrance.translate();
+let element = entrance.apply(greece::gpui::div());</code></pre>
+                <p><code>Smooth</code> supports <code>Width</code>, <code>Height</code>, <code>Left</code>, and <code>Top</code>. Apply its value to layout, not to a paint-only transform, so children reflow correctly. <code>Entrance</code> and <code>Exit</code> provide opacity, scale, and translate curves and support custom durations through <code>with_duration</code>.</p>
+            </section>
+
+            <section class="doc-section" id="themes">
+                <h2>Themes</h2>
+                <p>Themes contain color tokens and a <code>Metrics</code> scale. Read both through <code>ThemeContextExt</code>:</p>
+                <pre><code>use greece::ThemeContextExt;
+
+let theme = cx.theme();
+let metrics = cx.metrics();
+let background = theme.background;
+let gap = metrics.spacing_px(3);</code></pre>
+                <p>Use <code>Theme::light()</code>, <code>Theme::dark()</code>, or <code>Theme::by_name("light")</code> / <code>Theme::by_name("dark")</code>. Install an initial theme through the builder:</p>
+                <pre><code>App::new("dev.example.app")
+    .theme(|cx| greece::Theme::dark().register(cx))
+    // ...
+    .run();</code></pre>
+                <p>Switch at runtime with <code>greece::set_theme(Theme::dark(), cx)</code> or <code>cx.set_theme(Theme::dark())</code>. The active state exposes <code>generation</code>, the previous theme, and a 180 ms cross-fade. The facade connects cross-fade sampling to Greece motion; reduced motion returns full opacity immediately.</p>
+                <pre><code>let generation = cx.theme_generation();
+let opacity = cx.theme_crossfade_opacity();
+if let Some(crossfade) = cx.theme_crossfade() {
+    let previous = &amp;crossfade.from;
+}</code></pre>
+                <h3>Partial overrides</h3>
+                <pre><code>use greece::{Theme, ThemeOverrides};
+
+let mut overrides = ThemeOverrides::new();
+overrides.accent = Some(greece::gpui::rgb(0x3355cc).into());
+overrides.metrics = Some(greece::Metrics {
+    spacing_4: 20.0,
+    ..greece::Metrics::default()
+});
+
+let theme = overrides.apply_to(&amp;Theme::light());
+// Equivalent: Theme::light().with_overrides(&amp;overrides)</code></pre>
+                <p>Unset fields retain the base palette. Metrics include spacing steps 0 through 6, small through large radii, border width, row and control heights, and typography sizes. Use <code>metrics.spacing(step)</code> for an <code>f32</code> or <code>spacing_px(step)</code> for GPUI pixels.</p>
+            </section>
+
+            <section class="doc-section" id="localization">
+                <h2>Localization</h2>
+                <p>Greece uses Fluent resources. Framework strings are embedded in an <code>en-US</code> bundle. Name application files by locale, such as <code>locales/fr-FR.ftl</code>, and register their directory:</p>
+                <pre><code>App::new("dev.example.app")
+    .ftl_dir("locales")
+    // ...
+    .run();</code></pre>
+                <p>The facade installs the loader automatically. If you use <code>greece_core::App</code> directly, call <code>greece::install()</code> before running so <code>ftl_dir</code> reaches the same UI resolver.</p>
+                <pre><code># locales/en-US.ftl
+app-greeting = Hello, { $name }!
+app-items = { $count -&gt;
+    [one] { $count } item
+   *[other] { $count } items
+}</code></pre>
+                <pre><code>let greeting = greece::t!("app-greeting", name = "Ada");
+let items = greece::t!("app-items", count = 2);
+let ok = greece::t!("greece-ok");</code></pre>
+                <p>Lookup negotiates registered locales, includes language-only fallbacks, and falls back to <code>en-US</code> per key. A missing key returns the key itself and logs a warning. Application resources can override framework messages.</p>
+                <p>Other public entry points include <code>register_ftl(locale, source)</code>, <code>register_ftl_file(path)</code>, <code>register_ftl_dir(path)</code>, <code>set_locale(locale)</code>, <code>set_locales(locales)</code>, <code>available_locales()</code>, and <code>locale_chain()</code>. For isolated tests, construct <code>greece::I18n::new()</code> and use <code>format(key, args)</code>.</p>
+            </section>
+
+            <section class="doc-section" id="ui-components">
+                <h2>UI components</h2>
+                <p>Components follow a builder pattern, read their colors and metrics from the active theme, and expose stable accessibility ids, roles, and labels. Lowercase constructors such as <code>button(...)</code>, <code>text_input(...)</code>, and <code>checkbox(...)</code> are also available.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Component</th><th>Construction and notable options</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>Button</code></td><td><code>Button::new(id, label)</code>; <code>icon</code>, <code>variant</code>, <code>disabled</code>, <code>focus_handle</code>, <code>aria_label</code>, <code>style</code>, <code>text_color</code>, <code>on_click</code>. Variants are Primary, Secondary, Ghost, Destructive, and Outline.</td></tr>
+                            <tr><td><code>TextInput</code></td><td><code>TextInput::new(id, value)</code>; <code>placeholder</code>, <code>label</code>, <code>disabled</code>, <code>on_change</code>, <code>on_input</code>, <code>on_submit</code>. <code>Input</code> is an alias.</td></tr>
+                            <tr><td><code>Checkbox</code></td><td><code>Checkbox::new(id, checked)</code>; <code>label</code>, <code>disabled</code>, <code>on_change</code> or <code>on_toggle</code>.</td></tr>
+                            <tr><td><code>Switch</code></td><td><code>Switch::new(id, on)</code>; <code>label</code>, <code>disabled</code>, <code>on_change</code> or <code>on_toggle</code>.</td></tr>
+                            <tr><td><code>Icon</code></td><td><code>Icon::new(source)</code>; <code>id</code>, <code>size</code>, <code>color</code>, <code>aria_label</code> or <code>alt</code>. Sources include SVG paths and GPUI image sources.</td></tr>
+                            <tr><td><code>Image</code></td><td><code>Image::new(source)</code>; <code>id</code>, <code>width</code>, <code>height</code>, <code>size</code>, <code>object_fit</code>, <code>alt</code>.</td></tr>
+                            <tr><td><code>Label</code></td><td><code>Label::new(text)</code>; <code>id</code>, <code>color</code>, <code>size</code>, <code>weight</code>, <code>bold</code>.</td></tr>
+                            <tr><td><code>Separator</code></td><td><code>Separator::new()</code>; <code>orientation</code>, <code>length</code>, <code>aria_label</code>.</td></tr>
+                            <tr><td><code>Spinner</code></td><td><code>Spinner::new()</code>; <code>size</code>, <code>label</code>, <code>show_label</code>.</td></tr>
+                            <tr><td><code>Tooltip</code></td><td><code>Tooltip::new(content)</code>; <code>child</code> or <code>trigger</code>, <code>delay</code>, <code>open</code>, <code>aria_label</code>. <code>open(true)</code> renders inline for previews and tests.</td></tr>
+                            <tr><td><code>FocusTrap</code></td><td><code>FocusTrap::new(id)</code>; <code>child</code>, <code>children</code>, <code>tab_stop</code>, <code>tab_stops</code>, <code>active</code>, <code>on_escape</code>. It cycles Tab and Shift-Tab through supplied focus handles.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>Checkbox, switch, and text input are controlled. Their callbacks report the next value; the application updates its own state and renders again:</p>
+                <pre><code>greece::TextInput::new("name", current_name)
+    .label("Name")
+    .on_change(|next, _window, _cx| {
+        // Store `next`, then notify the owning entity.
+    })
+    .on_submit(|value, _window, _cx| {
+        // Handle Enter.
+    });
+
+greece::Checkbox::new("agree", accepted)
+    .label("I agree")
+    .on_change(|next, _window, _cx| {
+        // Set accepted = next.
+    });</code></pre>
+                <p><code>StateStyle</code> lets callers layer semantic styles in a fixed order: default, hover, pressed, disabled. Resolve it directly with <code>resolve(hovered, pressed, disabled)</code> or <code>for_state(ControlState)</code>, or pass it to a component's <code>style</code> method.</p>
+            </section>
+
+            <section class="doc-section" id="accessibility">
+                <h2>Accessibility</h2>
+                <p>Interactive primitives ship with semantic roles, stable ids, accessible names, disabled state, and controlled values. Give each repeated control an id that belongs to the logical item, not its row index.</p>
+                <h3>Lists</h3>
+                <p><code>A11yList</code> combines a stable kind and item id, and applies one-based <code>aria_position_in_set</code> plus the total set size:</p>
+                <pre><code>use greece::{A11yList, list_container};
+use greece::gpui::{div, prelude::*};
+
+let list = A11yList::new("task", items.len());
+let children = items
+    .iter()
+    .enumerate()
+    .map(|(index, item)| {
+        list.item(div(), item.id.clone(), index)
+            .aria_label(item.label.clone())
+            .child(item.label.clone())
+    })
+    .collect::&lt;Vec&lt;_&gt;&gt;();
+
+list_container(div(), "tasks", "Tasks", items.len()).children(children)</code></pre>
+                <p>Item ids are exposed as <code>kind/stable_item_id</code>. Use <code>list_item(...)</code> for a single row, <code>compound_id(...)</code> for an element id, or <code>A11yListItemExt::list_position(position, size)</code> when applying one-based positions manually.</p>
+                <h3>Focus</h3>
+                <p>Pass caller-owned focus handles to controls and to <code>FocusTrap::with_tab_stops</code>. Use <code>focus_or_fallback(window, &amp;primary, &amp;fallback, cx)</code> when a focused control can be removed, so focus moves to a stable shell or dialog target instead of disappearing.</p>
+            </section>
+
+            <section class="doc-section" id="testing">
+                <h2>Testing</h2>
+                <p>Use <code>App::run_in(cx)</code> with <code>gpui::TestAppContext</code> to boot without entering the native event loop. GPUI's test support is enabled by default through the facade and <code>greece-ui</code>.</p>
+                <pre><code>#[test]
+fn app_boots() {
+    let cx = greece::gpui::TestAppContext::single();
+    let app = greece::App::new("dev.example.test")
+        .initial(AppRoute::Home)
+        .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+        .route_with::&lt;PlayerScreen&gt;(PlayerScreen::screen_reg());
+
+    cx.update(|cx| app.run_in(cx));
+    cx.run_until_parked();
+
+    let current = cx.update(|cx| greece::Router::read(cx).current_key());
+    assert_eq!(current, Some(AppRoute::Home.key()));
+}</code></pre>
+                <h3>Accessibility trees</h3>
+                <p><code>greece::testing::a11y_tree</code> renders a view headlessly and returns an owned AccessKit tree. It accepts an entity, reference, <code>AnyView</code>, or existing test window.</p>
+                <pre><code>use greece::gpui::{
+    AppContext, Context, IntoElement, ParentElement, Render, Role,
+    TestAppContext, Window, div,
+};
+
+struct Gallery;
+
+impl Render for Gallery {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child(greece::Button::new("save", "Save"))
+    }
+}
+
+#[test]
+fn save_is_accessible() {
+    let mut cx = TestAppContext::single();
+    let view = cx.new(|_| Gallery);
+    let tree = greece::testing::a11y_tree(view, &amp;mut cx);
+
+    assert!(tree.contains_role_and_label(Role::Button, "Save"));
+    assert_eq!(
+        tree.find_by_author_id("save").map(|node| node.role()),
+        Some(Role::Button)
+    );
+}</code></pre>
+                <p><code>A11yTree</code> provides <code>find_by_role</code>, <code>find_by_label</code>, <code>find_by_role_and_label</code>, <code>find_by_author_id</code>, <code>focused_node</code>, and <code>summary()</code>. It dereferences to the raw AccessKit <code>TreeUpdate</code>. The <code>greece-ui</code> feature <code>test-support</code> controls these helpers and is enabled by default.</p>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Greece 0.1.0 &middot; MIT licensed</p>
+            <div class="footer-links">
+                <a href="maintainers/">Maintainer guide</a>
+                <a href="https://github.com/humbesc/grecee">Source</a>
+                <a href="https://github.com/humbesc/grecee/issues">Issues</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>
