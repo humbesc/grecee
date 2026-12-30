@@ -1,6 +1,8 @@
 //! Public facade for the Greece application framework.
 //!
 //! Applications depend on this crate and use the re-exported modules directly.
+//! The facade also installs the bridges that connect `greece-core` extension
+//! points to `greece-ui` without reversing the dependency direction.
 
 pub use greece_core as core;
 pub use greece_macros as macros;
@@ -12,3 +14,7 @@ pub use greece_core::*;
 pub use greece_macros::*;
 #[allow(unused_imports)]
 pub use greece_ui::*;
+
+mod facade;
+
+pub use facade::{App, install};

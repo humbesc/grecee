@@ -19,6 +19,7 @@ greece-ui = { path = "crates/greece-ui", version = "0.1.0" }
 greece-macros = { path = "crates/greece-macros", version = "0.1.0" }
 
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea" }
+gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea" }
 
 fluent-bundle = "0.16"
 fluent-langneg = "0.13"
@@ -26,6 +27,8 @@ intl-memoizer = "0.5"
 unic-langid = { version = "0.9", features = ["macros"] }
 
 proptest = { version = "1.12", features = ["attr-macro"] }
+futures = "0.3"
+log = "0.4"
 
 tokio = { version = "1.54", features = [
     "rt-multi-thread",

@@ -4,10 +4,12 @@
 //! and typography scales. Both are exposed through the [`ThemeState`] GPUI
 //! global via [`ThemeContextExt`]. Runtime switching through
 //! [`set_theme`] bumps a generation counter and records a cross-fade that
-//! callers can sample with [`ThemeContextExt::theme_crossfade_opacity`]. FEAT-010
-//! can connect that hook to `greece-core` motion without making `greece-ui`
-//! depend on core.
+//! callers can sample with [`ThemeContextExt::theme_crossfade_opacity`]. The
+//! `greece` facade installs a `greece-core` motion driver for that hook, so
+//! the opacity curve uses the same motion primitives as other transitions
+//! without making `greece-ui` depend on core.
 
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use gpui::{App, Global, Hsla, Pixels, px};
@@ -321,6 +323,58 @@ impl ThemeCrossfade {
     pub fn is_complete(&self) -> bool {
         self.progress() >= 1.0
     }
+
+    /// Samples the cross-fade through the installed motion driver.
+    ///
+    /// Falls back to the built-in smooth-step easing when no driver is
+    /// installed. The result is clamped to `0.0..=1.0`.
+    pub fn opacity_with(&self, cx: &App) -> f32 {
+        let Some(driver) = crossfade_driver() else {
+            return self.opacity();
+        };
+        let opacity = driver(cx, self);
+        if opacity.is_finite() {
+            opacity.clamp(0.0, 1.0)
+        } else {
+            self.opacity()
+        }
+    }
+}
+
+/// Computes cross-fade opacity from the active motion settings.
+///
+/// The facade installs a driver backed by `greece-core` motion primitives. The
+/// driver receives the cross-fade snapshot and returns an opacity in
+/// `0.0..=1.0`; when no driver is installed, [`ThemeCrossfade::opacity`] is
+/// used directly.
+pub type CrossfadeDriver = dyn Fn(&App, &ThemeCrossfade) -> f32 + Send + Sync + 'static;
+
+static CROSSFADE_DRIVER: RwLock<Option<Arc<CrossfadeDriver>>> = RwLock::new(None);
+
+/// Installs the process-wide cross-fade driver.
+///
+/// This is the bridge that lets `greece-ui` use `greece-core` motion without
+/// depending on it. Installing a new driver replaces the previous one.
+pub fn set_crossfade_driver(driver: impl Fn(&App, &ThemeCrossfade) -> f32 + Send + Sync + 'static) {
+    let mut slot = CROSSFADE_DRIVER
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = Some(Arc::new(driver));
+}
+
+/// Removes the process-wide cross-fade driver.
+pub fn clear_crossfade_driver() {
+    let mut slot = CROSSFADE_DRIVER
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *slot = None;
+}
+
+fn crossfade_driver() -> Option<Arc<CrossfadeDriver>> {
+    CROSSFADE_DRIVER
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
 }
 
 /// GPUI global holding the active theme and its cross-fade state.
@@ -354,8 +408,8 @@ fn default_theme() -> &'static Theme {
 ///
 /// The cross-fade is exposed through [`ThemeState`] and
 /// [`ThemeContextExt::theme_crossfade_opacity`] so the facade can connect it to
-/// `Entrance` later. `greece-ui` intentionally does not depend on
-/// `greece-core` motion.
+/// `greece_core::motion::Entrance`. `greece-ui` intentionally does not depend
+/// on `greece-core` motion.
 pub fn set_theme(theme: Theme, cx: &mut App) {
     let previous = cx
         .try_global::<ThemeState>()
@@ -436,7 +490,7 @@ impl ThemeContextExt for App {
 
     fn theme_crossfade_opacity(&self) -> f32 {
         self.theme_crossfade()
-            .map(ThemeCrossfade::opacity)
+            .map(|crossfade| crossfade.opacity_with(self))
             .unwrap_or(1.0)
     }
 
@@ -530,6 +584,18 @@ mod tests {
             assert_eq!(crossfade.from, Theme::light());
             assert!(cx.theme_crossfade_opacity() >= 0.0);
             assert!(cx.theme_crossfade_opacity() <= 1.0);
+        });
+    }
+
+    #[test]
+    fn installed_crossfade_driver_overrides_opacity() {
+        let cx = gpui::TestAppContext::single();
+        cx.update(|cx| {
+            set_crossfade_driver(|_, _| 0.5);
+            Theme::light().register(cx);
+            cx.set_theme(Theme::dark());
+            assert_eq!(cx.theme_crossfade_opacity(), 0.5);
+            clear_crossfade_driver();
         });
     }
 }

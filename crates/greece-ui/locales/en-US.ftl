@@ -12,6 +12,9 @@ greece-done = Done
 greece-loading = Loading…
 greece-search = Search
 greece-retry = Retry
+greece-icon = Icon
+greece-image = Image
+greece-separator = Separator
 greece-items = { $count ->
     [one] { $count } item
    *[other] { $count } items

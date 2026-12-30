@@ -180,12 +180,24 @@ impl Router {
         }
     }
 
-    /// Creates a router whose trail starts with `route`.
-    pub fn with_initial(route: impl AnyRoute) -> Self {
+    /// Creates a router whose trail starts with a type-erased `route`.
+    pub fn with_initial_boxed(route: Box<dyn AnyRoute>) -> Self {
         Self {
-            trail: vec![Box::new(route)],
+            trail: vec![route],
             at: 0,
         }
+    }
+
+    /// Navigates to a type-erased route.
+    ///
+    /// Equivalent to [`Router::navigate`] for routes that are already stored
+    /// as trait objects.
+    pub fn navigate_boxed(&mut self, route: Box<dyn AnyRoute>, cx: &mut Context<Self>) -> bool {
+        let moved = self.navigate_inner(route);
+        if moved {
+            cx.emit(NavigationEvent::Moved);
+        }
+        moved
     }
 
     /// Creates a router entity and registers its [`RouterHandle`] global.
@@ -374,6 +386,12 @@ pub fn init(cx: &mut App) -> Entity<Router> {
 pub fn navigate(route: impl AnyRoute, cx: &mut App) -> bool {
     let router = Router::global_entity(cx);
     router.update(cx, |router, cx| router.navigate(route, cx))
+}
+
+/// Navigates the global router to a type-erased route.
+pub fn navigate_boxed(route: Box<dyn AnyRoute>, cx: &mut App) -> bool {
+    let router = Router::global_entity(cx);
+    router.update(cx, |router, cx| router.navigate_boxed(route, cx))
 }
 
 /// Moves the global router to the previous trail entry.

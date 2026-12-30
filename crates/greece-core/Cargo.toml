@@ -8,8 +8,12 @@ repository.workspace = true
 
 [dependencies]
 gpui.workspace = true
+gpui_platform.workspace = true
 tokio.workspace = true
+futures.workspace = true
+log.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 proptest.workspace = true
+greece-macros.workspace = true

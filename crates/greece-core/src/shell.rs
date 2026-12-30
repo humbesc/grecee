@@ -7,6 +7,7 @@
 //! without knowing which shell is active.
 
 use crate::layout::LayoutContext;
+use crate::motion::{self, MotionSettings, Sprung};
 use crate::room::{Breakpoints, Room};
 use crate::routing::{self, RouterHandle};
 use gpui::{
@@ -71,6 +72,20 @@ impl fmt::Debug for ShellId {
 impl fmt::Display for ShellId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())
+    }
+}
+
+impl From<&str> for ShellId {
+    fn from(name: &str) -> Self {
+        Self::from_name(name)
+    }
+}
+
+impl From<String> for ShellId {
+    fn from(name: String) -> Self {
+        Self {
+            name: Cow::Owned(name),
+        }
     }
 }
 
@@ -349,58 +364,6 @@ impl PanelSpring {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct SpringState {
-    position: f32,
-    velocity: f32,
-    initialized: bool,
-}
-
-impl Default for SpringState {
-    fn default() -> Self {
-        Self {
-            position: 0.0,
-            velocity: 0.0,
-            initialized: false,
-        }
-    }
-}
-
-impl SpringState {
-    fn advance(&mut self, target: f32, dt: f32, spring: PanelSpring) {
-        if !self.initialized {
-            self.position = target;
-            self.velocity = 0.0;
-            self.initialized = true;
-            return;
-        }
-
-        if dt <= 0.0 {
-            return;
-        }
-
-        // Semi-implicit Euler with fixed-size substeps keeps the spring stable
-        // for the default stiffness even after a long frame gap.
-        let steps = (dt / (1.0 / 240.0)).ceil().clamp(1.0, 32.0) as usize;
-        let step = dt / steps as f32;
-        for _ in 0..steps {
-            let acceleration =
-                spring.stiffness * (target - self.position) - spring.damping * self.velocity;
-            self.velocity += acceleration * step;
-            self.position += self.velocity * step;
-        }
-
-        if (self.position - target).abs() < 0.01 && self.velocity.abs() < 0.01 {
-            self.position = target;
-            self.velocity = 0.0;
-        }
-    }
-
-    fn is_settled(&self, target: f32) -> bool {
-        self.initialized && (self.position - target).abs() < 0.01 && self.velocity.abs() < 0.01
-    }
-}
-
 /// Resolved geometry for one region.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RegionGeometry {
@@ -427,6 +390,15 @@ pub struct ShellGeometry {
 
 /// A full-window layout that owns the active screen.
 pub trait Shell: Render {
+    /// Stable identity used by screen registrations.
+    ///
+    /// Built-in shells override this. Custom shells that are registered under
+    /// a `#[route(shell = "...")]` name should override it as well, or use
+    /// `App::shell_named`.
+    fn id(&self) -> ShellId {
+        ShellId::DEFAULT
+    }
+
     /// Chrome options drawn above this shell.
     fn title_bar_options(&self, cx: &App) -> TitleBarOptions;
 
@@ -438,6 +410,14 @@ pub trait Shell: Render {
 
     /// Current geometry and navigation state.
     fn layout_context(&self, window: &Window, cx: &App) -> LayoutContext;
+
+    /// Applies the app-level breakpoint configuration.
+    ///
+    /// Shells that lay out responsive regions can override this. The default
+    /// ignores the value.
+    fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut Context<Self>) {
+        let _ = (breakpoints, cx);
+    }
 }
 
 /// A split-panel shell with Left, Right, Top, and Bottom regions.
@@ -449,7 +429,7 @@ pub struct WorkspaceShell {
     footing: Footing,
     breakpoints: Breakpoints,
     spring: PanelSpring,
-    springs: BTreeMap<Region, SpringState>,
+    springs: BTreeMap<Region, Sprung>,
     room: Room,
     room_initialized: bool,
     last_tick: Option<Instant>,
@@ -668,8 +648,7 @@ impl WorkspaceShell {
         let target = Self::open_target(panel);
         self.springs
             .get(&region)
-            .filter(|state| state.initialized)
-            .map(|state| state.position)
+            .map(|state| state.value)
             .unwrap_or(target)
             .clamp(0.0, 1.0)
     }
@@ -740,26 +719,49 @@ impl WorkspaceShell {
         self.room_initialized = true;
     }
 
+    #[cfg(test)]
     fn advance_springs(&mut self, dt: f32) {
-        let spring = self.spring;
+        self.advance_springs_with(dt, MotionSettings::default());
+    }
+
+    fn advance_springs_with(&mut self, dt: f32, settings: MotionSettings) {
+        let spring_config = self.spring;
         for region in Region::ALL {
             let Some(panel) = self.regions.get(&region) else {
                 continue;
             };
             let target = Self::open_target(panel);
-            self.springs
-                .entry(region)
-                .or_default()
-                .advance(target, dt, spring);
+
+            if !self.springs.contains_key(&region) {
+                self.springs.insert(
+                    region,
+                    Sprung::with_config(
+                        target,
+                        target,
+                        spring_config.stiffness,
+                        spring_config.damping,
+                        0.01,
+                    ),
+                );
+            }
+
+            let spring = self
+                .springs
+                .get_mut(&region)
+                .expect("panel spring was just inserted");
+            spring.stiffness = spring_config.stiffness;
+            spring.damping = spring_config.damping;
+            spring.target = target;
+            spring.follow_with(dt, settings.pace, settings.reduce_motion);
         }
     }
 
     fn animation_pending(&self) -> bool {
-        self.springs.iter().any(|(region, state)| {
+        self.springs.iter().any(|(region, spring)| {
             let Some(panel) = self.regions.get(region) else {
                 return false;
             };
-            !state.is_settled(Self::open_target(panel))
+            spring.target == Self::open_target(panel) && !spring.resting()
         })
     }
 
@@ -848,7 +850,7 @@ impl Render for WorkspaceShell {
             .map(|last| now.duration_since(last).as_secs_f32().min(0.1))
             .unwrap_or(0.0);
         self.last_tick = Some(now);
-        self.advance_springs(dt);
+        self.advance_springs_with(dt, MotionSettings::from_app(cx));
 
         let geometry = self.geometry_for_room(viewport, self.room);
         let (can_go_back, can_go_forward) = router_navigation(cx);
@@ -861,9 +863,7 @@ impl Render for WorkspaceShell {
         )
         .publish(cx);
 
-        if self.animation_pending() {
-            window.request_animation_frame();
-        }
+        motion::request_frame_if_needed(window, self.animation_pending());
 
         let mut middle = div().flex().flex_row().flex_1().min_w_0();
         if let Some(left) = self.render_inline_region(Region::Left) {
@@ -926,11 +926,16 @@ impl Shell for WorkspaceShell {
             can_go_forward,
         )
     }
+
+    fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
+        self.breakpoints = breakpoints;
+    }
 }
 
 /// A single full-window content region with no surrounding chrome.
 pub struct FullscreenShell {
     content: Option<AnyView>,
+    breakpoints: Breakpoints,
 }
 
 impl Default for FullscreenShell {
@@ -942,12 +947,21 @@ impl Default for FullscreenShell {
 impl FullscreenShell {
     /// Creates an empty fullscreen shell.
     pub fn new() -> Self {
-        Self { content: None }
+        Self {
+            content: None,
+            breakpoints: Breakpoints::default(),
+        }
     }
 
     /// Sets the initial content view.
     pub fn content(mut self, content: impl Into<AnyView>) -> Self {
         self.content = Some(content.into());
+        self
+    }
+
+    /// Sets breakpoints used to classify the full-window content area.
+    pub fn breakpoints(mut self, breakpoints: Breakpoints) -> Self {
+        self.breakpoints = breakpoints;
         self
     }
 }
@@ -957,7 +971,7 @@ impl Render for FullscreenShell {
         let viewport = window.viewport_size();
         let (can_go_back, can_go_forward) = router_navigation(cx);
         LayoutContext::new(
-            Room::from_width(viewport.width.as_f32(), &Breakpoints::default()),
+            Room::from_width(viewport.width.as_f32(), &self.breakpoints),
             viewport.width,
             Edges::default(),
             can_go_back,
@@ -974,6 +988,10 @@ impl Render for FullscreenShell {
 }
 
 impl Shell for FullscreenShell {
+    fn id(&self) -> ShellId {
+        ShellId::from_static("Fullscreen")
+    }
+
     fn title_bar_options(&self, _cx: &App) -> TitleBarOptions {
         TitleBarOptions::hidden()
     }
@@ -991,12 +1009,16 @@ impl Shell for FullscreenShell {
         let viewport = window.viewport_size();
         let (can_go_back, can_go_forward) = router_navigation(cx);
         LayoutContext::new(
-            Room::from_width(viewport.width.as_f32(), &Breakpoints::default()),
+            Room::from_width(viewport.width.as_f32(), &self.breakpoints),
             viewport.width,
             Edges::default(),
             can_go_back,
             can_go_forward,
         )
+    }
+
+    fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
+        self.breakpoints = breakpoints;
     }
 }
 
@@ -1303,6 +1325,66 @@ mod tests {
         let layout = read_layout(&mut visual);
         assert_eq!(layout.safe_insets.left, px(0.0));
         assert_eq!(layout.content_width, px(900.0));
+    }
+
+    #[gpui::test]
+    fn panel_spring_drives_layout_width_not_transform(cx: &mut TestAppContext) {
+        cx.update(routing::init);
+
+        let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+        visual.run_until_parked_with_frame();
+        assert_eq!(read_layout(&mut visual).safe_insets.left, px(240.0));
+
+        shell.update(&mut visual, |shell, cx| {
+            shell.set_panel_open(Region::Left, false);
+            for _ in 0..6 {
+                shell.advance_springs(1.0 / 60.0);
+            }
+            cx.notify();
+        });
+
+        let (width, spring) = visual.read(|cx| {
+            let shell = shell.read(cx);
+            (
+                shell.current_inline_size(Region::Left),
+                *shell.springs.get(&Region::Left).expect("panel spring"),
+            )
+        });
+        assert!(width > px(0.0));
+        assert!(width < px(240.0));
+        assert_eq!(spring.stiffness, PanelSpring::default().stiffness);
+        assert_eq!(spring.damping, PanelSpring::default().damping);
+        assert_eq!(spring.target, 0.0);
+
+        shell.update(&mut visual, |shell, cx| {
+            for _ in 0..240 {
+                shell.advance_springs(1.0 / 60.0);
+            }
+            cx.notify();
+        });
+        visual.run_until_parked_with_frame();
+        let layout = read_layout(&mut visual);
+        assert_eq!(layout.safe_insets.left, px(0.0));
+        assert_eq!(layout.content_width, px(900.0));
+    }
+
+    #[gpui::test]
+    fn fullscreen_shell_uses_configured_breakpoints(cx: &mut TestAppContext) {
+        cx.update(routing::init);
+
+        let breakpoints = Breakpoints::new(0.0, 700.0, 900.0, 1200.0);
+        let shell = cx.update(|cx| {
+            FullscreenShell::new()
+                .breakpoints(breakpoints)
+                .content(cx.new(|_| TestPanel))
+        });
+        let window = cx.open_window(Size::new(px(640.0), px(480.0)), |_, _| shell);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked_with_frame();
+
+        let layout = read_layout(&mut visual);
+        assert_eq!(layout.content_width, px(640.0));
+        assert_eq!(layout.room, Room::Narrow);
     }
 
     #[gpui::test]

@@ -4,8 +4,11 @@
 //! panels read it through the [`GpuiContextExt`] extension methods
 //! (`cx.layout()` and `cx.room()`).
 
+use crate::io::Io;
 use crate::room::Room;
-use gpui::{App, Context, Edges, Global, Pixels, px};
+use crate::store::Store;
+use crate::toast::ToastHandle;
+use gpui::{App, Context, Edges, Entity, Global, Pixels, px};
 
 /// Geometry and navigation state for the active shell's content area.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,17 +81,50 @@ pub trait GpuiContextExt {
     fn room(&self) -> Room {
         self.layout().room
     }
+
+    /// Returns the registered store entity for `S`.
+    fn store<S: Store>(&self) -> Entity<S>;
+
+    /// Returns the async bridge.
+    fn io(&self) -> Io;
+
+    /// Returns the global toast handle.
+    fn toasts(&self) -> ToastHandle;
 }
 
 impl GpuiContextExt for App {
     fn layout(&self) -> &LayoutContext {
         self.global::<LayoutContext>()
     }
+
+    fn store<S: Store>(&self) -> Entity<S> {
+        S::global(self)
+    }
+
+    fn io(&self) -> Io {
+        Io::global(self)
+    }
+
+    fn toasts(&self) -> ToastHandle {
+        ToastHandle::global(self)
+    }
 }
 
 impl<T: 'static> GpuiContextExt for Context<'_, T> {
     fn layout(&self) -> &LayoutContext {
         self.global::<LayoutContext>()
+    }
+
+    fn store<S: Store>(&self) -> Entity<S> {
+        S::global(self)
+    }
+
+    fn io(&self) -> Io {
+        Io::global(self)
+    }
+
+    fn toasts(&self) -> ToastHandle {
+        ToastHandle::global(self)
     }
 }
 

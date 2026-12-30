@@ -3,8 +3,8 @@
 //! The process-wide resolver used by [`t!`] lives behind [`i18n`]. Framework
 //! strings ship in an embedded `en-US` bundle; applications can add their own
 //! `.ftl` sources with [`register_ftl`] or a directory of `<locale>.ftl` files
-//! with [`register_ftl_dir`]. The `App::ftl_dir` builder integration lands in
-//! FEAT-010.
+//! with [`register_ftl_dir`]. The `greece` facade wires `App::ftl_dir` into
+//! this resolver during startup.
 //!
 //! Resolution walks the negotiated locale chain and falls back to `en-US` for
 //! each message. A key missing from every available bundle returns the key
@@ -130,7 +130,7 @@ impl I18n {
     /// Registers every `*.ftl` file in `dir`, using each file stem as its locale.
     ///
     /// Returns the number of files registered. This is the runtime API the
-    /// `App::ftl_dir` builder will call in FEAT-010.
+    /// `App::ftl_dir` builder calls during startup.
     pub fn register_ftl_dir(&mut self, dir: impl AsRef<Path>) -> Result<usize, I18nError> {
         let mut paths = std::fs::read_dir(dir)?
             .map(|entry| entry.map(|entry| entry.path()))
