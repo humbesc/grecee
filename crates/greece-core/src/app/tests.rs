@@ -1,8 +1,10 @@
-use super::root::{
-    DEFAULT_CLIENT_TITLE_BAR_HEIGHT, available_window_buttons, client_resize_edges,
-    client_title_bar_height, client_title_bar_visible, window_control_available,
+use super::root::{client_resize_edges, client_title_bar_visible};
+use super::title_bar::{
+    DEFAULT_CLIENT_TITLE_BAR_HEIGHT, TitleBarContent, available_window_buttons,
+    client_title_bar_height, window_control_available,
 };
 use super::*;
+
 use crate::layout::LayoutContext;
 use crate::room::{AppWidth, Room};
 use crate::routing::{self, AnyRoute, Route, RouteKey, RouteRegistration, Router};
@@ -12,9 +14,9 @@ use crate::shell::{
     WorkspaceShell,
 };
 use gpui::{
-    AnyView, AppContext, Context, Decorations, Entity, IntoElement, Modifiers, MouseButton, Render,
-    ResizeEdge, Subscription, TestAppContext, Tiling, VisualTestContext, Window, WindowButton,
-    WindowControls, div, px, size,
+    AnyView, AppContext, Context, Decorations, Entity, InteractiveElement, IntoElement, Modifiers,
+    MouseButton, Render, ResizeEdge, Styled, Subscription, TestAppContext, Tiling,
+    VisualTestContext, Window, WindowButton, WindowControls, div, px, size,
 };
 use std::any::Any;
 use std::cell::Cell;
@@ -1727,4 +1729,100 @@ fn workspace_renders_screen_bars_and_shell_controls(cx: &mut TestAppContext) {
         );
     }
     assert!(visual.debug_bounds("greece-bar-left-toggle").is_none());
+}
+struct TitleBarProbe {
+    id: &'static str,
+    clicks: Rc<Cell<usize>>,
+}
+
+impl Render for TitleBarProbe {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let id = self.id;
+        let clicks = Rc::clone(&self.clicks);
+        div()
+            .id(id)
+            .debug_selector(move || id.to_string())
+            .w(px(60.0))
+            .h_full()
+            .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                clicks.set(clicks.get() + 1);
+            })
+    }
+}
+
+#[gpui::test]
+fn custom_title_bar_slots_render_and_do_not_drag(cx: &mut TestAppContext) {
+    let left_clicks = Rc::new(Cell::new(0));
+    let center_clicks = Rc::new(Cell::new(0));
+    let right_clicks = Rc::new(Cell::new(0));
+
+    let lc = Rc::clone(&left_clicks);
+    let cc = Rc::clone(&center_clicks);
+    let rc = Rc::clone(&right_clicks);
+
+    let app = App::new("dev.greece.custom-titlebar-slots")
+        .title("Slots Test")
+        .initial(TestRoute::Home)
+        .shell_with(move |cx| {
+            let content = TitleBarContent {
+                left: Some(
+                    cx.new(|_| TitleBarProbe {
+                        id: "tb-left",
+                        clicks: lc,
+                    })
+                    .into(),
+                ),
+                center: Some(
+                    cx.new(|_| TitleBarProbe {
+                        id: "tb-center",
+                        clicks: cc,
+                    })
+                    .into(),
+                ),
+                right: Some(
+                    cx.new(|_| TitleBarProbe {
+                        id: "tb-right",
+                        clicks: rc,
+                    })
+                    .into(),
+                ),
+            };
+            WorkspaceShell::new().with_title_bar_content(content)
+        })
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let platform = visual.platform_window();
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling::default(),
+    });
+    render_frame(&mut visual);
+
+    let left = visual.debug_bounds("tb-left").expect("left slot");
+    let center = visual.debug_bounds("tb-center").expect("center slot");
+    let right = visual.debug_bounds("tb-right").expect("right slot");
+
+    assert!(left.right() < center.left(), "left must sit before center");
+    assert!(
+        center.right() < right.left(),
+        "center must sit before right"
+    );
+
+    // Clicking custom slots must fire their handler without dragging the window
+    for bounds in [left, center, right] {
+        visual.simulate_mouse_down(bounds.center(), MouseButton::Left, Modifiers::none());
+        visual.simulate_mouse_up(bounds.center(), MouseButton::Left, Modifiers::none());
+    }
+    assert_eq!(left_clicks.get(), 1);
+    assert_eq!(center_clicks.get(), 1);
+    assert_eq!(right_clicks.get(), 1);
+    assert_eq!(
+        platform.window_move_count(),
+        0,
+        "slot clicks must not trigger window drag"
+    );
 }

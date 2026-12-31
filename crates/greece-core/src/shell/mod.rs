@@ -27,13 +27,14 @@ pub use region::{BehaviorMap, Region, RegionBehavior, RegionEdge, RegionGeometry
 pub use resizer::{MIN_CONTENT_GUTTER, RegionResize, RegionResizer, clamp_inline_size};
 pub use workspace::WorkspaceShell;
 
+use crate::app::TitleBarContent;
 use crate::layout::LayoutContext;
 use crate::room::Breakpoints;
 use crate::routing::{self, RouterHandle};
 use gpui::{AnyView, App, Context, Render, Window};
 
 /// A full-window layout that owns the active screen.
-pub trait Shell: Render {
+pub trait Shell: Render + 'static {
     /// Stable identity used by screen registrations.
     ///
     /// Built-in shells override this. Custom shells that are registered under
@@ -46,9 +47,8 @@ pub trait Shell: Render {
     /// Chrome options drawn above this shell.
     fn title_bar_options(&self, cx: &App) -> TitleBarOptions;
 
-    fn title_bar_content(&self, cx: &App) -> Option<AnyView> {
-        let _ = cx;
-        None
+    fn title_bar_content(&self, _cx: &App) -> TitleBarContent {
+        TitleBarContent::default()
     }
 
     /// Reserved band at the foot of the shell.

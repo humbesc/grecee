@@ -4,14 +4,13 @@
 //! GPUI application, opens the single main window, installs the [`Root`]
 //! entity, and enters the platform run loop. Tests and embedders can use
 //! [`App::run_in`] to bootstrap into an existing [`gpui::App`].
-
 mod actions;
 mod config;
 mod root;
 mod shell;
-
 #[cfg(test)]
 mod tests;
+mod title_bar;
 
 pub use actions::{NavigateBack, NavigateForward, Reload, register_navigation_actions};
 pub use config::{
@@ -20,6 +19,7 @@ pub use config::{
 };
 pub use root::{Root, RootHandle, destroy_screen};
 pub use shell::{AnyShell, EmptyScreen, IoHandle, OverlayStack, ShellHandle, ToastLayer};
+pub use title_bar::TitleBarContent;
 
 use crate::app::config::DEFAULT_BOUNDS_SIZE;
 use crate::io::Io;

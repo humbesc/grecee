@@ -1,5 +1,6 @@
 //! The split-panel workspace shell.
 
+use crate::app::TitleBarContent;
 use crate::layout::LayoutContext;
 use crate::motion::{self, MotionSettings, Sprung};
 use crate::nav::{NavBarModel, NavBarRenderer, NavRegistry};
@@ -74,7 +75,7 @@ pub struct WorkspaceShell {
     behaviors: BehaviorMap,
     content: Option<AnyView>,
     title_bar: TitleBarOptions,
-    title_bar_content: Option<AnyView>,
+    title_bar_content: TitleBarContent,
     footing: Footing,
     breakpoints: Breakpoints,
     spring: PanelSpring,
@@ -138,7 +139,7 @@ impl WorkspaceShell {
             behaviors,
             content: None,
             title_bar: TitleBarOptions::default(),
-            title_bar_content: None,
+            title_bar_content: TitleBarContent::default(),
             footing: Footing::zero(),
             breakpoints: Breakpoints::default(),
             spring: PanelSpring::default(),
@@ -536,8 +537,8 @@ impl WorkspaceShell {
     }
 
     /// Sets title bar custom content.
-    pub fn with_tittle_bar_content(mut self, content: impl Into<AnyView>) -> Self {
-        self.title_bar_content = Some(content.into());
+    pub fn with_title_bar_content(mut self, content: TitleBarContent) -> Self {
+        self.title_bar_content = content;
         self
     }
 
@@ -1770,7 +1771,7 @@ impl Shell for WorkspaceShell {
         self.title_bar
     }
 
-    fn title_bar_content(&self, cx: &App) -> Option<AnyView> {
+    fn title_bar_content(&self, _cx: &App) -> TitleBarContent {
         self.title_bar_content.clone()
     }
 

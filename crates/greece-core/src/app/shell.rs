@@ -1,5 +1,6 @@
 //! Type-erased shell hosting used by the application root.
 
+use crate::app::TitleBarContent;
 use crate::io::Io;
 use crate::layout::LayoutContext;
 use crate::overlay::Overlays;
@@ -50,8 +51,8 @@ pub trait AnyShell: 'static {
     /// Chrome options for the window title bar.
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions;
 
-    fn title_bar_content(&self, _cx: &GpuiApp) -> Option<AnyView> {
-        None
+    fn title_bar_content(&self, _cx: &GpuiApp) -> TitleBarContent {
+        TitleBarContent::default()
     }
     /// Reserved band at the foot of the shell.
     fn footing(&self, window: &Window, cx: &GpuiApp) -> Footing;
@@ -122,7 +123,7 @@ impl<S: Shell> AnyShell for ShellHandle<S> {
         self.entity.read(cx).title_bar_options(cx)
     }
 
-    fn title_bar_content(&self, cx: &GpuiApp) -> Option<AnyView> {
+    fn title_bar_content(&self, cx: &GpuiApp) -> TitleBarContent {
         self.entity.read(cx).title_bar_content(cx)
     }
 
