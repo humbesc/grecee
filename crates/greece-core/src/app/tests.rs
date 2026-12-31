@@ -1,7 +1,7 @@
-use super::root::{client_resize_edges, client_title_bar_visible};
+use super::resize::client_resize_edges;
 use super::title_bar::{
     DEFAULT_CLIENT_TITLE_BAR_HEIGHT, TitleBarContent, available_window_buttons,
-    client_title_bar_height, window_control_available,
+    client_title_bar_height, client_title_bar_visible, window_control_available,
 };
 use super::*;
 

@@ -6,12 +6,12 @@
 //! [`App::run_in`] to bootstrap into an existing [`gpui::App`].
 mod actions;
 mod config;
+mod resize;
 mod root;
 mod shell;
 #[cfg(test)]
 mod tests;
 mod title_bar;
-
 pub use actions::{NavigateBack, NavigateForward, Reload, register_navigation_actions};
 pub use config::{
     AppConfig, DEFAULT_MIN_SIZE, FtlDirLoader, clear_ftl_dir_loader, load_ftl_dir,

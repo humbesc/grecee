@@ -1,7 +1,7 @@
 use gpui::{
-    AnyView, App as GpuiApp, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Pixels, SharedString, StatefulInteractiveElement, Styled, WindowButton, WindowControlArea,
-    WindowControls, div, px,
+    AnyView, App as GpuiApp, Decorations, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, WindowButton,
+    WindowControlArea, WindowControls, div, px,
 };
 use greece_ui::{Container, ThemeContextExt};
 
@@ -115,7 +115,9 @@ fn window_controls_row(
     }
     buttons
 }
-
+pub(super) fn client_title_bar_visible(decorations: Decorations, options: TitleBarOptions) -> bool {
+    matches!(decorations, Decorations::Client { .. }) && !options.hide && !options.controls_only
+}
 pub(super) fn client_title_bar(
     title: SharedString,
     content: TitleBarContent,
