@@ -3,8 +3,8 @@ use crate::layout::{GpuiContextExt, LayoutContext};
 use crate::room::{Breakpoints, Room};
 use crate::routing::{self, AnyRoute, Route, RouteKey};
 use gpui::{
-    AnyView, App, AppContext, Context, Edges, Entity, IntoElement, Pixels, Render, Size, Styled,
-    TestAppContext, VisualTestContext, Window, div, px,
+    AppContext, Context, Edges, Entity, IntoElement, Render, Size, Styled, TestAppContext,
+    VisualTestContext, Window, div, px,
 };
 use proptest::prelude::*;
 use std::any::Any;
@@ -58,6 +58,18 @@ fn left_behavior(shell: &Entity<WorkspaceShell>, visual: &mut VisualTestContext)
 
 fn behavior_room(shell: &Entity<WorkspaceShell>, visual: &mut VisualTestContext) -> Room {
     visual.read(|cx| shell.read(cx).behavior_room())
+}
+
+#[test]
+fn title_bar_options_can_keep_only_window_controls() {
+    let options = TitleBarOptions::controls_only();
+    assert!(options.hide);
+    assert!(options.controls_only);
+    assert!(!options.integrated_controls);
+    assert_eq!(options.height, None);
+
+    assert!(!TitleBarOptions::default().controls_only);
+    assert!(!TitleBarOptions::hidden().controls_only);
 }
 
 #[test]
@@ -485,7 +497,7 @@ fn fullscreen_shell_uses_configured_breakpoints(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn fullscreen_shell_hides_chrome_and_fills_content(cx: &mut TestAppContext) {
+fn fullscreen_shell_hides_title_bar_and_keeps_window_controls(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
     let shell = cx.update(|cx| FullscreenShell::new().content(cx.new(|_| TestPanel)));
@@ -501,7 +513,10 @@ fn fullscreen_shell_hides_chrome_and_fills_content(cx: &mut TestAppContext) {
         assert_eq!(layout.safe_insets, Edges::default());
 
         let shell = shell.read(cx);
-        assert_eq!(shell.title_bar_options(cx), TitleBarOptions::hidden());
+        assert_eq!(
+            shell.title_bar_options(cx),
+            TitleBarOptions::controls_only()
+        );
         assert_eq!(shell.footing(window, cx), Footing::zero());
     });
 }

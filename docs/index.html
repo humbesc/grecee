@@ -222,11 +222,11 @@ if let Some(AppRoute::Detail { id }) = current {
                     </article>
                     <article class="card">
                         <h3>FullscreenShell</h3>
-                        <p>One content region with no surrounding chrome, a hidden title bar, and zero footing. Its id is <code>Fullscreen</code>.</p>
+                        <p>One content region with no title bar or drag region, zero footing, and minimize, maximize, and close controls at the top-right. Its id is <code>Fullscreen</code>.</p>
                     </article>
                 </div>
                 <h3>Window chrome</h3>
-                <p>On platforms that fall back to GPUI client-side decorations, <code>Root</code> draws a compact title bar with the window title, a drag region, and the platform-supported minimize, maximize, and close buttons. Server-side decorations keep using the native title bar. <code>TitleBarOptions::with_height</code> sets the client title bar height, which defaults to 32 logical pixels. <code>integrated_controls</code> leaves the buttons to the shell while keeping the title and drag region.</p>
+                <p>On platforms that fall back to GPUI client-side decorations, <code>Root</code> draws a compact title bar with the window title, a drag region, and the platform-supported minimize, maximize, and close buttons. Server-side decorations keep using the native title bar. <code>TitleBarOptions::with_height</code> sets the client title bar height, which defaults to 32 logical pixels. <code>integrated_controls</code> leaves the buttons to the shell while keeping the title and drag region. <code>TitleBarOptions::controls_only()</code> hides the title bar and drag region and leaves only the window controls at the top-right, for both client and server decorations.</p>
                 <h3>Panels and region behavior</h3>
                 <p>Panels wrap GPUI entities. Build them in <code>App::shell_with</code> when they need a GPUI context. The factory runs during startup after router and store globals exist, so panels can subscribe before the window opens:</p>
                 <pre><code>let app = App::new("dev.example.app")
@@ -272,7 +272,7 @@ let safe_left = layout.safe_insets.left;
 let can_go_back = layout.can_go_back;</code></pre>
                 <p><code>Room</code> and <code>content_width</code> describe the content area after inline panels are subtracted, not the full window. <code>safe_insets</code> reports the space reserved by panels.</p>
                 <h3>Custom shells</h3>
-                <p>Implement <code>Shell</code> plus <code>Render</code>. The required methods are <code>title_bar_options</code>, <code>footing</code>, <code>set_content</code>, and <code>layout_context</code>. Override <code>id</code> and <code>set_breakpoints</code> when needed, then register with <code>shell</code> or <code>shell_named</code>. Use <code>TitleBarOptions::hidden()</code> or <code>with_height</code> for window chrome, and <code>Footing::new(height, safe_inset)</code> for bottom content.</p>
+                <p>Implement <code>Shell</code> plus <code>Render</code>. The required methods are <code>title_bar_options</code>, <code>footing</code>, <code>set_content</code>, and <code>layout_context</code>. Override <code>id</code> and <code>set_breakpoints</code> when needed, then register with <code>shell</code> or <code>shell_named</code>. Use <code>TitleBarOptions::hidden()</code>, <code>TitleBarOptions::controls_only()</code>, or <code>with_height</code> for window chrome, and <code>Footing::new(height, safe_inset)</code> for bottom content.</p>
             </section>
 
             <section class="doc-section" id="screens">

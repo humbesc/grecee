@@ -87,6 +87,13 @@ pub struct TitleBarOptions {
     /// where GPUI falls back to client-side decorations. Server-side native
     /// decorations use the platform's own metrics.
     pub height: Option<Pixels>,
+    /// Show only the window controls at the top-right corner.
+    ///
+    /// When true, no title bar, title text, or drag region is drawn. The
+    /// minimize, maximize, and close controls remain available according to
+    /// the platform's [`gpui::WindowControls`] capabilities, for both client and
+    /// server decorations.
+    pub controls_only: bool,
 }
 
 impl Default for TitleBarOptions {
@@ -95,6 +102,7 @@ impl Default for TitleBarOptions {
             hide: false,
             integrated_controls: false,
             height: None,
+            controls_only: false,
         }
     }
 }
@@ -109,6 +117,19 @@ impl TitleBarOptions {
     pub fn hidden() -> Self {
         Self {
             hide: true,
+            ..Self::default()
+        }
+    }
+
+    /// Window controls at the top-right without a title bar or drag region.
+    ///
+    /// This hides the standard title bar while keeping the minimize,
+    /// maximize, and close controls available. Use [`Self::hidden`] instead
+    /// when a custom shell draws its own window chrome.
+    pub fn controls_only() -> Self {
+        Self {
+            hide: true,
+            controls_only: true,
             ..Self::default()
         }
     }

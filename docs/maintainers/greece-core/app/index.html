@@ -135,7 +135,8 @@
                route assertions, shell construction, one window
   root.rs      Root and RootHandle, router/session subscriptions,
                lazy screen creation, transitions, client title bar,
-               shell/dialog/toast layering, destroy_screen
+               controls-only overlay, shell/dialog/toast layering,
+               destroy_screen
   config.rs    DEFAULT_MIN_SIZE, AppConfig, FtlDirLoader,
                set/clear/load_ftl_dir
   actions.rs   NavigateBack, NavigateForward, Reload,
@@ -155,7 +156,7 @@
                     <li><strong>Create cross-cutting entities.</strong> Construct <code>Io</code>, install it as a global, initialize the toast stack and its weak <code>ToastHandle</code>.</li>
                     <li><strong>Build shells.</strong> Invoke each shell factory in registration order, key the map by <code>ShellId</code>, insert a default workspace if empty, and apply app breakpoints. <code>shell_with</code> and <code>shell_named_with</code> factories run here, after router and store globals exist, so they can create and subscribe panel entities before the window opens. Duplicate ids replace the earlier map entry while retaining the original order position.</li>
                     <li><strong>Validate and construct Root.</strong> Assert every registered route variant has a screen key, then create Root with registrations, shells, dialogs, overlays, toasts, Io, and the initial-route factory. Subscribe to router movement and session end.</li>
-                    <li><strong>Create and show.</strong> Create eager registrations, transition to the initial route, derive title-bar options from the active shell, and open one window. On client-decorated windows Root draws the title, drag region, and supported controls; server decorations use native chrome. For <code>run</code>, enter the platform event loop.</li>
+                    <li><strong>Create and show.</strong> Create eager registrations, transition to the initial route, derive title-bar options from the active shell, and open one window. On client-decorated windows Root draws the title, drag region, and supported controls; server decorations use native chrome. Controls-only shells suppress the title bar and drag region and draw the supported controls at the top-right above resize handles for either decoration mode. For <code>run</code>, enter the platform event loop.</li>
                 </ol>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/mod.rs#L266-L435">Verify the exact startup sequence in App::run_in</a>.</p>
             </section>
@@ -167,7 +168,7 @@
                     <li>Root reads the current <code>RouteKey</code> and calls <code>ensure_screen</code>. A missing view invokes the registration factory once, then calls typed <code>Screen::init</code> when a <code>route_with</code> lifecycle bridge exists.</li>
                     <li><code>target_shell</code> uses the screen's <code>ShellId</code>, falls back to the default shell, then to the first registered shell.</li>
                     <li>When the screen changes, the previous lifecycle receives <code>set_inactive</code>. A screen or shell change sets the shell's content. The new lifecycle receives <code>set_active</code>, and Root notifies GPUI.</li>
-                    <li>Root render offsets the active shell below a client-side title bar when needed, mounts open dialogs in layer order above the shell, and renders the toast stack above them with the shell-aware bottom offset. Server decorations do not get a duplicate title bar.</li>
+                    <li>Root render offsets the active shell below a client-side title bar when needed, mounts open dialogs in layer order above the shell, and renders the toast stack above them with the shell-aware bottom offset. Server decorations do not get a duplicate title bar. A controls-only overlay renders above client resize handles at the top-right.</li>
                     <li><code>destroy_screen</code> uses the screen type's route key. Active destruction navigates back or to the initial route before removing the view and lifecycle. A later navigation recreates it.</li>
                 </ol>
                 <p><code>App::route</code> creates a registration without a typed lifecycle bridge. Use <code>App::route_with::&lt;S&gt;</code> when Root should call <code>init</code>, <code>set_active</code>, <code>set_inactive</code>, <code>loading</code>, and <code>refresh</code>.</p>

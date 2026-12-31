@@ -68,7 +68,7 @@
                     </article>
                     <article class="card">
                         <h3>FullscreenShell</h3>
-                        <p>One content region that fills the window. It hides the title bar and reserves no footing. Its shell id is <code>Fullscreen</code>.</p>
+                        <p>One content region that fills the window. It hides the title bar, keeps the window controls at the top-right, and reserves no footing. Its shell id is <code>Fullscreen</code>.</p>
                     </article>
                 </div>
                 <p>Every shell publishes a <code>LayoutContext</code> each frame. Screens read the content area's size and room from that context, so they do not need to know which shell is active.</p>
@@ -195,7 +195,7 @@ let can_go_back = layout.can_go_back;</code></pre>
 
             <section class="doc-section" id="fullscreen-shell">
                 <h2>FullscreenShell</h2>
-                <p><code>FullscreenShell</code> has one content area and no surrounding chrome. Its content width is the full viewport width, its safe insets are zero, and its room is classified from that full width. It returns <code>TitleBarOptions::hidden()</code> and zero footing. It is registered automatically under <code>Fullscreen</code>.</p>
+                <p><code>FullscreenShell</code> has one content area and no surrounding chrome. Its content width is the full viewport width, its safe insets are zero, and its room is classified from that full width. It returns <code>TitleBarOptions::controls_only()</code> and zero footing, so the title bar and drag region are hidden while the platform-supported minimize, maximize, and close controls remain at the top-right for both client and server decorations. It is registered automatically under <code>Fullscreen</code>.</p>
                 <pre><code>let app = App::new("dev.example.shells")
     .initial(AppRoute::Home);</code></pre>
                 <p>Use it for routes that should own the whole window, such as a player or an onboarding flow. The route's <code>#[route(shell = "Fullscreen")]</code> attribute selects the built-in shell automatically. Register <code>.shell(FullscreenShell::new())</code> only to replace it with a customized instance.</p>

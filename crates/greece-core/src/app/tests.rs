@@ -1,6 +1,6 @@
 use super::root::{
-    DEFAULT_CLIENT_TITLE_BAR_HEIGHT, client_resize_edges, client_title_bar_height,
-    client_title_bar_visible, window_control_available,
+    DEFAULT_CLIENT_TITLE_BAR_HEIGHT, available_window_buttons, client_resize_edges,
+    client_title_bar_height, client_title_bar_visible, window_control_available,
 };
 use super::*;
 use crate::layout::LayoutContext;
@@ -1003,11 +1003,68 @@ fn integrated_title_bar_controls_leave_room_for_shell(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn fullscreen_shell_keeps_client_title_bar_hidden(cx: &mut TestAppContext) {
+fn controls_only_renders_for_server_decorations_without_title_or_drag(cx: &mut TestAppContext) {
     let mut home = HomeScreen::reg();
     home.shell = ShellId::from_static("Fullscreen");
 
-    let app = App::new("dev.greece.fullscreen-client-titlebar")
+    let app = App::new("dev.greece.fullscreen-server-controls")
+        .title("Fullscreen Controls")
+        .initial(TestRoute::Home)
+        .shell(FullscreenShell::new())
+        .route(home)
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let platform = visual.platform_window();
+    assert_eq!(
+        visual.update(|window, _| window.window_decorations()),
+        Decorations::Server
+    );
+    render_frame(&mut visual);
+
+    assert!(visual.debug_bounds("greece-titlebar").is_none());
+    assert!(visual.debug_bounds("greece-titlebar-drag").is_none());
+    assert!(visual.debug_bounds("greece-controls-only").is_some());
+    assert_eq!(visual.update(|window, _| window.window_title()), "");
+    assert_eq!(
+        visual
+            .debug_bounds("greece-shell-host")
+            .expect("shell host")
+            .origin
+            .y,
+        px(0.0)
+    );
+
+    let minimize = visual
+        .debug_bounds("greece-titlebar-minimize")
+        .expect("minimize button");
+    let maximize = visual
+        .debug_bounds("greece-titlebar-maximize")
+        .expect("maximize button");
+    visual.simulate_click(minimize.center(), Modifiers::none());
+    assert_eq!(platform.minimize_count(), 1);
+    visual.simulate_click(maximize.center(), Modifiers::none());
+    assert!(visual.update(|window, _| window.is_maximized()));
+
+    render_frame(&mut visual);
+    let close = visual
+        .debug_bounds("greece-titlebar-close")
+        .expect("close button");
+    visual.simulate_click(close.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn controls_only_stays_above_client_resize_regions(cx: &mut TestAppContext) {
+    let mut home = HomeScreen::reg();
+    home.shell = ShellId::from_static("Fullscreen");
+
+    let app = App::new("dev.greece.fullscreen-client-controls")
+        .title("Fullscreen Controls")
         .initial(TestRoute::Home)
         .shell(FullscreenShell::new())
         .route(home)
@@ -1024,6 +1081,7 @@ fn fullscreen_shell_keeps_client_title_bar_hidden(cx: &mut TestAppContext) {
     render_frame(&mut visual);
 
     assert!(visual.debug_bounds("greece-titlebar").is_none());
+    assert!(visual.debug_bounds("greece-titlebar-drag").is_none());
     assert_eq!(
         visual
             .debug_bounds("greece-shell-host")
@@ -1031,6 +1089,25 @@ fn fullscreen_shell_keeps_client_title_bar_hidden(cx: &mut TestAppContext) {
             .origin
             .y,
         px(0.0)
+    );
+
+    let close = visual
+        .debug_bounds("greece-titlebar-close")
+        .expect("close button");
+    let resize_corner = visual
+        .debug_bounds("greece-resize-top-right")
+        .expect("top-right resize corner");
+    let click = gpui::point(close.right() - px(2.0), close.top() + px(2.0));
+    assert!(
+        resize_corner.contains(&click),
+        "the test point must overlap the resize region"
+    );
+
+    visual.simulate_click(click, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.windows().is_empty(),
+        "the controls overlay must receive clicks above resize handles"
     );
 }
 
@@ -1040,10 +1117,23 @@ fn client_title_bar_visibility_and_height_follow_shell_options() {
         tiling: Tiling::default(),
     };
     let options = TitleBarOptions::default();
+    let controls_only = TitleBarOptions::controls_only();
 
     assert!(!client_title_bar_visible(Decorations::Server, options));
     assert!(client_title_bar_visible(client, options));
     assert!(!client_title_bar_visible(client, TitleBarOptions::hidden()));
+    assert!(!client_title_bar_visible(
+        Decorations::Server,
+        controls_only
+    ));
+    assert!(!client_title_bar_visible(client, controls_only));
+    assert!(!client_title_bar_visible(
+        client,
+        TitleBarOptions {
+            controls_only: true,
+            ..TitleBarOptions::default()
+        }
+    ));
 
     assert_eq!(
         client_title_bar_height(options),
@@ -1139,6 +1229,18 @@ fn client_title_bar_controls_respect_platform_capabilities() {
         WindowButton::Maximize,
         WindowControls::default()
     ));
+    assert_eq!(
+        available_window_buttons(controls).collect::<Vec<_>>(),
+        vec![WindowButton::Close]
+    );
+    assert_eq!(
+        available_window_buttons(WindowControls::default()).collect::<Vec<_>>(),
+        vec![
+            WindowButton::Minimize,
+            WindowButton::Maximize,
+            WindowButton::Close,
+        ]
+    );
 }
 
 #[test]

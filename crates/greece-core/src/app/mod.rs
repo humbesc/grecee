@@ -473,7 +473,7 @@ impl App {
 
         let min_size = min_size.unwrap_or(DEFAULT_MIN_SIZE);
         let title_bar = root.read(cx).title_bar_options(cx);
-        let titlebar = if title_bar.hide {
+        let titlebar = if title_bar.hide || title_bar.controls_only {
             None
         } else {
             Some(gpui::TitlebarOptions {

@@ -36,7 +36,7 @@ const CLIENT_RESIZE_EDGES: [ResizeEdge; 8] = [
 ];
 
 pub(super) fn client_title_bar_visible(decorations: Decorations, options: TitleBarOptions) -> bool {
-    matches!(decorations, Decorations::Client { .. }) && !options.hide
+    matches!(decorations, Decorations::Client { .. }) && !options.hide && !options.controls_only
 }
 
 pub(super) fn client_title_bar_height(options: TitleBarOptions) -> Pixels {
@@ -213,6 +213,41 @@ fn window_button(button: WindowButton) -> impl IntoElement {
         .child(label)
 }
 
+pub(super) fn available_window_buttons(
+    controls: WindowControls,
+) -> impl Iterator<Item = WindowButton> {
+    [
+        WindowButton::Minimize,
+        WindowButton::Maximize,
+        WindowButton::Close,
+    ]
+    .into_iter()
+    .filter(move |button| window_control_available(*button, controls))
+}
+
+fn window_controls_row(controls: WindowControls) -> impl IntoElement {
+    let mut buttons = div().flex().flex_row().flex_none().h_full();
+    for button in available_window_buttons(controls) {
+        buttons = buttons.child(window_button(button));
+    }
+    buttons
+}
+
+fn controls_only_overlay(options: TitleBarOptions, controls: WindowControls) -> impl IntoElement {
+    let width = TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count();
+    div()
+        .debug_selector(|| "greece-controls-only".to_string())
+        .absolute()
+        .top_0()
+        .right_0()
+        .w(width)
+        .h(client_title_bar_height(options))
+        .flex()
+        .flex_row()
+        .items_center()
+        .child(window_controls_row(controls))
+}
+
 fn client_title_bar(
     title: SharedString,
     options: TitleBarOptions,
@@ -249,17 +284,7 @@ fn client_title_bar(
         .child(drag_region);
 
     if !options.integrated_controls {
-        let mut buttons = div().flex().flex_row().flex_none().h_full();
-        for button in [
-            WindowButton::Minimize,
-            WindowButton::Maximize,
-            WindowButton::Close,
-        ] {
-            if window_control_available(button, controls) {
-                buttons = buttons.child(window_button(button));
-            }
-        }
-        bar = bar.child(buttons);
+        bar = bar.child(window_controls_row(controls));
     }
 
     bar
@@ -571,6 +596,13 @@ impl Render for Root {
 
         for edge in client_resize_edges(decorations) {
             root = root.child(client_resize_hit_area(edge, decorations, content_top));
+        }
+
+        if title_bar_options.controls_only {
+            root = root.child(controls_only_overlay(
+                title_bar_options,
+                window.window_controls(),
+            ));
         }
 
         root
