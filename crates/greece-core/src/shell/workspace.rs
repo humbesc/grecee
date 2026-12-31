@@ -15,6 +15,9 @@ use super::{
     ShellGeometry, TitleBarOptions, router_navigation,
 };
 
+/// Number of [`Room`] variants. A room must repeat within this many steps.
+const ROOM_VARIANT_COUNT: usize = 4;
+
 /// A split-panel shell with Left, Right, Top, and Bottom regions.
 pub struct WorkspaceShell {
     regions: BTreeMap<Region, Panel>,
@@ -300,17 +303,39 @@ impl WorkspaceShell {
             Room::from_width(viewport_width.as_f32(), &breakpoints)
         };
 
-        let width = self.content_width_for_room(viewport_width, room);
-        let candidate = Room::from_width(width.as_f32(), &breakpoints);
-        if candidate != room {
-            let candidate_width = self.content_width_for_room(viewport_width, candidate);
-            let candidate_room = Room::from_width(candidate_width.as_f32(), &breakpoints);
-            if candidate_room == candidate {
-                room = candidate;
+        // Iterate the room/content-width feedback loop. A fixed point is
+        // stable, so stop there. Otherwise the finite room set must repeat,
+        // which means the layout oscillates between inline and compact panel
+        // behaviors. Pick the most compact room in that cycle so panels move
+        // toward compact behavior instead of keeping content squeezed.
+        let mut visited = [Room::Narrow; ROOM_VARIANT_COUNT];
+        let mut visited_len = 0;
+
+        for step in 0..=ROOM_VARIANT_COUNT {
+            if let Some(cycle_start) = visited[..visited_len].iter().position(|&seen| seen == room)
+            {
+                room = visited[cycle_start..visited_len]
+                    .iter()
+                    .copied()
+                    .min()
+                    .expect("a detected room cycle contains at least one room");
+                break;
             }
-            // When the two candidate rooms are not self-consistent (the panel
-            // would toggle between inline and overlay), keep the current room.
-            // This hysteresis prevents frame-to-frame oscillation.
+
+            // Four distinct rooms fill the array; a fifth step must repeat.
+            // This guard keeps the fixed-size bookkeeping panic-free.
+            if step == ROOM_VARIANT_COUNT {
+                break;
+            }
+            visited[visited_len] = room;
+            visited_len += 1;
+
+            let width = self.content_width_for_room(viewport_width, room);
+            let next = Room::from_width(width.as_f32(), &breakpoints);
+            if next == room {
+                break;
+            }
+            room = next;
         }
 
         self.room = room;

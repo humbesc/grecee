@@ -47,6 +47,19 @@ fn read_layout(cx: &mut VisualTestContext) -> LayoutContext {
     cx.update(|_, cx| cx.global::<LayoutContext>().clone())
 }
 
+fn left_behavior(shell: &Entity<WorkspaceShell>, visual: &mut VisualTestContext) -> RegionBehavior {
+    visual.read(|cx| {
+        let shell = shell.read(cx);
+        shell
+            .behavior_map()
+            .get(Region::Left, shell.behavior_room())
+    })
+}
+
+fn behavior_room(shell: &Entity<WorkspaceShell>, visual: &mut VisualTestContext) -> Room {
+    visual.read(|cx| shell.read(cx).behavior_room())
+}
+
 #[test]
 fn shell_ids_are_name_based() {
     let workspace = ShellId::default();
@@ -158,6 +171,112 @@ fn workspace_publishes_layout_for_each_room(cx: &mut TestAppContext) {
     assert_eq!(layout.room, Room::Narrow);
     assert_eq!(layout.content_width, px(400.0));
     assert_eq!(layout.safe_insets.left, px(0.0));
+}
+
+#[gpui::test]
+fn workspace_panel_switches_to_overlay_at_narrow_width(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.room, Room::Wide);
+    assert_eq!(layout.content_width, px(780.0));
+    assert_eq!(layout.safe_insets.left, px(220.0));
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
+
+    visual.simulate_resize(Size::new(px(640.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.content_width, px(640.0));
+    assert_eq!(layout.safe_insets.left, px(0.0));
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+
+    visual.simulate_resize(Size::new(px(1000.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.content_width, px(780.0));
+    assert_eq!(layout.safe_insets.left, px(220.0));
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
+}
+
+#[gpui::test]
+fn workspace_room_resolution_does_not_oscillate(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+
+    for _ in 0..3 {
+        visual.simulate_resize(Size::new(px(640.0), px(800.0)));
+        visual.run_until_parked_with_frame();
+
+        let layout = read_layout(&mut visual);
+        assert_eq!(behavior_room(&shell, &mut visual), Room::Narrow);
+        assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+        assert_eq!(layout.content_width, px(640.0));
+        assert_eq!(layout.safe_insets.left, px(0.0));
+
+        visual.simulate_resize(Size::new(px(1000.0), px(800.0)));
+        visual.run_until_parked_with_frame();
+
+        let layout = read_layout(&mut visual);
+        assert_eq!(behavior_room(&shell, &mut visual), Room::Wide);
+        assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
+        assert_eq!(layout.content_width, px(780.0));
+        assert_eq!(layout.safe_insets.left, px(220.0));
+    }
+}
+
+#[gpui::test]
+fn custom_behavior_map_resolves_room_cycles_to_compact_behavior(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let behaviors = BehaviorMap::new()
+        .at(
+            Region::Left,
+            Room::Narrow,
+            RegionBehavior::Collapsed(px(48.0)),
+        )
+        .at(Region::Left, Room::Regular, RegionBehavior::Visible)
+        .at(Region::Left, Room::Wide, RegionBehavior::Visible)
+        .at(Region::Left, Room::Spacious, RegionBehavior::Visible);
+
+    let (shell, mut visual) = test_shell(640.0, 220.0, |shell| shell.behaviors(behaviors), cx);
+    visual.run_until_parked_with_frame();
+
+    // Narrow and Regular form a cycle: the collapsed panel leaves Regular
+    // content, while the visible panel leaves Narrow content. The compact
+    // room wins, so the custom collapsed width is used.
+    let layout = read_layout(&mut visual);
+    assert_eq!(behavior_room(&shell, &mut visual), Room::Narrow);
+    assert_eq!(
+        left_behavior(&shell, &mut visual),
+        RegionBehavior::Collapsed(px(48.0))
+    );
+    assert_eq!(layout.safe_insets.left, px(48.0));
+    assert_eq!(layout.content_width, px(592.0));
+    // LayoutContext still classifies the resulting content area.
+    assert_eq!(layout.room, Room::Regular);
+
+    for _ in 0..2 {
+        visual.simulate_resize(Size::new(px(640.0), px(800.0)));
+        visual.run_until_parked_with_frame();
+        assert_eq!(behavior_room(&shell, &mut visual), Room::Narrow);
+        assert_eq!(read_layout(&mut visual).content_width, px(592.0));
+    }
+
+    visual.simulate_resize(Size::new(px(1000.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(behavior_room(&shell, &mut visual), Room::Wide);
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
+    assert_eq!(layout.content_width, px(780.0));
+    assert_eq!(layout.safe_insets.left, px(220.0));
 }
 
 #[gpui::test]
