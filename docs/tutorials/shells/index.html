@@ -23,7 +23,7 @@
 
     <section class="hero">
         <div class="hero-inner">
-            <p class="eyebrow">Tutorial 2 of 2</p>
+            <p class="eyebrow">Tutorial 2 of 3</p>
             <h1>Shells, panels, and rooms</h1>
             <p class="lede">Give routes different full-window layouts. Build a workspace with a responsive left panel, then use the automatically registered fullscreen shell for a player screen.</p>
             <div class="hero-actions">
@@ -51,6 +51,7 @@
                 <a href="#fullscreen-shell">FullscreenShell</a>
                 <a href="#complete-example">Complete example</a>
                 <a href="#next-steps">Next steps</a>
+                <a href="../styles/">Next: Estilos reutilizables &rarr;</a>
             </nav>
         </aside>
 
@@ -159,7 +160,7 @@ enum AppRoute {
                 </ul>
                 <p>When navigation arrives at a screen, the root applies that screen's cached overrides to the target shell. A screen with no overrides restores the shell defaults. Returning to a screen restores its cached overrides and panel entities.</p>
                 <p><code>FullscreenShell</code> has one content region and no surrounding regions, so it ignores region overrides. A route that switches from <code>Workspace</code> to <code>Fullscreen</code> keeps its screen content but not its workspace panels.</p>
-                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/overrides.rs">RegionOverrides source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/app/root.rs">Root override lifecycle</a></p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/dev/crates/greece-core/src/shell/overrides.rs">RegionOverrides source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/app/root.rs">Root override lifecycle</a></p>
             </section>
 
             <section class="doc-section" id="panel">
@@ -203,7 +204,7 @@ let size = resizer.resolved_inline_size(Region::Left, px(220.0));
 let handle = resizer.resize_handle(Region::Left, size, |new_size, _, _| {
     // Store new_size in the shell's RegionResizer.
 });</code></pre>
-                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/resizer.rs">RegionResizer source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/region.rs">Region resize semantics</a></p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/dev/crates/greece-core/src/shell/resizer.rs">RegionResizer source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/region.rs">Region resize semantics</a></p>
             </section>
 
             <section class="doc-section" id="region-behavior">
@@ -377,13 +378,13 @@ fn main() {
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece/tests/end_to_end.rs">Facade integration example</a> &middot; <a href="../../#shells-and-rooms">Shell reference</a></p>
                 <nav class="tutorial-pager" aria-label="Tutorial navigation">
                     <a class="tutorial-prev" href="../basic-app/">&larr; Previous: Basic App</a>
-                    <a class="tutorial-next" href="../../#shells-and-rooms">Next: Shell reference &rarr;</a>
+                    <a class="tutorial-next" href="../styles/">Next: Estilos reutilizables &rarr;</a>
                 </nav>
             </section>
 
             <section class="doc-section" id="next-steps">
                 <h2>Next steps</h2>
-                <p>You now know how shells are selected, how workspace regions reserve or release content space, and how screens read the resulting room. Continue with the <a href="../../#stores-and-io">stores and Io guide</a> to load data, or the <a href="../../#dialogs-and-toasts">dialogs and toasts guide</a> to add overlays above the active shell.</p>
+                <p>You now know how shells are selected, how workspace regions reserve or release content space, and how screens read the resulting room. Continue with <a href="../styles/">Estilos reutilizables</a> to compose theme-aware styles and interaction states, or use the <a href="../../#stores-and-io">stores and Io guide</a> to load data and the <a href="../../#dialogs-and-toasts">dialogs and toasts guide</a> to add overlays above the active shell.</p>
             </section>
         </main>
     </div>
@@ -394,6 +395,7 @@ fn main() {
             <div class="footer-links">
                 <a href="../">Tutorials</a>
                 <a href="../basic-app/">Previous: Basic App</a>
+                <a href="../styles/">Next: Estilos reutilizables</a>
                 <a href="../../">User guide</a>
                 <a href="https://github.com/humbesc/grecee">GitHub</a>
             </div>
