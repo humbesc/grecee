@@ -176,8 +176,8 @@ let panel = Panel::new(sidebar)
 
             <section class="doc-section" id="resizable-regions">
                 <h2>Resizable regions</h2>
-                <p><code>WorkspaceShell</code> owns a shared <code>RegionResizer</code>. Left, Right, Top, and Bottom are resizable by default when their effective behavior is <code>RegionBehavior::Visible</code> and their panel is open. Left and Right handles resize width; Top and Bottom handles resize height. The handles use horizontal or vertical resize cursors and continue tracking the pointer after it leaves the handle.</p>
-                <p>Only visible inline regions get handles. Overlay, Hidden, Collapsed, Center, and Floating regions do not. Declare shell-level resize policy with <code>resizable</code>, and use <code>region_resize</code> for optional limits:</p>
+                <p><code>WorkspaceShell</code> owns a shared <code>RegionResizer</code>. Left, Right, Top, and Bottom are resizable by default when their effective behavior is <code>RegionBehavior::Visible</code> or <code>RegionBehavior::Overlay</code> and their panel is open. Left and Right handles resize width; Top and Bottom handles resize height. The handles use horizontal or vertical resize cursors and continue tracking the pointer after it leaves the handle.</p>
+                <p>Visible and Overlay regions get handles. Hidden, Collapsed, Center, and Floating regions do not. Declare shell-level resize policy with <code>resizable</code>, and use <code>region_resize</code> for optional limits:</p>
                 <pre><code>let shell = WorkspaceShell::new()
     .region(
         Region::Left,
@@ -190,7 +190,9 @@ let panel = Panel::new(sidebar)
     )
     // Fixed-size region: no resize handle.
     .resizable(Region::Right, false);</code></pre>
-                <p><code>RegionResizer</code> stores each resized size by region, independent of the effective panel map. Geometry, <code>content_width</code>, <code>safe_insets</code>, <code>LayoutContext</code>, panel springs, and rendering all use the resolved size. Sizes stay stable across frames and across screen or region-override changes on the same shell, and are clamped to the configured minimum and maximum, never below zero.</p>
+                <p><code>RegionResizer</code> stores each resized size by region, independent of the effective panel map. Geometry, <code>content_width</code>, <code>safe_insets</code>, <code>LayoutContext</code>, panel springs, room resolution, and rendering all use the resolved size. Sizes stay stable across frames and across screen or region-override changes on the same shell.</p>
+                <p><code>WorkspaceShell</code> gives Left and Right a 160px minimum resize size. The shared <code>RegionResize</code> defaults remain a zero minimum and no maximum for custom shells. In addition to the static <code>RegionResize</code> limits, the shell publishes a dynamic available-size limit for each edge region: Left uses the viewport width minus Right's effective size minus a 10px gutter, Right mirrors that, and Top and Bottom use viewport height. The effective maximum is the smaller of the static maximum and the dynamic available size; the minimum still wins when the viewport is too small. This keeps at least 10px of content between opposite panels and prevents two side panels from oscillating as each one reacts to the other. Collapsed regions keep their configured collapsed size and do not get handles.</p>
+                <p>Custom shells can use the same dynamic cap with <code>set_available_inline_size</code>, <code>clear_available_inline_size</code>, and <code>available_inline_size</code>. The effective limit combines with <code>RegionResize</code> through <code>resolved_inline_size</code>, <code>resize_region</code>, and handle clamping.</p>
                 <p>Custom shells can use the same type without <code>WorkspaceShell</code>: declare regions with <code>RegionResizer::for_regions</code>, read <code>resolved_inline_size</code>, and place the element returned by <code>resize_handle</code>. The callback receives the new size and can update the shell's resizer and request a frame.</p>
                 <pre><code>let mut resizer = RegionResizer::for_regions([Region::Left]);
 resizer.set_region_resize(
@@ -218,7 +220,7 @@ let handle = resizer.resize_handle(Region::Left, size, |new_size, _, _| {
                         </tbody>
                     </table>
                 </div>
-                <p>The default workspace map sends the Left region to <code>Overlay</code> in the <code>Narrow</code> room. Replace or extend that policy with <code>behaviors</code> or <code>behavior</code>:</p>
+                <p>The default workspace map treats Left and Right symmetrically: <code>Overlay</code> in <code>Narrow</code>, <code>Collapsed(px(160.0))</code> in <code>Regular</code>, and <code>Visible</code> in <code>Wide</code> and <code>Spacious</code>. Top and Bottom keep the visible fallback. Replace or extend that policy with <code>behaviors</code> or <code>behavior</code>:</p>
                 <pre><code>let behaviors = BehaviorMap::new()
     .at(Region::Left, Room::Narrow, RegionBehavior::Overlay)
     .at(

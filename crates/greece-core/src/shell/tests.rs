@@ -44,6 +44,27 @@ fn test_shell(
     (shell, visual)
 }
 
+fn visible_edge_behaviors() -> BehaviorMap {
+    let mut behaviors = BehaviorMap::new();
+    for region in [Region::Left, Region::Right, Region::Top, Region::Bottom] {
+        for room in ROOMS {
+            behaviors.set(region, room, RegionBehavior::Visible);
+        }
+    }
+    behaviors
+}
+
+fn open_workspace(
+    viewport: Size<Pixels>,
+    shell: WorkspaceShell,
+    cx: &mut TestAppContext,
+) -> (Entity<WorkspaceShell>, VisualTestContext) {
+    let window = cx.open_window(viewport, |_, _| shell);
+    let shell = window.entity(cx).expect("shell root entity");
+    let visual = VisualTestContext::from_window(window.into(), cx);
+    (shell, visual)
+}
+
 fn read_layout(cx: &mut VisualTestContext) -> LayoutContext {
     cx.update(|_, cx| cx.global::<LayoutContext>().clone())
 }
@@ -221,6 +242,74 @@ fn regions_expose_their_resize_edges_and_axes() {
 
     assert_eq!(RegionEdge::Left.region(), Region::Left);
     assert_eq!(RegionEdge::Bottom.region(), Region::Bottom);
+}
+
+#[test]
+fn shared_resizer_applies_dynamic_available_limits() {
+    let mut resizer = RegionResizer::new()
+        .region_resize(Region::Left, RegionResize::new(px(160.0), Some(px(400.0))));
+
+    assert_eq!(resizer.available_inline_size(Region::Left), None);
+    resizer.set_available_inline_size(Region::Left, px(300.0));
+    assert_eq!(resizer.available_inline_size(Region::Left), Some(px(300.0)));
+    assert_eq!(
+        resizer.effective_max_inline_size(Region::Left),
+        Some(px(300.0))
+    );
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(500.0)),
+        px(300.0)
+    );
+    assert_eq!(
+        resizer.resize_region(Region::Left, px(500.0)),
+        Some(px(300.0))
+    );
+
+    // The static maximum still applies when it is the smaller bound.
+    resizer.clear_resized_inline_size(Region::Left);
+    resizer.set_available_inline_size(Region::Left, px(600.0));
+    assert_eq!(
+        resizer.effective_max_inline_size(Region::Left),
+        Some(px(400.0))
+    );
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(500.0)),
+        px(400.0)
+    );
+
+    // The minimum wins when the available space is too small.
+    resizer.set_available_inline_size(Region::Left, px(100.0));
+    assert_eq!(
+        resizer.resize_region(Region::Left, px(50.0)),
+        Some(px(160.0))
+    );
+
+    resizer.clear_resized_inline_size(Region::Left);
+    resizer.clear_available_inline_size(Region::Left);
+    assert_eq!(resizer.available_inline_size(Region::Left), None);
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(500.0)),
+        px(400.0)
+    );
+}
+
+#[test]
+fn shared_resizer_dynamic_limits_do_not_change_custom_defaults() {
+    let mut resizer = RegionResizer::new();
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(500.0)),
+        px(500.0)
+    );
+    resizer.set_available_inline_size(Region::Left, px(240.0));
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(500.0)),
+        px(240.0)
+    );
+    assert_eq!(
+        resizer.resize_region(Region::Left, px(20.0)),
+        Some(px(20.0))
+    );
+    assert_eq!(resizer.resize_config(Region::Left).min_inline_size, px(0.0));
 }
 
 #[test]
@@ -430,16 +519,37 @@ proptest! {
 }
 
 #[test]
-fn workspace_defaults_to_narrow_overlay() {
-    let behaviors = BehaviorMap::new().at(Region::Left, Room::Narrow, RegionBehavior::Overlay);
-    assert_eq!(
-        behaviors.get(Region::Left, Room::Narrow),
-        RegionBehavior::Overlay
-    );
-    assert_eq!(
-        behaviors.get(Region::Left, Room::Regular),
-        RegionBehavior::Visible
-    );
+fn workspace_defaults_are_symmetric_for_side_regions() {
+    let shell = WorkspaceShell::new();
+    let behaviors = shell.behavior_map();
+
+    for region in [Region::Left, Region::Right] {
+        assert_eq!(behaviors.get(region, Room::Narrow), RegionBehavior::Overlay);
+        assert_eq!(
+            behaviors.get(region, Room::Regular),
+            RegionBehavior::Collapsed(px(160.0))
+        );
+        assert_eq!(behaviors.get(region, Room::Wide), RegionBehavior::Visible);
+        assert_eq!(
+            behaviors.get(region, Room::Spacious),
+            RegionBehavior::Visible
+        );
+
+        let resize = shell.resizer().resize_config(region);
+        assert_eq!(resize.min_inline_size, px(160.0));
+        assert_eq!(resize.max_inline_size, None);
+    }
+
+    // Top and Bottom keep the visible fallback in every room.
+    for region in [Region::Top, Region::Bottom] {
+        for room in ROOMS {
+            assert_eq!(
+                behaviors.get(region, room),
+                RegionBehavior::Visible,
+                "{region:?} at {room:?}"
+            );
+        }
+    }
 }
 
 #[gpui::test]
@@ -464,8 +574,8 @@ fn workspace_publishes_layout_for_each_room(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
     assert_eq!(layout.room, Room::Regular);
-    assert_eq!(layout.content_width, px(480.0));
-    assert_eq!(layout.safe_insets.left, px(240.0));
+    assert_eq!(layout.content_width, px(560.0));
+    assert_eq!(layout.safe_insets.left, px(160.0));
 
     visual.simulate_resize(Size::new(px(400.0), px(800.0)));
     visual.run_until_parked_with_frame();
@@ -476,7 +586,9 @@ fn workspace_publishes_layout_for_each_room(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn workspace_panel_switches_to_overlay_at_narrow_width(cx: &mut TestAppContext) {
+fn workspace_panel_collapses_at_regular_width_and_overlays_at_narrow_width(
+    cx: &mut TestAppContext,
+) {
     cx.update(routing::init);
 
     let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
@@ -488,11 +600,27 @@ fn workspace_panel_switches_to_overlay_at_narrow_width(cx: &mut TestAppContext) 
     assert_eq!(layout.safe_insets.left, px(220.0));
     assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
 
+    // Regular collapses the side region to its 160px default.
     visual.simulate_resize(Size::new(px(640.0), px(800.0)));
     visual.run_until_parked_with_frame();
 
     let layout = read_layout(&mut visual);
-    assert_eq!(layout.content_width, px(640.0));
+    assert_eq!(layout.room, Room::Regular);
+    assert_eq!(layout.content_width, px(480.0));
+    assert_eq!(layout.safe_insets.left, px(160.0));
+    assert_eq!(
+        left_behavior(&shell, &mut visual),
+        RegionBehavior::Collapsed(px(160.0))
+    );
+
+    // Narrow switches the same region to an overlay.
+    visual.simulate_resize(Size::new(px(600.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(behavior_room(&shell, &mut visual), Room::Narrow);
+    assert_eq!(layout.room, Room::Regular);
+    assert_eq!(layout.content_width, px(600.0));
     assert_eq!(layout.safe_insets.left, px(0.0));
     assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
 
@@ -517,9 +645,21 @@ fn workspace_room_resolution_does_not_oscillate(cx: &mut TestAppContext) {
         visual.run_until_parked_with_frame();
 
         let layout = read_layout(&mut visual);
+        assert_eq!(behavior_room(&shell, &mut visual), Room::Regular);
+        assert_eq!(
+            left_behavior(&shell, &mut visual),
+            RegionBehavior::Collapsed(px(160.0))
+        );
+        assert_eq!(layout.content_width, px(480.0));
+        assert_eq!(layout.safe_insets.left, px(160.0));
+
+        visual.simulate_resize(Size::new(px(600.0), px(800.0)));
+        visual.run_until_parked_with_frame();
+
+        let layout = read_layout(&mut visual);
         assert_eq!(behavior_room(&shell, &mut visual), Room::Narrow);
         assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
-        assert_eq!(layout.content_width, px(640.0));
+        assert_eq!(layout.content_width, px(600.0));
         assert_eq!(layout.safe_insets.left, px(0.0));
 
         visual.simulate_resize(Size::new(px(1000.0), px(800.0)));
@@ -707,7 +847,7 @@ fn layout_context_includes_router_flags(cx: &mut TestAppContext) {
 fn panel_open_close_is_driven_by_layout_width(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    let (shell, mut visual) = test_shell(1000.0, 240.0, |shell| shell, cx);
     visual.run_until_parked_with_frame();
     assert_eq!(read_layout(&mut visual).safe_insets.left, px(240.0));
 
@@ -723,14 +863,14 @@ fn panel_open_close_is_driven_by_layout_width(cx: &mut TestAppContext) {
 
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(0.0));
-    assert_eq!(layout.content_width, px(900.0));
+    assert_eq!(layout.content_width, px(1000.0));
 }
 
 #[gpui::test]
 fn panel_spring_drives_layout_width_not_transform(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    let (shell, mut visual) = test_shell(1000.0, 240.0, |shell| shell, cx);
     visual.run_until_parked_with_frame();
     assert_eq!(read_layout(&mut visual).safe_insets.left, px(240.0));
 
@@ -764,7 +904,7 @@ fn panel_spring_drives_layout_width_not_transform(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(0.0));
-    assert_eq!(layout.content_width, px(900.0));
+    assert_eq!(layout.content_width, px(1000.0));
 }
 
 #[gpui::test]
@@ -809,6 +949,208 @@ fn fullscreen_shell_hides_title_bar_and_keeps_window_controls(cx: &mut TestAppCo
         );
         assert_eq!(shell.footing(window, cx), Footing::zero());
     });
+}
+
+#[gpui::test]
+fn workspace_dynamic_limit_preserves_content_gutter_with_one_side_panel(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| {
+        WorkspaceShell::new()
+            .behaviors(visible_edge_behaviors())
+            .region(Region::Left, panel(cx).inline_size(px(240.0)))
+            .content(cx.new(|_| TestPanel))
+    });
+    let (shell, mut visual) = open_workspace(Size::new(px(1000.0), px(800.0)), shell, cx);
+    visual.run_until_parked_with_frame();
+
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resizer().available_inline_size(Region::Left)),
+        Some(px(990.0))
+    );
+
+    shell.update(&mut visual, |shell, cx| {
+        assert_eq!(
+            shell.resizer_mut().resize_region(Region::Left, px(1200.0)),
+            Some(px(990.0))
+        );
+        cx.notify();
+    });
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(990.0));
+    assert_eq!(layout.content_width, px(10.0));
+
+    let geometry = visual.read(|cx| shell.read(cx).geometry(Size::new(px(1000.0), px(800.0))));
+    assert_eq!(geometry.content_width, px(10.0));
+    assert_eq!(geometry.safe_insets.left, px(990.0));
+    assert_eq!(
+        geometry
+            .regions
+            .iter()
+            .find(|region| region.region == Region::Left)
+            .expect("left geometry")
+            .inline_size,
+        px(990.0)
+    );
+}
+
+#[gpui::test]
+fn workspace_dynamic_limit_preserves_the_opposite_panel_size(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| {
+        WorkspaceShell::new()
+            .behaviors(visible_edge_behaviors())
+            .region(Region::Left, panel(cx).inline_size(px(900.0)))
+            .region(Region::Right, panel(cx).inline_size(px(200.0)))
+            .content(cx.new(|_| TestPanel))
+    });
+    let (shell, mut visual) = open_workspace(Size::new(px(1000.0), px(800.0)), shell, cx);
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(790.0));
+    assert_eq!(layout.safe_insets.right, px(200.0));
+    assert_eq!(layout.content_width, px(10.0));
+
+    let resizer = visual.read(|cx| shell.read(cx).resizer().clone());
+    assert_eq!(resizer.available_inline_size(Region::Left), Some(px(790.0)));
+    assert_eq!(
+        resizer.available_inline_size(Region::Right),
+        Some(px(200.0))
+    );
+}
+
+#[gpui::test]
+fn workspace_dynamic_limits_keep_two_side_panels_stable(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| {
+        WorkspaceShell::new()
+            .behaviors(visible_edge_behaviors())
+            .region(Region::Left, panel(cx).inline_size(px(900.0)))
+            .region(Region::Right, panel(cx).inline_size(px(900.0)))
+            .content(cx.new(|_| TestPanel))
+    });
+    let (shell, mut visual) = open_workspace(Size::new(px(1000.0), px(800.0)), shell, cx);
+    visual.run_until_parked_with_frame();
+
+    for _ in 0..3 {
+        let layout = read_layout(&mut visual);
+        assert_eq!(layout.safe_insets.left, px(495.0));
+        assert_eq!(layout.safe_insets.right, px(495.0));
+        assert_eq!(layout.content_width, px(10.0));
+
+        let resizer = visual.read(|cx| shell.read(cx).resizer().clone());
+        assert_eq!(resizer.available_inline_size(Region::Left), Some(px(495.0)));
+        assert_eq!(
+            resizer.available_inline_size(Region::Right),
+            Some(px(495.0))
+        );
+        visual.run_until_parked_with_frame();
+    }
+}
+
+#[gpui::test]
+fn workspace_dynamic_limits_apply_to_top_and_bottom(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| {
+        WorkspaceShell::new()
+            .behaviors(visible_edge_behaviors())
+            .region(Region::Top, panel(cx).inline_size(px(1000.0)))
+            .region(Region::Bottom, panel(cx).inline_size(px(80.0)))
+            .content(cx.new(|_| TestPanel))
+    });
+    let (shell, mut visual) = open_workspace(Size::new(px(1000.0), px(800.0)), shell, cx);
+    visual.run_until_parked_with_frame();
+
+    let resizer = visual.read(|cx| shell.read(cx).resizer().clone());
+    assert_eq!(resizer.available_inline_size(Region::Top), Some(px(710.0)));
+    assert_eq!(
+        resizer.available_inline_size(Region::Bottom),
+        Some(px(80.0))
+    );
+
+    shell.update(&mut visual, |shell, cx| {
+        assert_eq!(
+            shell.resizer_mut().resize_region(Region::Top, px(1000.0)),
+            Some(px(710.0))
+        );
+        cx.notify();
+    });
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.top, px(710.0));
+    assert_eq!(layout.safe_insets.bottom, px(80.0));
+    assert_eq!(layout.content_width, px(1000.0));
+}
+
+#[gpui::test]
+fn workspace_side_regions_have_160_minimum_when_visible_and_overlay(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(1100.0, 240.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+
+    shell.update(&mut visual, |shell, cx| {
+        assert_eq!(
+            shell.resizer_mut().resize_region(Region::Left, px(20.0)),
+            Some(px(160.0))
+        );
+        cx.notify();
+    });
+    visual.run_until_parked_with_frame();
+    assert_eq!(read_layout(&mut visual).safe_insets.left, px(160.0));
+
+    visual.simulate_resize(Size::new(px(400.0), px(800.0)));
+    visual.run_until_parked_with_frame();
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+
+    shell.update(&mut visual, |shell, cx| {
+        assert_eq!(
+            shell.resizer_mut().resize_region(Region::Left, px(20.0)),
+            Some(px(160.0))
+        );
+        cx.notify();
+    });
+    visual.run_until_parked_with_frame();
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
+        Some(px(160.0))
+    );
+}
+
+#[gpui::test]
+fn dragging_a_visible_region_stops_at_the_content_gutter(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| {
+        WorkspaceShell::new()
+            .behaviors(visible_edge_behaviors())
+            .region(Region::Left, panel(cx).inline_size(px(240.0)))
+            .content(cx.new(|_| TestPanel))
+    });
+    let (shell, mut visual) = open_workspace(Size::new(px(1000.0), px(800.0)), shell, cx);
+    visual.run_until_parked_with_frame();
+
+    drag_handle(
+        &mut visual,
+        "greece-region-resize-left",
+        gpui::point(px(800.0), px(0.0)),
+    );
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(990.0));
+    assert_eq!(layout.content_width, px(10.0));
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
+        Some(px(990.0))
+    );
 }
 
 #[gpui::test]
@@ -935,9 +1277,9 @@ fn workspace_open_state_targets_effective_regions(cx: &mut TestAppContext) {
 fn workspace_geometry_follows_effective_regions(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    let (shell, mut visual) = test_shell(1000.0, 240.0, |shell| shell, cx);
     visual.run_until_parked_with_frame();
-    assert_eq!(read_layout(&mut visual).content_width, px(660.0));
+    assert_eq!(read_layout(&mut visual).content_width, px(760.0));
 
     let override_left = cx.update(|cx| panel(cx).inline_size(px(100.0)));
     shell.update(&mut visual, |shell, cx| {
@@ -945,22 +1287,22 @@ fn workspace_geometry_follows_effective_regions(cx: &mut TestAppContext) {
     });
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
-    assert_eq!(layout.content_width, px(800.0));
-    assert_eq!(layout.safe_insets.left, px(100.0));
+    assert_eq!(layout.content_width, px(840.0));
+    assert_eq!(layout.safe_insets.left, px(160.0));
 
     shell.update(&mut visual, |shell, cx| {
         shell.set_region_overrides(RegionOverrides::new().hide(Region::Left), cx);
     });
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
-    assert_eq!(layout.content_width, px(900.0));
+    assert_eq!(layout.content_width, px(1000.0));
     assert_eq!(layout.safe_insets.left, px(0.0));
 
     shell.update(&mut visual, |shell, cx| {
         shell.set_region_overrides(RegionOverrides::new(), cx);
     });
     visual.run_until_parked_with_frame();
-    assert_eq!(read_layout(&mut visual).content_width, px(660.0));
+    assert_eq!(read_layout(&mut visual).content_width, px(760.0));
 }
 
 #[gpui::test]
@@ -999,7 +1341,7 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
             .region_resize(Region::Left, RegionResize::new(px(100.0), Some(px(320.0))))
             .content(cx.new(|_| TestPanel))
     });
-    let window = cx.open_window(Size::new(px(1000.0), px(800.0)), |_, _| shell);
+    let window = cx.open_window(Size::new(px(1200.0), px(800.0)), |_, _| shell);
     let shell = window.entity(cx).expect("workspace shell");
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked_with_frame();
@@ -1014,7 +1356,7 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(100.0));
-    assert_eq!(layout.content_width, px(900.0));
+    assert_eq!(layout.content_width, px(1100.0));
 
     shell.update(&mut visual, |shell, cx| {
         assert_eq!(
@@ -1027,8 +1369,8 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
 
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(320.0));
-    assert_eq!(layout.content_width, px(680.0));
-    let geometry = visual.read(|cx| shell.read(cx).geometry(Size::new(px(1000.0), px(800.0))));
+    assert_eq!(layout.content_width, px(880.0));
+    let geometry = visual.read(|cx| shell.read(cx).geometry(Size::new(px(1200.0), px(800.0))));
     assert_eq!(
         geometry
             .regions
@@ -1043,7 +1385,7 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(320.0));
-    assert_eq!(layout.content_width, px(680.0));
+    assert_eq!(layout.content_width, px(880.0));
     assert_eq!(
         visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
         Some(px(320.0))
@@ -1054,7 +1396,12 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
 fn zero_sized_visible_region_keeps_a_resize_handle(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let (shell, mut visual) = test_shell(1000.0, 240.0, |shell| shell, cx);
+    let (shell, mut visual) = test_shell(
+        1000.0,
+        240.0,
+        |shell| shell.region_resize(Region::Left, RegionResize::new(px(0.0), None)),
+        cx,
+    );
     visual.run_until_parked_with_frame();
 
     shell.update(&mut visual, |shell, cx| {
@@ -1085,7 +1432,7 @@ fn resized_sizes_survive_screen_override_changes(cx: &mut TestAppContext) {
 
     let override_left = cx.update(|cx| panel(cx).inline_size(px(96.0)));
     let (shell, mut visual) = test_shell(
-        1000.0,
+        1200.0,
         220.0,
         |shell| shell.region_resize(Region::Left, RegionResize::new(px(100.0), Some(px(320.0)))),
         cx,
@@ -1110,7 +1457,7 @@ fn resized_sizes_survive_screen_override_changes(cx: &mut TestAppContext) {
     // override's smaller desired size does not discard the user's choice.
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(320.0));
-    assert_eq!(layout.content_width, px(680.0));
+    assert_eq!(layout.content_width, px(880.0));
     assert_eq!(
         visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
         Some(px(320.0))
@@ -1130,7 +1477,7 @@ fn resized_sizes_survive_screen_override_changes(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(320.0));
-    assert_eq!(layout.content_width, px(680.0));
+    assert_eq!(layout.content_width, px(880.0));
     assert!(visual.debug_bounds("greece-region-resize-left").is_some());
 }
 
@@ -1138,7 +1485,7 @@ fn resized_sizes_survive_screen_override_changes(cx: &mut TestAppContext) {
 fn panel_springs_use_the_resized_region_size(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    let (shell, mut visual) = test_shell(1100.0, 240.0, |shell| shell, cx);
     visual.run_until_parked_with_frame();
 
     shell.update(&mut visual, |shell, cx| {
@@ -1168,7 +1515,7 @@ fn panel_springs_use_the_resized_region_size(cx: &mut TestAppContext) {
 fn dragging_a_visible_region_handle_resizes_layout(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+    let (shell, mut visual) = test_shell(1100.0, 220.0, |shell| shell, cx);
     visual.run_until_parked_with_frame();
 
     let handle = visual
@@ -1184,7 +1531,7 @@ fn dragging_a_visible_region_handle_resizes_layout(cx: &mut TestAppContext) {
 
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.left, px(300.0));
-    assert_eq!(layout.content_width, px(700.0));
+    assert_eq!(layout.content_width, px(800.0));
     assert_eq!(
         visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
         Some(px(300.0))
@@ -1195,7 +1542,7 @@ fn dragging_a_visible_region_handle_resizes_layout(cx: &mut TestAppContext) {
 fn resize_drag_continues_after_layout_rerender(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let (_, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+    let (_, mut visual) = test_shell(1100.0, 220.0, |shell| shell, cx);
     visual.run_until_parked_with_frame();
 
     let handle = visual
@@ -1229,7 +1576,11 @@ fn overlay_handle_stays_during_drag_and_can_return_inline(cx: &mut TestAppContex
     let (shell, mut visual) = test_shell(
         1000.0,
         220.0,
-        |shell| shell.behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay),
+        |shell| {
+            shell
+                .behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay)
+                .behavior(Region::Left, Room::Regular, RegionBehavior::Visible)
+        },
         cx,
     );
     visual.run_until_parked_with_frame();
@@ -1286,7 +1637,12 @@ fn overlay_handle_can_drag_an_initially_overlaid_region_inline(cx: &mut TestAppC
     let (shell, mut visual) = test_shell(
         640.0,
         220.0,
-        |shell| shell.behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay),
+        |shell| {
+            shell
+                .behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay)
+                .behavior(Region::Left, Room::Regular, RegionBehavior::Visible)
+                .region_resize(Region::Left, RegionResize::new(px(0.0), None))
+        },
         cx,
     );
     visual.run_until_parked_with_frame();
@@ -1318,7 +1674,11 @@ fn zero_sized_overlay_keeps_a_resize_handle(cx: &mut TestAppContext) {
     let (shell, mut visual) = test_shell(
         400.0,
         220.0,
-        |shell| shell.behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay),
+        |shell| {
+            shell
+                .behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay)
+                .region_resize(Region::Left, RegionResize::new(px(0.0), None))
+        },
         cx,
     );
     visual.run_until_parked_with_frame();
@@ -1414,7 +1774,7 @@ fn right_and_top_handles_resize_along_their_axes(cx: &mut TestAppContext) {
             .region(Region::Bottom, panel(cx).inline_size(px(80.0)))
             .content(cx.new(|_| TestPanel))
     });
-    let window = cx.open_window(Size::new(px(1000.0), px(800.0)), |_, _| shell);
+    let window = cx.open_window(Size::new(px(1200.0), px(800.0)), |_, _| shell);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked_with_frame();
 
@@ -1426,7 +1786,7 @@ fn right_and_top_handles_resize_along_their_axes(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.right, px(220.0));
-    assert_eq!(layout.content_width, px(580.0));
+    assert_eq!(layout.content_width, px(780.0));
 
     drag_handle(
         &mut visual,
@@ -1437,5 +1797,5 @@ fn right_and_top_handles_resize_along_their_axes(cx: &mut TestAppContext) {
     let layout = read_layout(&mut visual);
     assert_eq!(layout.safe_insets.top, px(130.0));
     assert_eq!(layout.safe_insets.right, px(220.0));
-    assert_eq!(layout.content_width, px(580.0));
+    assert_eq!(layout.content_width, px(780.0));
 }

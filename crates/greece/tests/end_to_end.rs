@@ -339,8 +339,8 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
     cx.update(|cx| home(cx).update(cx, |_, cx| cx.notify()));
     draw(&mut visual);
     let regular = layout(&mut visual);
-    assert_eq!(regular.content_width, px(480.0));
-    assert_eq!(regular.safe_insets.left, px(240.0));
+    assert_eq!(regular.content_width, px(560.0));
+    assert_eq!(regular.safe_insets.left, px(160.0));
     assert_eq!(regular.room, Room::Regular);
     assert_eq!(
         visual.read(|cx| home(cx).read(cx).rendered_room),

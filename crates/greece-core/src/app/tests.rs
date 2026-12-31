@@ -1398,8 +1398,8 @@ fn screen_region_overrides_are_cached_and_restored_on_navigation(cx: &mut TestAp
 
     let viewport = visual.update(|window, _| window.viewport_size());
     let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
-    assert_eq!(layout.content_width, viewport.width - px(100.0));
-    assert_eq!(layout.safe_insets.left, px(100.0));
+    assert_eq!(layout.content_width, viewport.width - px(160.0));
+    assert_eq!(layout.safe_insets.left, px(160.0));
     assert_eq!(layout.safe_insets.right, px(0.0));
 
     // A screen without overrides inherits the shell defaults.
@@ -1425,7 +1425,9 @@ fn screen_region_overrides_are_cached_and_restored_on_navigation(cx: &mut TestAp
             default_right
         );
         let layout = cx.global::<LayoutContext>();
-        assert_eq!(layout.content_width, viewport.width - px(340.0));
+        assert_eq!(layout.content_width, viewport.width - px(320.0));
+        assert_eq!(layout.safe_insets.left, px(160.0));
+        assert_eq!(layout.safe_insets.right, px(160.0));
     });
 
     // Returning restores the cached override and its original panel entity.

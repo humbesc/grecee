@@ -13,6 +13,13 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+/// Minimum space kept for content between two opposite regions.
+///
+/// A shell can use this when it turns the space left by an opposite region
+/// into a dynamic resize limit, so a pair of panels cannot consume the whole
+/// viewport.
+pub const MIN_CONTENT_GUTTER: Pixels = px(10.0);
+
 /// Clamps `size` to a nonnegative minimum and optional maximum.
 ///
 /// When `max` is present and smaller than `min`, `min` wins so the result is
@@ -115,6 +122,9 @@ pub struct RegionResizer {
     resizable: BTreeMap<Region, bool>,
     limits: BTreeMap<Region, RegionResize>,
     sizes: BTreeMap<Region, Pixels>,
+    /// Dynamic upper bounds computed by the shell from the space left by
+    /// opposite regions. These are separate from the static `limits`.
+    available: BTreeMap<Region, Pixels>,
     /// Pointer position when the current drag began. Shared across renders so
     /// a handle rebuilt during the drag reads the same origin.
     drag_origin: Rc<Cell<Point<Pixels>>>,
@@ -161,6 +171,7 @@ impl RegionResizer {
             resizable,
             limits: BTreeMap::new(),
             sizes: BTreeMap::new(),
+            available: BTreeMap::new(),
             drag_origin: Rc::new(Cell::new(Point::default())),
         }
     }
@@ -219,9 +230,67 @@ impl RegionResizer {
         self.resize_config(region)
     }
 
+    /// Sets a dynamic upper bound for `region` from the space currently
+    /// available in the shell.
+    ///
+    /// The limit applies in addition to the configured static maximum; the
+    /// smaller of the two wins. It is intended for shells that can measure the
+    /// opposite region, so a panel cannot consume the space reserved for
+    /// content. Pass a size in the region's inline axis (width for Left/Right,
+    /// height for Top/Bottom).
+    pub fn set_available_inline_size(&mut self, region: Region, size: Pixels) {
+        self.available.insert(region, size.max(px(0.0)));
+    }
+
+    /// Builder form of [`RegionResizer::set_available_inline_size`].
+    pub fn with_available_inline_size(mut self, region: Region, size: Pixels) -> Self {
+        self.set_available_inline_size(region, size);
+        self
+    }
+
+    /// Removes the dynamic upper bound for `region`.
+    pub fn clear_available_inline_size(&mut self, region: Region) -> Option<Pixels> {
+        self.available.remove(&region)
+    }
+
+    /// Returns the dynamic upper bound for `region`, if one is set.
+    pub fn available_inline_size(&self, region: Region) -> Option<Pixels> {
+        self.available.get(&region).copied()
+    }
+
+    /// Returns the effective maximum for `region`.
+    ///
+    /// The configured static maximum and the dynamic available size both act
+    /// as upper bounds, so the smaller one wins. Returns `None` when neither
+    /// is set.
+    pub fn effective_max_inline_size(&self, region: Region) -> Option<Pixels> {
+        let static_max = self
+            .limits
+            .get(&region)
+            .and_then(|resize| resize.max_inline_size);
+        let available = self.available.get(&region).copied();
+        match (static_max, available) {
+            (Some(static_max), Some(available)) => Some(static_max.min(available)),
+            (Some(static_max), None) => Some(static_max),
+            (None, Some(available)) => Some(available),
+            (None, None) => None,
+        }
+    }
+
+    /// Returns `region`'s configured minimum and effective maximum.
+    pub fn resolved_resize(&self, region: Region) -> RegionResize {
+        RegionResize {
+            min_inline_size: self.resize_config(region).min_inline_size,
+            max_inline_size: self.effective_max_inline_size(region),
+        }
+    }
+
     /// Clamps `size` to `region`'s configured limits.
+    ///
+    /// Both the static maximum and the dynamic available size apply. The
+    /// minimum still wins when the available space is smaller than it.
     pub fn clamp_inline_size(&self, region: Region, size: Pixels) -> Pixels {
-        self.resize_config(region).clamp(size)
+        self.resolved_resize(region).clamp(size)
     }
 
     /// Returns the user-resized inline size for `region`, if one is stored.
@@ -232,7 +301,7 @@ impl RegionResizer {
     /// Resolves a region's inline size.
     ///
     /// A stored user size wins over `desired_inline_size`; the result is
-    /// clamped to the region's configured limits.
+    /// clamped to the region's configured limits and dynamic available size.
     pub fn resolved_inline_size(&self, region: Region, desired_inline_size: Pixels) -> Pixels {
         let requested = self
             .sizes
@@ -240,6 +309,25 @@ impl RegionResizer {
             .copied()
             .unwrap_or(desired_inline_size);
         self.clamp_inline_size(region, requested)
+    }
+
+    /// Resolves a region's inline size using only its static limits.
+    ///
+    /// This ignores the dynamic available size. Shells use it to measure the
+    /// size an opposite region would occupy before dynamic clamping, which
+    /// keeps two opposite regions from feeding each other's limits back and
+    /// forth.
+    pub fn resolved_inline_size_without_available(
+        &self,
+        region: Region,
+        desired_inline_size: Pixels,
+    ) -> Pixels {
+        let requested = self
+            .sizes
+            .get(&region)
+            .copied()
+            .unwrap_or(desired_inline_size);
+        self.resize_config(region).clamp(requested)
     }
 
     /// Alias for [`RegionResizer::resolved_inline_size`].
@@ -298,7 +386,7 @@ impl RegionResizer {
         let drag_origin = origin;
         let name = region_name(region);
         let cursor = edge.resize_cursor();
-        let resize_limits = self.resize_config(region);
+        let resize_limits = self.resolved_resize(region);
 
         let mut handle = div()
             .id(format!("greece-region-resize-{name}"))

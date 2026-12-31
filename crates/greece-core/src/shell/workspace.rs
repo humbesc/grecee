@@ -12,13 +12,45 @@ use std::time::Instant;
 
 use super::overrides::RegionOverride;
 use super::{
-    BehaviorMap, Footing, Panel, PanelSpring, Region, RegionBehavior, RegionGeometry,
-    RegionOverrides, RegionResize, RegionResizer, Shell, ShellGeometry, TitleBarOptions,
-    router_navigation,
+    BehaviorMap, Footing, MIN_CONTENT_GUTTER, Panel, PanelSpring, Region, RegionBehavior,
+    RegionGeometry, RegionOverrides, RegionResize, RegionResizer, Shell, ShellGeometry,
+    TitleBarOptions, clamp_inline_size, router_navigation,
 };
 
 /// Number of [`Room`] variants. A room must repeat within this many steps.
 const ROOM_VARIANT_COUNT: usize = 4;
+
+/// Default inline size and resize minimum for the Left and Right regions.
+const SIDE_REGION_INLINE_SIZE: Pixels = px(160.0);
+
+/// A region's size contribution when computing dynamic available limits.
+#[derive(Clone, Copy, Debug)]
+struct AvailableRegionSize {
+    /// Size before the dynamic limit is applied.
+    base: Pixels,
+    /// Minimum size when the region can be dynamically reduced.
+    min: Pixels,
+    /// True when a dynamic limit can change the region's size.
+    flexible: bool,
+}
+
+impl AvailableRegionSize {
+    const fn fixed(size: Pixels) -> Self {
+        Self {
+            base: size,
+            min: size,
+            flexible: false,
+        }
+    }
+
+    const fn flexible(base: Pixels, min: Pixels) -> Self {
+        Self {
+            base,
+            min,
+            flexible: true,
+        }
+    }
+}
 
 /// A split-panel shell with Left, Right, Top, and Bottom regions.
 pub struct WorkspaceShell {
@@ -51,17 +83,32 @@ impl Default for WorkspaceShell {
 impl WorkspaceShell {
     /// Creates an empty workspace shell.
     ///
-    /// The default behavior map sends the Left region to
-    /// [`RegionBehavior::Overlay`] in the [`Room::Narrow`] room.
+    /// The default behavior map treats the Left and Right regions
+    /// symmetrically: [`RegionBehavior::Overlay`] in [`Room::Narrow`],
+    /// [`RegionBehavior::Collapsed`] at 160 logical pixels in
+    /// [`Room::Regular`], and [`RegionBehavior::Visible`] in [`Room::Wide`]
+    /// and [`Room::Spacious`]. Both regions also start with a 160px minimum
+    /// resize size. Top and Bottom keep their default visible behavior.
     pub fn new() -> Self {
         let mut behaviors = BehaviorMap::new();
-        behaviors.set(Region::Left, Room::Narrow, RegionBehavior::Overlay);
+        let mut resizer = RegionResizer::new();
+        for region in [Region::Left, Region::Right] {
+            behaviors.set(region, Room::Narrow, RegionBehavior::Overlay);
+            behaviors.set(
+                region,
+                Room::Regular,
+                RegionBehavior::Collapsed(SIDE_REGION_INLINE_SIZE),
+            );
+            behaviors.set(region, Room::Wide, RegionBehavior::Visible);
+            behaviors.set(region, Room::Spacious, RegionBehavior::Visible);
+            resizer.set_region_resize(region, RegionResize::new(SIDE_REGION_INLINE_SIZE, None));
+        }
 
         Self {
             defaults: BTreeMap::new(),
             regions: BTreeMap::new(),
             overrides: RegionOverrides::new(),
-            resizer: RegionResizer::new(),
+            resizer,
             behaviors,
             content: None,
             title_bar: TitleBarOptions::default(),
@@ -305,16 +352,30 @@ impl WorkspaceShell {
     }
 
     /// Resolves the current geometry for `viewport`.
+    ///
+    /// The returned geometry includes the dynamic available-size limits for
+    /// this viewport, even when called before the next render.
     pub fn geometry(&self, viewport: Size<Pixels>) -> ShellGeometry {
         let room = if self.room_initialized {
             self.room
         } else {
             Room::from_width(viewport.width.as_f32(), &self.breakpoints)
         };
-        self.geometry_for_room(viewport, room)
+        let mut resizer = self.resizer.clone();
+        self.apply_available_inline_sizes(&mut resizer, viewport, room);
+        self.geometry_for_room_with(&resizer, viewport, room)
     }
 
     fn geometry_for_room(&self, viewport: Size<Pixels>, room: Room) -> ShellGeometry {
+        self.geometry_for_room_with(&self.resizer, viewport, room)
+    }
+
+    fn geometry_for_room_with(
+        &self,
+        resizer: &RegionResizer,
+        viewport: Size<Pixels>,
+        room: Room,
+    ) -> ShellGeometry {
         let mut regions = Vec::new();
         let mut left = 0.0;
         let mut right = 0.0;
@@ -327,7 +388,7 @@ impl WorkspaceShell {
             }
 
             let behavior = self.behaviors.get(region, room);
-            let inline_size = self.inline_size_for_room(region, room);
+            let inline_size = self.inline_size_for_room_with(resizer, region, room);
             if region != Region::Center && region != Region::Floating {
                 match region {
                     Region::Left => left = inline_size.as_f32(),
@@ -362,9 +423,21 @@ impl WorkspaceShell {
     }
 
     fn behavior_inline_size(&self, region: Region, room: Room, panel: &Panel) -> Pixels {
+        self.behavior_inline_size_with(&self.resizer, region, room, panel)
+    }
+
+    fn behavior_inline_size_with(
+        &self,
+        resizer: &RegionResizer,
+        region: Region,
+        room: Room,
+        panel: &Panel,
+    ) -> Pixels {
         let behavior = self.behaviors.get(region, room);
         match behavior {
-            RegionBehavior::Visible => self.resolved_inline_size(region, panel),
+            RegionBehavior::Visible => {
+                resizer.resolved_inline_size(region, panel.desired_inline_size())
+            }
             RegionBehavior::Collapsed(width) => width.max(px(0.0)),
             RegionBehavior::Overlay | RegionBehavior::Hidden => px(0.0),
         }
@@ -394,11 +467,18 @@ impl WorkspaceShell {
             * self.current_open_factor(region))
     }
 
-    fn inline_size_for_room(&self, region: Region, room: Room) -> Pixels {
+    fn inline_size_for_room_with(
+        &self,
+        resizer: &RegionResizer,
+        region: Region,
+        room: Room,
+    ) -> Pixels {
         let Some(panel) = self.regions.get(&region) else {
             return px(0.0);
         };
-        px(self.behavior_inline_size(region, room, panel).as_f32()
+        px(self
+            .behavior_inline_size_with(resizer, region, room, panel)
+            .as_f32()
             * self.current_open_factor(region))
     }
 
@@ -418,23 +498,185 @@ impl WorkspaceShell {
     }
 
     fn content_width_for_room(&self, viewport_width: Pixels, room: Room) -> Pixels {
+        self.content_width_for_room_with(&self.resizer, viewport_width, room)
+    }
+
+    fn content_width_for_room_with(
+        &self,
+        resizer: &RegionResizer,
+        viewport_width: Pixels,
+        room: Room,
+    ) -> Pixels {
         let mut inset = 0.0;
         for region in [Region::Left, Region::Right] {
             let Some(panel) = self.regions.get(&region) else {
                 continue;
             };
-            inset +=
-                self.behavior_inline_size(region, room, panel).as_f32() * Self::open_target(panel);
+            inset += self
+                .behavior_inline_size_with(resizer, region, room, panel)
+                .as_f32()
+                * Self::open_target(panel);
         }
         px((viewport_width.as_f32() - inset).max(0.0))
     }
 
-    fn resolve_room(&mut self, viewport_width: Pixels) {
+    /// Returns the effective size contribution of `region` at `room`.
+    ///
+    /// The result is used to measure the space left for the opposite region.
+    /// It deliberately uses the static resize limits and the open target, not
+    /// the dynamic limit or the in-flight spring: using an already dynamically
+    /// clamped size would make two opposite regions feed back into each other,
+    /// and using the spring would make the limit change during every frame of
+    /// an open/close animation.
+    fn available_region_size(
+        &self,
+        resizer: &RegionResizer,
+        region: Region,
+        room: Room,
+    ) -> AvailableRegionSize {
+        let Some(panel) = self.regions.get(&region) else {
+            return AvailableRegionSize::fixed(px(0.0));
+        };
+        if !panel.is_open() {
+            return AvailableRegionSize::fixed(px(0.0));
+        }
+
+        match self.behaviors.get(region, room) {
+            RegionBehavior::Visible | RegionBehavior::Overlay => {
+                let base = resizer
+                    .resolved_inline_size_without_available(region, panel.desired_inline_size());
+                let min = resizer.resize_config(region).min_inline_size;
+                AvailableRegionSize::flexible(base, min)
+            }
+            RegionBehavior::Collapsed(width) => AvailableRegionSize::fixed(width.max(px(0.0))),
+            RegionBehavior::Hidden => AvailableRegionSize::fixed(px(0.0)),
+        }
+    }
+
+    /// Resolves the final sizes of two opposite regions for an available
+    /// extent. The result is a fixed point of the rule "each region may use
+    /// the space left by the other, minus the content gutter".
+    fn resolve_available_pair(
+        extent: Pixels,
+        a: AvailableRegionSize,
+        b: AvailableRegionSize,
+    ) -> (Pixels, Pixels) {
+        let total = (extent - MIN_CONTENT_GUTTER).max(px(0.0));
+        match (a.flexible, b.flexible) {
+            (false, false) => (a.base, b.base),
+            (true, false) => {
+                let available = (total - b.base).max(px(0.0));
+                (clamp_inline_size(a.base, a.min, Some(available)), b.base)
+            }
+            (false, true) => {
+                let available = (total - a.base).max(px(0.0));
+                (a.base, clamp_inline_size(b.base, b.min, Some(available)))
+            }
+            (true, true) => Self::allocate_flexible_pair(total, a, b),
+        }
+    }
+
+    /// Splits `total` between two flexible regions without oscillation.
+    ///
+    /// When the regions fit, both keep their base size. Otherwise the smaller
+    /// base is preserved and the larger takes the rest, unless both exceed
+    /// half of the available extent, in which case they share it equally.
+    /// Minimums win when the viewport is too small.
+    fn allocate_flexible_pair(
+        total: Pixels,
+        a: AvailableRegionSize,
+        b: AvailableRegionSize,
+    ) -> (Pixels, Pixels) {
+        let a_base = a.base.max(a.min);
+        let b_base = b.base.max(b.min);
+        if a_base + b_base <= total {
+            return (a_base, b_base);
+        }
+        if a.min + b.min >= total {
+            return (a.min, b.min);
+        }
+
+        let half = px(total.as_f32() * 0.5);
+        let (mut a_size, mut b_size) = if a_base.min(b_base) <= half {
+            if a_base <= b_base {
+                (a_base, (total - a_base).max(px(0.0)))
+            } else {
+                ((total - b_base).max(px(0.0)), b_base)
+            }
+        } else {
+            (half, half)
+        };
+
+        a_size = a_size.max(a.min);
+        b_size = b_size.max(b.min);
+        if a_size + b_size > total {
+            if a_size == a.min && b_size > b.min {
+                b_size = (total - a_size).max(b.min);
+            } else if b_size == b.min && a_size > a.min {
+                a_size = (total - b_size).max(a.min);
+            }
+        }
+        (a_size, b_size)
+    }
+
+    /// Computes the dynamic available inline size for every edge region.
+    fn available_inline_sizes(
+        &self,
+        viewport: Size<Pixels>,
+        room: Room,
+    ) -> BTreeMap<Region, Pixels> {
+        let left = self.available_region_size(&self.resizer, Region::Left, room);
+        let right = self.available_region_size(&self.resizer, Region::Right, room);
+        let top = self.available_region_size(&self.resizer, Region::Top, room);
+        let bottom = self.available_region_size(&self.resizer, Region::Bottom, room);
+
+        let (left_size, right_size) = Self::resolve_available_pair(viewport.width, left, right);
+        let (top_size, bottom_size) = Self::resolve_available_pair(viewport.height, top, bottom);
+
+        let mut available = BTreeMap::new();
+        available.insert(
+            Region::Left,
+            (viewport.width - right_size - MIN_CONTENT_GUTTER).max(px(0.0)),
+        );
+        available.insert(
+            Region::Right,
+            (viewport.width - left_size - MIN_CONTENT_GUTTER).max(px(0.0)),
+        );
+        available.insert(
+            Region::Top,
+            (viewport.height - bottom_size - MIN_CONTENT_GUTTER).max(px(0.0)),
+        );
+        available.insert(
+            Region::Bottom,
+            (viewport.height - top_size - MIN_CONTENT_GUTTER).max(px(0.0)),
+        );
+        available
+    }
+
+    fn apply_available_inline_sizes(
+        &self,
+        resizer: &mut RegionResizer,
+        viewport: Size<Pixels>,
+        room: Room,
+    ) {
+        for (region, size) in self.available_inline_sizes(viewport, room) {
+            resizer.set_available_inline_size(region, size);
+        }
+    }
+
+    fn publish_available_inline_sizes(&mut self, viewport: Size<Pixels>, room: Room) {
+        let available = self.available_inline_sizes(viewport, room);
+        for (region, size) in available {
+            self.resizer.set_available_inline_size(region, size);
+        }
+    }
+
+    fn resolve_room(&mut self, viewport: Size<Pixels>) {
         let breakpoints = self.breakpoints;
         let mut room = if self.room_initialized {
             self.room
         } else {
-            Room::from_width(viewport_width.as_f32(), &breakpoints)
+            Room::from_width(viewport.width.as_f32(), &breakpoints)
         };
 
         // Iterate the room/content-width feedback loop. A fixed point is
@@ -464,7 +706,11 @@ impl WorkspaceShell {
             visited[visited_len] = room;
             visited_len += 1;
 
-            let width = self.content_width_for_room(viewport_width, room);
+            // The dynamic limits belong to the candidate room. Publishing
+            // them before measuring keeps the room/content feedback
+            // deterministic.
+            self.publish_available_inline_sizes(viewport, room);
+            let width = self.content_width_for_room(viewport.width, room);
             let next = Room::from_width(width.as_f32(), &breakpoints);
             if next == room {
                 break;
@@ -474,6 +720,7 @@ impl WorkspaceShell {
 
         self.room = room;
         self.room_initialized = true;
+        self.publish_available_inline_sizes(viewport, room);
     }
 
     #[cfg(test)]
@@ -710,7 +957,8 @@ impl WorkspaceShell {
 impl Render for WorkspaceShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
-        self.resolve_room(viewport.width);
+        self.publish_available_inline_sizes(viewport, self.room);
+        self.resolve_room(viewport);
 
         let now = Instant::now();
         let dt = self
