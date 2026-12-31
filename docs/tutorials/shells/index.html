@@ -25,7 +25,7 @@
         <div class="hero-inner">
             <p class="eyebrow">Tutorial 2 of 2</p>
             <h1>Shells, panels, and rooms</h1>
-            <p class="lede">Give routes different full-window layouts. Build a workspace with a responsive left panel, then register a fullscreen shell for a player screen.</p>
+            <p class="lede">Give routes different full-window layouts. Build a workspace with a responsive left panel, then use the automatically registered fullscreen shell for a player screen.</p>
             <div class="hero-actions">
                 <a class="button primary" href="#what-is-a-shell">Start learning</a>
                 <a class="button" href="#complete-example">See the complete example</a>
@@ -41,7 +41,7 @@
                 <a href="../">&larr; All tutorials</a>
                 <a href="#what-is-a-shell">What is a shell?</a>
                 <a href="#route-to-shell">Route-to-shell selection</a>
-                <a href="#register-shells">Register both shells</a>
+                <a href="#register-shells">Built-in shells and customization</a>
                 <a href="#workspace-regions">Workspace regions</a>
                 <a href="#panel">Panel</a>
                 <a href="#region-behavior">RegionBehavior</a>
@@ -86,14 +86,15 @@ enum AppRoute {
 }</code></pre>
                 <p>When navigation reaches <code>AppRoute::Player</code>, the root looks up the shell id <code>Fullscreen</code> and mounts the player screen into that shell. A screen registration can also override the route's choice with <code>#[screen(shell = "Name")]</code>.</p>
                 <div class="callout">
-                    <p><strong>Register Fullscreen before using it.</strong> If a route requests <code>Fullscreen</code> but no <code>FullscreenShell</code> is registered, the root falls back to the registered <code>Workspace</code> shell. If there is no Workspace shell either, it uses the first registered shell. Add <code>.shell(FullscreenShell::new())</code> so the player route gets the shell you intended.</p>
+                    <p><strong>Both built-in shells are available automatically.</strong> <code>Workspace</code> and <code>Fullscreen</code> are registered at startup, so a route using <code>#[route(shell = "Fullscreen")]</code> works without any shell builder call. If a route names a custom shell id that is not registered, the root falls back to <code>Workspace</code>.</p>
                 </div>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/app/root.rs">Root shell-selection source</a></p>
             </section>
 
             <section class="doc-section" id="register-shells">
-                <h2>Register both shells</h2>
-                <p>Register shell values with <code>shell</code>, or use <code>shell_with</code> when building the shell needs a GPUI context. Panels are GPUI entities, so the workspace example uses <code>shell_with</code>:</p>
+                <h2>Built-in shells and customization</h2>
+                <p><code>Workspace</code> and <code>Fullscreen</code> are registered automatically at startup. Use <code>shell</code> or <code>shell_with</code> only to customize or replace a built-in shell, or to add a custom shell. A registration under a built-in id replaces that built-in; the other built-in remains available.</p>
+                <p>Panels are GPUI entities, so a customized workspace uses <code>shell_with</code>:</p>
                 <pre><code>App::new("dev.example.shells")
     .initial(AppRoute::Home)
     .shell_with(|cx| {
@@ -103,11 +104,11 @@ enum AppRoute {
             Panel::new(sidebar).inline_size(px(220.0)),
         )
     })
-    .shell(FullscreenShell::new())
+    // Fullscreen is already registered; no shell call needed.
     // Register screens, then run.
     .run();</code></pre>
                 <p>The <code>shell_with</code> factory runs during startup, after the router and stores exist and before the window opens. That makes it the right place to create panel entities and subscriptions. You do not need to call <code>gpui_platform</code>.</p>
-                <p><code>FullscreenShell</code> is a plain value, so <code>shell</code> registers it directly. Its id is <code>Fullscreen</code>, matching the route attribute.</p>
+                <p>To replace the built-in fullscreen shell instead, register it explicitly with <code>.shell(FullscreenShell::new())</code> or <code>shell_named("Fullscreen", ...)</code>. Because that id is then already registered, the automatic built-in is skipped and your instance is used.</p>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece/src/facade.rs">App builder source</a></p>
             </section>
 
@@ -194,22 +195,20 @@ let can_go_back = layout.can_go_back;</code></pre>
 
             <section class="doc-section" id="fullscreen-shell">
                 <h2>FullscreenShell</h2>
-                <p><code>FullscreenShell</code> has one content area and no surrounding chrome. Its content width is the full viewport width, its safe insets are zero, and its room is classified from that full width. It returns <code>TitleBarOptions::hidden()</code> and zero footing.</p>
+                <p><code>FullscreenShell</code> has one content area and no surrounding chrome. Its content width is the full viewport width, its safe insets are zero, and its room is classified from that full width. It returns <code>TitleBarOptions::hidden()</code> and zero footing. It is registered automatically under <code>Fullscreen</code>.</p>
                 <pre><code>let app = App::new("dev.example.shells")
-    .initial(AppRoute::Home)
-    .shell(FullscreenShell::new());</code></pre>
-                <p>Use it for routes that should own the whole window, such as a player or an onboarding flow. The route's <code>#[route(shell = "Fullscreen")]</code> attribute selects it, and <code>.shell(FullscreenShell::new())</code> makes that id available.</p>
+    .initial(AppRoute::Home);</code></pre>
+                <p>Use it for routes that should own the whole window, such as a player or an onboarding flow. The route's <code>#[route(shell = "Fullscreen")]</code> attribute selects the built-in shell automatically. Register <code>.shell(FullscreenShell::new())</code> only to replace it with a customized instance.</p>
             </section>
 
             <section class="doc-section" id="complete-example">
                 <h2>Complete example</h2>
-                <p>This example registers a Workspace shell with a responsive left panel and a Fullscreen shell. It uses only Greece APIs and creates the panel entity inside <code>shell_with</code>.</p>
+                <p>This example customizes the automatically registered <code>Workspace</code> shell with a responsive left panel. The <code>Fullscreen</code> shell is already available for the player route. It uses only Greece APIs and creates the panel entity inside <code>shell_with</code>.</p>
                 <pre><code>use greece::gpui::{
     AppContext, Context, IntoElement, ParentElement, Render, Window, div, px,
 };
 use greece::{
-    App, BehaviorMap, FullscreenShell, Panel, Region, RegionBehavior, Room, Screen,
-    WorkspaceShell,
+    App, BehaviorMap, Panel, Region, RegionBehavior, Room, Screen, WorkspaceShell,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
@@ -278,12 +277,11 @@ fn main() {
                     Panel::new(sidebar).inline_size(px(220.0)),
                 )
         })
-        .shell(FullscreenShell::new())
         .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
         .route_with::&lt;PlayerScreen&gt;(PlayerScreen::screen_reg())
         .run();
 }</code></pre>
-                <p>From any GPUI context, <code>greece::navigate(AppRoute::Player, cx)</code> switches to the player route. The root sees its <code>Fullscreen</code> shell id, finds the registered <code>FullscreenShell</code>, and mounts the player screen there.</p>
+                <p>From any GPUI context, <code>greece::navigate(AppRoute::Player, cx)</code> switches to the player route. The root sees its <code>Fullscreen</code> shell id, finds the automatically registered <code>FullscreenShell</code>, and mounts the player screen there. To use a customized fullscreen shell instead, register one explicitly with <code>.shell(FullscreenShell::new())</code> or <code>shell_with</code>.</p>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece/tests/end_to_end.rs">Facade integration example</a> &middot; <a href="../../#shells-and-rooms">Shell reference</a></p>
                 <nav class="tutorial-pager" aria-label="Tutorial navigation">
                     <a class="tutorial-prev" href="../basic-app/">&larr; Previous: Basic App</a>

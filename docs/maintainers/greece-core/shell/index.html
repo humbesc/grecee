@@ -114,6 +114,7 @@
                     <li><code>FullscreenShell::new()</code>, <code>content</code>, and <code>breakpoints</code>. Its id is <code>Fullscreen</code>, title bar is hidden, footing is zero, and layout uses full viewport width.</li>
                     <li><code>Panel::new(view)</code> defaults to 240 logical pixels and open. Builders are <code>inline_size</code> and <code>open</code>; accessors are <code>view</code>, <code>desired_inline_size</code>, <code>is_open</code>, and <code>set_open</code>. <code>PanelSpring::new(stiffness, damping)</code> defaults to 170 and 26.</li>
                 </ul>
+                <p><code>App::run_in</code> registers both built-ins automatically when the user has not registered a shell under their ids. Registering <code>Workspace</code> or <code>Fullscreen</code> through <code>App::shell</code>, <code>shell_with</code>, or <code>shell_named</code> customizes or replaces that built-in; the other built-in remains available.</p>
                 <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/workspace.rs#L44-L177">WorkspaceShell API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/fullscreen.rs">FullscreenShell API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/panel.rs">Panel API</a>.</p>
                 <h3>Regions and chrome</h3>
                 <ul>

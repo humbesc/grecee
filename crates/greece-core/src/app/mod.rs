@@ -29,7 +29,7 @@ use crate::routing::{
     AnyRoute, NavigationEvent, Route, RouteKey, RouteRegistration, Router, RouterHandle,
 };
 use crate::screen::{Screen, ScreenHandle, ScreenLifecycle, ScreenReg};
-use crate::shell::{Shell, ShellId, WorkspaceShell};
+use crate::shell::{FullscreenShell, Shell, ShellId, WorkspaceShell};
 use crate::store::{self, Store, StoreDef};
 use crate::toast::{self};
 use gpui::{
@@ -123,10 +123,13 @@ impl App {
         self
     }
 
-    /// Registers a shell.
+    /// Registers a shell, replacing any earlier registration with the same id.
     ///
     /// The shell's [`Shell::id`] determines which `#[route(shell = "...")]`
-    /// activates it. Built-in shells provide their own ids.
+    /// activates it. Built-in shells provide their own ids. [`WorkspaceShell`]
+    /// (`Workspace`) and [`FullscreenShell`] (`Fullscreen`) are registered
+    /// automatically, so this method is only needed to customize or replace a
+    /// built-in shell or to add a custom one.
     pub fn shell<S: Shell>(self, shell: S) -> Self {
         self.shell_with(move |_| shell)
     }
@@ -137,6 +140,9 @@ impl App {
     /// stores have been initialized, and before the window opens. Use it to
     /// create GPUI entities for panels, subscribe them to router or store
     /// changes, and build the shell without calling `gpui_platform` directly.
+    ///
+    /// Built-in shells are registered automatically. Use this to customize or
+    /// replace one, for example by building a [`WorkspaceShell`] with panels.
     ///
     /// For a shell that is already a plain value, use [`App::shell`].
     pub fn shell_with<S, F>(mut self, factory: F) -> Self
@@ -157,6 +163,9 @@ impl App {
     }
 
     /// Registers a shell under an explicit id.
+    ///
+    /// Registering under a built-in id (`Workspace` or `Fullscreen`) replaces
+    /// that built-in shell. Other built-ins are still added automatically.
     pub fn shell_named<S: Shell>(self, id: impl Into<ShellId>, shell: S) -> Self {
         self.shell_named_with(id, move |_| shell)
     }
@@ -165,6 +174,8 @@ impl App {
     ///
     /// This is the explicit-id form of [`App::shell_with`]. The factory runs
     /// after router and store globals exist, before the window opens.
+    /// Registering under a built-in id (`Workspace` or `Fullscreen`) replaces
+    /// that built-in shell.
     pub fn shell_named_with<S, F>(mut self, id: impl Into<ShellId>, factory: F) -> Self
     where
         S: Shell,
@@ -292,7 +303,8 @@ impl App {
     ///
     /// This is the testable core of [`App::run`]. It installs globals, creates
     /// the root and shell entities, opens exactly one window, and returns
-    /// without entering a run loop.
+    /// without entering a run loop. [`WorkspaceShell`] and [`FullscreenShell`]
+    /// are registered automatically unless a shell already owns their ids.
     pub fn run_in(self, cx: &mut GpuiApp) {
         if cx.try_global::<AppBootstrapped>().is_some() {
             panic!("greece: App::run called more than once for the same GPUI app");
@@ -358,15 +370,25 @@ impl App {
         let mut shell_order = Vec::new();
         for registration in shells {
             let (id, shell) = (registration.factory)(cx);
-            shell_order.push(id.clone());
+            if !shell_map.contains_key(&id) {
+                shell_order.push(id.clone());
+            }
             shell_map.insert(id, shell);
         }
-        if shell_map.is_empty() {
-            let entity = cx.new(|_| WorkspaceShell::new());
-            let id = entity.read(cx).id();
-            shell_order.push(id.clone());
-            shell_map.insert(id.clone(), Box::new(ShellHandle::new(id, entity)));
-        }
+        // Built-in shells are available unless the user registered the same id.
+        // Append missing built-ins so user registrations keep their order.
+        ensure_builtin_shell::<WorkspaceShell>(
+            ShellId::DEFAULT,
+            &mut shell_map,
+            &mut shell_order,
+            cx,
+        );
+        ensure_builtin_shell::<FullscreenShell>(
+            ShellId::from_static("Fullscreen"),
+            &mut shell_map,
+            &mut shell_order,
+            cx,
+        );
         for shell in shell_map.values_mut() {
             shell.set_breakpoints(breakpoints, cx);
         }
@@ -493,4 +515,21 @@ where
     R: RouteRegistration,
 {
     R::assert_registered(|key| registered.contains(&key));
+}
+
+/// Adds a built-in shell when no user registration owns its id.
+fn ensure_builtin_shell<S>(
+    id: ShellId,
+    shells: &mut HashMap<ShellId, Box<dyn AnyShell>>,
+    shell_order: &mut Vec<ShellId>,
+    cx: &mut GpuiApp,
+) where
+    S: Shell + Default + 'static,
+{
+    if shells.contains_key(&id) {
+        return;
+    }
+    let entity = cx.new(|_| S::default());
+    shell_order.push(id.clone());
+    shells.insert(id.clone(), Box::new(ShellHandle::new(id, entity)));
 }

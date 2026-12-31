@@ -77,7 +77,7 @@ greece-core = { git = "https://github.com/humbesc/grecee", branch = "main" }</co
                 <pre><code>use greece::gpui::{
     AppContext, Context, IntoElement, ParentElement, Render, Window, div,
 };
-use greece::{App, Screen, WorkspaceShell};
+use greece::{App, Screen};
 
 #[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
 enum AppRoute {
@@ -118,12 +118,11 @@ fn main() {
     App::new("dev.example.hello")
         .title("Hello Greece")
         .initial(AppRoute::Home)
-        .shell(WorkspaceShell::new())
-        .shell(greece::FullscreenShell::new())
         .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
         .route_with::&lt;PlayerScreen&gt;(PlayerScreen::screen_reg())
         .run();
 }</code></pre>
+                <p>The builder registers <code>Workspace</code> and <code>Fullscreen</code> automatically. Add a <code>shell</code>, <code>shell_with</code>, or <code>shell_named</code> call only when you want to customize or replace a built-in shell, or register a custom shell.</p>
                 <p><code>#[derive(Screen)]</code> generates <code>factory()</code> and <code>screen_reg()</code>. Use <code>route_with</code> when the root should also call the typed lifecycle methods. <code>App::route(HomeScreen::screen_reg())</code> is sufficient for a render-only screen that does not override lifecycle hooks.</p>
                 <p>Every route variant must have a registration. The builder checks this during startup and names the first missing variant.</p>
             </section>
@@ -140,9 +139,9 @@ fn main() {
                             <tr><td><code>title(text)</code></td><td>Sets the native window title. Defaults to <code>Greece</code>.</td></tr>
                             <tr><td><code>min_size(size)</code></td><td>Sets the minimum logical size. The default is 480 by 400.</td></tr>
                             <tr><td><code>initial(route)</code></td><td>Selects the boot route and registers its route-type assertion.</td></tr>
-                            <tr><td><code>shell(shell)</code></td><td>Registers a shell under its <code>Shell::id</code>.</td></tr>
-                            <tr><td><code>shell_with(factory)</code></td><td>Runs a <code>FnOnce(&amp;mut gpui::App) -&gt; Shell</code> after router and stores are initialized, before the window opens. Use it to create panel entities and subscriptions without calling <code>gpui_platform</code>.</td></tr>
-                            <tr><td><code>shell_named(id, shell)</code></td><td>Registers a shell under an explicit id.</td></tr>
+                            <tr><td><code>shell(shell)</code></td><td>Registers a shell under its <code>Shell::id</code>, replacing any automatically registered built-in with the same id.</td></tr>
+                            <tr><td><code>shell_with(factory)</code></td><td>Runs a <code>FnOnce(&amp;mut gpui::App) -&gt; Shell</code> after router and stores are initialized, before the window opens. Use it to customize a built-in or build a custom shell with panel entities and subscriptions.</td></tr>
+                            <tr><td><code>shell_named(id, shell)</code></td><td>Registers a shell under an explicit id, replacing any automatically registered built-in with that id.</td></tr>
                             <tr><td><code>shell_named_with(id, factory)</code></td><td>Factory form of <code>shell_named</code>, with the same startup timing as <code>shell_with</code>.</td></tr>
                             <tr><td><code>route(screen_reg)</code></td><td>Registers a renderable screen without a typed lifecycle bridge.</td></tr>
                             <tr><td><code>route_with::&lt;S&gt;(screen_reg)</code></td><td>Registers a screen and its <code>Screen</code> lifecycle implementation.</td></tr>
@@ -172,7 +171,7 @@ App::new("dev.example.app")
     .store::&lt;SessionStore&gt;()
     .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
     .run();</code></pre>
-                <p>If no shell is registered, the builder installs a default <code>WorkspaceShell</code>. Stores are initialized once before the window opens. The root, router, layout context, Io runtime, toast stack, and global handles are then available to screens.</p>
+                <p>The builder registers <code>WorkspaceShell</code> as <code>Workspace</code> and <code>FullscreenShell</code> as <code>Fullscreen</code> automatically. Registering a shell under one of those ids customizes or replaces that built-in; the other built-in remains available. Stores are initialized once before the window opens. The root, router, layout context, Io runtime, toast stack, and global handles are then available to screens.</p>
             </section>
 
             <section class="doc-section" id="routing">
@@ -215,7 +214,7 @@ if let Some(AppRoute::Detail { id }) = current {
 
             <section class="doc-section" id="shells-and-rooms">
                 <h2>Shells and rooms</h2>
-                <p>A shell owns the full-window layout and receives the active screen as its content. Greece includes <code>WorkspaceShell</code> for panels around content and <code>FullscreenShell</code> for a single full-window region.</p>
+                <p>A shell owns the full-window layout and receives the active screen as its content. Greece includes <code>WorkspaceShell</code> for panels around content and <code>FullscreenShell</code> for a single full-window region. Both are registered automatically at startup; use the shell builder methods only to customize or replace one.</p>
                 <div class="cards">
                     <article class="card">
                         <h3>WorkspaceShell</h3>

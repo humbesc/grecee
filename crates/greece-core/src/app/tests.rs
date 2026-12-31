@@ -3,16 +3,21 @@ use super::root::{
     client_title_bar_visible, window_control_available,
 };
 use super::*;
+use crate::layout::LayoutContext;
 use crate::routing::{self, AnyRoute, Route, RouteKey, RouteRegistration, Router};
 use crate::screen::{Screen, ScreenReg};
-use crate::shell::{FullscreenShell, Panel, Region, ShellId, TitleBarOptions, WorkspaceShell};
+use crate::shell::{
+    Footing, FullscreenShell, Panel, Region, Shell, ShellId, TitleBarOptions, WorkspaceShell,
+};
 use gpui::{
     AnyView, AppContext, Context, Decorations, Entity, IntoElement, Modifiers, MouseButton, Render,
     ResizeEdge, Subscription, TestAppContext, Tiling, VisualTestContext, Window, WindowButton,
     WindowControls, div, px, size,
 };
 use std::any::Any;
+use std::cell::Cell;
 use std::collections::HashSet;
+use std::rc::Rc;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TestRoute {
@@ -179,6 +184,53 @@ struct FactoryPanel {
 impl Render for FactoryPanel {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div()
+    }
+}
+
+struct MarkerPanel;
+
+impl Render for MarkerPanel {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+struct RenderProbe {
+    rendered: Rc<Cell<bool>>,
+}
+
+impl Render for RenderProbe {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        self.rendered.set(true);
+        div()
+    }
+}
+
+struct CustomShell;
+
+impl Render for CustomShell {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl Shell for CustomShell {
+    fn id(&self) -> ShellId {
+        ShellId::from_static("Custom")
+    }
+
+    fn title_bar_options(&self, _cx: &gpui::App) -> TitleBarOptions {
+        TitleBarOptions::default()
+    }
+
+    fn footing(&self, _window: &Window, _cx: &gpui::App) -> Footing {
+        Footing::zero()
+    }
+
+    fn set_content(&mut self, _view: AnyView, _cx: &mut Context<Self>) {}
+
+    fn layout_context(&self, _window: &Window, _cx: &gpui::App) -> LayoutContext {
+        LayoutContext::default()
     }
 }
 
@@ -440,6 +492,154 @@ fn shell_registrations_are_keyed_by_shell_id(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn app_without_shell_registrations_installs_both_builtins(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.builtin-shells")
+        .initial(TestRoute::Home)
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        assert!(root.has_shell(&ShellId::DEFAULT));
+        assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
+        assert!(
+            root.shells
+                .get(&ShellId::DEFAULT)
+                .expect("workspace shell")
+                .as_any()
+                .downcast_ref::<Entity<WorkspaceShell>>()
+                .is_some(),
+            "Workspace must be a WorkspaceShell"
+        );
+        assert!(
+            root.shells
+                .get(&ShellId::from_static("Fullscreen"))
+                .expect("fullscreen shell")
+                .as_any()
+                .downcast_ref::<Entity<FullscreenShell>>()
+                .is_some(),
+            "Fullscreen must be a FullscreenShell"
+        );
+        assert_eq!(
+            root.shell_order,
+            vec![ShellId::DEFAULT, ShellId::from_static("Fullscreen")]
+        );
+    });
+}
+
+#[gpui::test]
+fn user_workspace_shell_with_custom_panels_is_not_replaced(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.user-workspace")
+        .initial(TestRoute::Home)
+        .shell_with(|cx| {
+            let panel = cx.new(|_| MarkerPanel);
+            WorkspaceShell::new().region(Region::Left, Panel::new(panel))
+        })
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        let shell = root
+            .shells
+            .get(&ShellId::DEFAULT)
+            .expect("workspace shell")
+            .as_any()
+            .downcast_ref::<Entity<WorkspaceShell>>()
+            .expect("workspace shell entity")
+            .clone();
+        let shell = shell.read(cx);
+        assert!(
+            shell
+                .panel(Region::Left)
+                .expect("user panel")
+                .view()
+                .clone()
+                .downcast::<MarkerPanel>()
+                .is_ok(),
+            "the user's workspace configuration must survive"
+        );
+        assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
+        assert_eq!(
+            root.shell_order
+                .iter()
+                .filter(|id| **id == ShellId::DEFAULT)
+                .count(),
+            1,
+            "the built-in must not duplicate the user's workspace shell"
+        );
+    });
+}
+
+#[gpui::test]
+fn user_fullscreen_shell_is_not_replaced(cx: &mut TestAppContext) {
+    let rendered = Rc::new(Cell::new(false));
+    let probe_rendered = Rc::clone(&rendered);
+    let app = App::new("dev.greece.user-fullscreen")
+        .initial(TestRoute::Home)
+        .shell_with(move |cx| {
+            let probe = cx.new(|_| RenderProbe {
+                rendered: Rc::clone(&probe_rendered),
+            });
+            FullscreenShell::new().content(probe)
+        })
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        root.update(cx, |root, cx| {
+            root.active_shell = ShellId::from_static("Fullscreen");
+            cx.notify();
+        });
+    });
+    render_frame(&mut visual);
+
+    assert!(
+        rendered.get(),
+        "the user's FullscreenShell must still be registered"
+    );
+}
+
+#[gpui::test]
+fn custom_shell_registers_alongside_builtin_shells(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.custom-shell")
+        .initial(TestRoute::Home)
+        .shell(CustomShell)
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        assert!(root.has_shell(&ShellId::from_static("Custom")));
+        assert!(root.has_shell(&ShellId::DEFAULT));
+        assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
+        assert_eq!(
+            root.shell_order,
+            vec![
+                ShellId::from_static("Custom"),
+                ShellId::DEFAULT,
+                ShellId::from_static("Fullscreen"),
+            ],
+            "custom registrations keep their order and built-ins are appended"
+        );
+    });
+}
+
+#[gpui::test]
 fn shell_factory_runs_after_globals_and_builds_panels(cx: &mut TestAppContext) {
     let app = App::new("dev.greece.shell-factory")
         .initial(TestRoute::Home)
@@ -532,7 +732,16 @@ fn named_shell_factory_uses_explicit_id(cx: &mut TestAppContext) {
         let root = Root::global(cx);
         let root = root.read(cx);
         assert!(root.has_shell(&ShellId::from_static("FactoryShell")));
-        assert!(!root.has_shell(&ShellId::DEFAULT));
+        assert!(root.has_shell(&ShellId::DEFAULT));
+        assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
+        assert_eq!(
+            root.shell_order,
+            vec![
+                ShellId::from_static("FactoryShell"),
+                ShellId::DEFAULT,
+                ShellId::from_static("Fullscreen"),
+            ]
+        );
     });
 }
 

@@ -223,7 +223,7 @@
                 <ol>
                     <li><code>App::run_in</code> rejects a second bootstrap, initializes layout, stores <code>AppConfig</code>, loads Fluent through the registered callback, and runs the theme initializer.</li>
                     <li>It creates the initial router, registers navigation actions and <code>Reload</code> key bindings, initializes stores in dependency order, creates the session emitter, <code>Io</code>, and toast stack.</li>
-                    <li>It constructs registered shells or a default <code>WorkspaceShell</code>, applies breakpoints, verifies route registration, creates <code>Root</code>, subscribes to router and session events, creates eager screens, and activates the initial route.</li>
+                    <li>It constructs registered shells, appends the missing built-in <code>WorkspaceShell</code> and <code>FullscreenShell</code>, applies breakpoints, verifies route registration, creates <code>Root</code>, subscribes to router and session events, creates eager screens, and activates the initial route.</li>
                     <li>Only then does it derive title-bar options, open one window, and enter the platform loop for <code>App::run</code>.</li>
                 </ol>
                 <h3>Navigation to a persistent screen</h3>

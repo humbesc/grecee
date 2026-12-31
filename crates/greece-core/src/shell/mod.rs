@@ -2,7 +2,9 @@
 //!
 //! A [`Shell`] is the full-window layout for the active screen. Built-in
 //! shells are [`WorkspaceShell`] (panels around a content area) and
-//! [`FullscreenShell`] (a single content region). Every shell publishes a
+//! [`FullscreenShell`] (a single content region). [`App::run_in`](crate::app::App::run_in)
+//! registers both automatically; an application registers a shell under the
+//! same id only to customize or replace a built-in. Every shell publishes a
 //! [`LayoutContext`] each frame so screens can read the content-area geometry
 //! without knowing which shell is active.
 
