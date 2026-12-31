@@ -1,7 +1,7 @@
 //! Region slots, responsive behaviors, and resolved shell geometry.
 
 use crate::room::Room;
-use gpui::{Edges, Pixels, px};
+use gpui::{Axis, CursorStyle, Edges, Pixels, px};
 use std::collections::HashMap;
 
 /// A named slot in a shell.
@@ -34,6 +34,121 @@ impl Region {
     /// True for regions that consume vertical space above or below content.
     pub const fn is_vertical(self) -> bool {
         matches!(self, Region::Top | Region::Bottom)
+    }
+
+    /// The edge a region exposes for resizing.
+    ///
+    /// Center and Floating return `None` because they do not have an inline
+    /// resize edge.
+    pub const fn resize_edge(self) -> Option<RegionEdge> {
+        match self {
+            Region::Left => Some(RegionEdge::Left),
+            Region::Right => Some(RegionEdge::Right),
+            Region::Top => Some(RegionEdge::Top),
+            Region::Bottom => Some(RegionEdge::Bottom),
+            Region::Center | Region::Floating => None,
+        }
+    }
+
+    /// Alias for [`Region::resize_edge`].
+    pub const fn edge(self) -> Option<RegionEdge> {
+        self.resize_edge()
+    }
+
+    /// The axis a region resizes along, or `None` for Center and Floating.
+    pub const fn resize_axis(self) -> Option<Axis> {
+        match self {
+            Region::Left | Region::Right => Some(Axis::Horizontal),
+            Region::Top | Region::Bottom => Some(Axis::Vertical),
+            Region::Center | Region::Floating => None,
+        }
+    }
+
+    /// The cursor shown while resizing this region.
+    pub fn resize_cursor(self) -> Option<CursorStyle> {
+        self.resize_edge().map(RegionEdge::resize_cursor)
+    }
+
+    /// Returns the size produced by dragging this region's edge by `delta`.
+    ///
+    /// Left and Top grow with positive pointer deltas; Right and Bottom grow
+    /// with negative pointer deltas. Center and Floating return `None`.
+    pub fn resized_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Option<Pixels> {
+        self.resize_edge()
+            .map(|edge| edge.resized_size_for_drag(start_size, delta))
+    }
+
+    /// Alias for [`Region::resized_size_for_drag`].
+    pub fn resize_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Option<Pixels> {
+        self.resized_size_for_drag(start_size, delta)
+    }
+}
+
+/// The resizable edge of a [`Region`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RegionEdge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl RegionEdge {
+    /// Every resize edge, in declaration order.
+    pub const ALL: [RegionEdge; 4] = [
+        RegionEdge::Left,
+        RegionEdge::Right,
+        RegionEdge::Top,
+        RegionEdge::Bottom,
+    ];
+
+    /// The region this edge belongs to.
+    pub const fn region(self) -> Region {
+        match self {
+            RegionEdge::Left => Region::Left,
+            RegionEdge::Right => Region::Right,
+            RegionEdge::Top => Region::Top,
+            RegionEdge::Bottom => Region::Bottom,
+        }
+    }
+
+    /// The axis this edge moves along.
+    pub const fn axis(self) -> Axis {
+        match self {
+            RegionEdge::Left | RegionEdge::Right => Axis::Horizontal,
+            RegionEdge::Top | RegionEdge::Bottom => Axis::Vertical,
+        }
+    }
+
+    /// True when this edge changes inline width.
+    pub const fn is_horizontal(self) -> bool {
+        matches!(self.axis(), Axis::Horizontal)
+    }
+
+    /// True when this edge changes inline height.
+    pub const fn is_vertical(self) -> bool {
+        matches!(self.axis(), Axis::Vertical)
+    }
+
+    /// The cursor shown while dragging this edge.
+    pub fn resize_cursor(self) -> CursorStyle {
+        match self.axis() {
+            Axis::Horizontal => CursorStyle::ResizeLeftRight,
+            Axis::Vertical => CursorStyle::ResizeUpDown,
+        }
+    }
+
+    /// Returns the size produced by dragging this edge by `delta`.
+    pub fn resized_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Pixels {
+        match self {
+            RegionEdge::Left | RegionEdge::Top => start_size + delta,
+            RegionEdge::Right | RegionEdge::Bottom => start_size - delta,
+        }
+    }
+
+    /// Alias for [`RegionEdge::resized_size_for_drag`].
+    pub fn resize_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Pixels {
+        self.resized_size_for_drag(start_size, delta)
     }
 }
 

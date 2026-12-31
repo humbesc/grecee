@@ -1,0 +1,386 @@
+//! Shared region resize state and drag handles.
+//!
+//! A [`RegionResizer`] is shell-independent: a shell declares which regions
+//! are resizable, optionally configures their bounds, stores user-selected
+//! sizes, and asks the resizer for resolved geometry and drag handles.
+
+use super::region::Region;
+use gpui::{
+    App, AppContext, DragMoveEvent, Empty, InteractiveElement, IntoElement, MouseButton, Pixels,
+    Point, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+};
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+/// Clamps `size` to a nonnegative minimum and optional maximum.
+///
+/// When `max` is present and smaller than `min`, `min` wins so the result is
+/// always a valid size.
+pub fn clamp_inline_size(size: Pixels, min: Pixels, max: Option<Pixels>) -> Pixels {
+    let min = min.max(px(0.0));
+    let size = size.max(px(0.0));
+    match max.map(|max| max.max(min)) {
+        Some(max) => size.clamp(min, max),
+        None => size.max(min),
+    }
+}
+
+/// Optional resize limits for one region.
+///
+/// The default is unbounded with a zero minimum, matching an ordinary
+/// resizable region.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegionResize {
+    /// Smallest inline size the region can be dragged to.
+    pub min_inline_size: Pixels,
+    /// Largest inline size the region can be dragged to, or `None` for no
+    /// upper bound.
+    pub max_inline_size: Option<Pixels>,
+}
+
+impl Default for RegionResize {
+    fn default() -> Self {
+        Self {
+            min_inline_size: px(0.0),
+            max_inline_size: None,
+        }
+    }
+}
+
+impl RegionResize {
+    /// Creates resize limits from a minimum and optional maximum.
+    pub fn new(min_inline_size: Pixels, max_inline_size: impl Into<Option<Pixels>>) -> Self {
+        Self {
+            min_inline_size,
+            max_inline_size: max_inline_size.into(),
+        }
+        .normalized()
+    }
+
+    /// Creates an unbounded configuration with a zero minimum.
+    pub const fn unbounded() -> Self {
+        Self {
+            min_inline_size: px(0.0),
+            max_inline_size: None,
+        }
+    }
+
+    /// Sets the minimum inline size.
+    pub fn min_inline_size(mut self, min_inline_size: Pixels) -> Self {
+        self.min_inline_size = min_inline_size;
+        self.normalized()
+    }
+
+    /// Sets the maximum inline size. Pass `None` to remove the upper bound.
+    pub fn max_inline_size(mut self, max_inline_size: impl Into<Option<Pixels>>) -> Self {
+        self.max_inline_size = max_inline_size.into();
+        self.normalized()
+    }
+
+    /// Alias for [`RegionResize::min_inline_size`].
+    pub fn with_min_inline_size(self, min_inline_size: Pixels) -> Self {
+        self.min_inline_size(min_inline_size)
+    }
+
+    /// Alias for [`RegionResize::max_inline_size`].
+    pub fn with_max_inline_size(self, max_inline_size: impl Into<Option<Pixels>>) -> Self {
+        self.max_inline_size(max_inline_size)
+    }
+
+    /// Clamps `size` to these limits.
+    pub fn clamp(self, size: Pixels) -> Pixels {
+        clamp_inline_size(size, self.min_inline_size, self.max_inline_size)
+    }
+
+    fn normalized(mut self) -> Self {
+        self.min_inline_size = self.min_inline_size.max(px(0.0));
+        self.max_inline_size = self
+            .max_inline_size
+            .map(|max_inline_size| max_inline_size.max(px(0.0)));
+        self
+    }
+}
+
+/// Shell-independent resize configuration, user sizes, geometry, and handles.
+///
+/// A shell opts regions into resizing with [`RegionResizer::resizable`] and
+/// optionally bounds them with [`RegionResizer::region_resize`]. User-selected
+/// sizes live in the resizer, so they survive screen/content changes for the
+/// lifetime of the shell. A custom [`Shell`](super::Shell) can use the same
+/// geometry helpers and [`RegionResizer::resize_handle`] as
+/// [`WorkspaceShell`](super::WorkspaceShell).
+#[derive(Clone, Debug)]
+pub struct RegionResizer {
+    resizable: BTreeMap<Region, bool>,
+    limits: BTreeMap<Region, RegionResize>,
+    sizes: BTreeMap<Region, Pixels>,
+    /// Pointer position when the current drag began. Shared across renders so
+    /// a handle rebuilt during the drag reads the same origin.
+    drag_origin: Rc<Cell<Point<Pixels>>>,
+}
+
+impl Default for RegionResizer {
+    fn default() -> Self {
+        Self::with_enabled_edges(true)
+    }
+}
+
+impl RegionResizer {
+    /// Thickness of a drag handle in logical pixels.
+    pub const HANDLE_SIZE: Pixels = px(5.0);
+
+    /// Creates a resizer with Left, Right, Top, and Bottom enabled.
+    ///
+    /// Each region defaults to a zero minimum and no maximum. Center and
+    /// Floating never receive handles.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Creates a resizer with every region disabled.
+    pub fn none() -> Self {
+        Self::with_enabled_edges(false)
+    }
+
+    /// Creates a resizer enabling only `regions`.
+    pub fn for_regions(regions: impl IntoIterator<Item = Region>) -> Self {
+        let mut resizer = Self::none();
+        for region in regions {
+            resizer.set_resizable(region, true);
+        }
+        resizer
+    }
+
+    fn with_enabled_edges(enabled: bool) -> Self {
+        let mut resizable = BTreeMap::new();
+        for region in Region::ALL {
+            resizable.insert(region, enabled && region.resize_edge().is_some());
+        }
+        Self {
+            resizable,
+            limits: BTreeMap::new(),
+            sizes: BTreeMap::new(),
+            drag_origin: Rc::new(Cell::new(Point::default())),
+        }
+    }
+
+    /// Returns the configured handle thickness.
+    pub const fn handle_size(&self) -> Pixels {
+        Self::HANDLE_SIZE
+    }
+
+    /// Enables or disables user resizing for `region`.
+    pub fn resizable(mut self, region: Region, resizable: bool) -> Self {
+        self.set_resizable(region, resizable);
+        self
+    }
+
+    /// Alias for [`RegionResizer::resizable`].
+    pub fn with_resizable(self, region: Region, resizable: bool) -> Self {
+        self.resizable(region, resizable)
+    }
+
+    /// Enables or disables user resizing for `region` without consuming the
+    /// resizer.
+    pub fn set_resizable(&mut self, region: Region, resizable: bool) {
+        self.resizable
+            .insert(region, resizable && region.resize_edge().is_some());
+    }
+
+    /// Returns true when `region` can be resized.
+    pub fn is_resizable(&self, region: Region) -> bool {
+        region.resize_edge().is_some() && self.resizable.get(&region).copied().unwrap_or(false)
+    }
+
+    /// Sets optional limits for `region`.
+    pub fn region_resize(mut self, region: Region, resize: RegionResize) -> Self {
+        self.set_region_resize(region, resize);
+        self
+    }
+
+    /// Alias for [`RegionResizer::region_resize`].
+    pub fn with_region_resize(self, region: Region, resize: RegionResize) -> Self {
+        self.region_resize(region, resize)
+    }
+
+    /// Sets optional limits for `region` without consuming the resizer.
+    pub fn set_region_resize(&mut self, region: Region, resize: RegionResize) {
+        self.limits.insert(region, resize.normalized());
+    }
+
+    /// Returns the resize limits for `region`.
+    pub fn resize_config(&self, region: Region) -> RegionResize {
+        self.limits.get(&region).copied().unwrap_or_default()
+    }
+
+    /// Alias for [`RegionResizer::resize_config`].
+    pub fn region_resize_config(&self, region: Region) -> RegionResize {
+        self.resize_config(region)
+    }
+
+    /// Clamps `size` to `region`'s configured limits.
+    pub fn clamp_inline_size(&self, region: Region, size: Pixels) -> Pixels {
+        self.resize_config(region).clamp(size)
+    }
+
+    /// Returns the user-resized inline size for `region`, if one is stored.
+    pub fn resized_inline_size(&self, region: Region) -> Option<Pixels> {
+        self.sizes.get(&region).copied()
+    }
+
+    /// Resolves a region's inline size.
+    ///
+    /// A stored user size wins over `desired_inline_size`; the result is
+    /// clamped to the region's configured limits.
+    pub fn resolved_inline_size(&self, region: Region, desired_inline_size: Pixels) -> Pixels {
+        let requested = self
+            .sizes
+            .get(&region)
+            .copied()
+            .unwrap_or(desired_inline_size);
+        self.clamp_inline_size(region, requested)
+    }
+
+    /// Alias for [`RegionResizer::resolved_inline_size`].
+    pub fn inline_size(&self, region: Region, desired_inline_size: Pixels) -> Pixels {
+        self.resolved_inline_size(region, desired_inline_size)
+    }
+
+    /// Applies a dragged `size` to `region`.
+    ///
+    /// Returns the stored, clamped size, or `None` when the region is not
+    /// resizable.
+    pub fn resize_region(&mut self, region: Region, size: Pixels) -> Option<Pixels> {
+        if !self.is_resizable(region) {
+            return None;
+        }
+        let size = self.clamp_inline_size(region, size);
+        self.sizes.insert(region, size);
+        Some(size)
+    }
+
+    /// Alias for [`RegionResizer::resize_region`].
+    pub fn set_resized_inline_size(&mut self, region: Region, size: Pixels) -> Option<Pixels> {
+        self.resize_region(region, size)
+    }
+
+    /// Removes the user-selected size for `region`.
+    pub fn clear_resized_inline_size(&mut self, region: Region) -> Option<Pixels> {
+        self.sizes.remove(&region)
+    }
+
+    /// Removes all user-selected sizes while keeping region configuration.
+    pub fn clear_resized_sizes(&mut self) {
+        self.sizes.clear();
+    }
+
+    /// Returns a reusable drag handle for `region`.
+    ///
+    /// The handle reports the new inline size to `on_resize`. It uses
+    /// [`Region::resized_size_for_drag`] for edge direction, the matching
+    /// resize cursor, and GPUI `on_drag`/`on_drag_move`, so dragging keeps
+    /// working after the pointer leaves the handle. Returns `None` when the
+    /// region is disabled or is not an edge region.
+    pub fn resize_handle(
+        &self,
+        region: Region,
+        start_size: Pixels,
+        on_resize: impl Fn(Pixels, &mut Window, &mut App) + 'static,
+    ) -> Option<impl IntoElement> {
+        let edge = region.resize_edge()?;
+        if !self.is_resizable(region) {
+            return None;
+        }
+
+        let origin = self.drag_origin.clone();
+        let mouse_down_origin = origin.clone();
+        let drag_origin = origin;
+        let name = region_name(region);
+        let cursor = edge.resize_cursor();
+        let resize_limits = self.resize_config(region);
+
+        let mut handle = div()
+            .id(format!("greece-region-resize-{name}"))
+            .debug_selector(move || format!("greece-region-resize-{name}"))
+            .absolute()
+            .bg(rgb(0x8b949e).opacity(0.18))
+            .hover(|style| style.bg(rgb(0xadb5bf).opacity(0.5)))
+            .cursor(cursor)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, move |event, _, _| {
+                mouse_down_origin.set(event.position);
+            })
+            .on_drag_move(move |event: &DragMoveEvent<RegionResizeDrag>, window, cx| {
+                let drag = event.drag(cx);
+                if drag.region != region {
+                    return;
+                }
+                let origin = drag.origin.get();
+                let pointer = event.event.position;
+                let delta = match edge.axis() {
+                    gpui::Axis::Horizontal => pointer.x - origin.x,
+                    gpui::Axis::Vertical => pointer.y - origin.y,
+                };
+                let Some(size) = region.resized_size_for_drag(drag.start_size, delta) else {
+                    return;
+                };
+                on_resize(resize_limits.clamp(size), window, cx);
+            })
+            .on_drag(
+                RegionResizeDrag {
+                    region,
+                    start_size,
+                    origin: drag_origin,
+                },
+                |_, _, _, cx| cx.new(|_| Empty),
+            );
+
+        handle = match edge.axis() {
+            gpui::Axis::Horizontal => handle.top_0().bottom_0().w(Self::HANDLE_SIZE),
+            gpui::Axis::Vertical => handle.left_0().right_0().h(Self::HANDLE_SIZE),
+        };
+
+        // At zero size the outer edge is the only visible/reachable anchor.
+        handle = match region {
+            Region::Left if start_size <= px(0.0) => handle.left_0(),
+            Region::Left => handle.right_0(),
+            Region::Right if start_size <= px(0.0) => handle.right_0(),
+            Region::Right => handle.left_0(),
+            Region::Top if start_size <= px(0.0) => handle.top_0(),
+            Region::Top => handle.bottom_0(),
+            Region::Bottom if start_size <= px(0.0) => handle.bottom_0(),
+            Region::Bottom => handle.top_0(),
+            Region::Center | Region::Floating => handle,
+        };
+
+        Some(handle)
+    }
+
+    /// Alias for [`RegionResizer::resize_handle`].
+    pub fn handle(
+        &self,
+        region: Region,
+        start_size: Pixels,
+        on_resize: impl Fn(Pixels, &mut Window, &mut App) + 'static,
+    ) -> Option<impl IntoElement> {
+        self.resize_handle(region, start_size, on_resize)
+    }
+}
+
+struct RegionResizeDrag {
+    region: Region,
+    start_size: Pixels,
+    origin: Rc<Cell<Point<Pixels>>>,
+}
+
+fn region_name(region: Region) -> &'static str {
+    match region {
+        Region::Left => "left",
+        Region::Right => "right",
+        Region::Top => "top",
+        Region::Bottom => "bottom",
+        Region::Center => "center",
+        Region::Floating => "floating",
+    }
+}

@@ -3,8 +3,9 @@ use crate::layout::{GpuiContextExt, LayoutContext};
 use crate::room::{Breakpoints, Room};
 use crate::routing::{self, AnyRoute, Route, RouteKey};
 use gpui::{
-    AppContext, Context, Edges, Entity, IntoElement, Modifiers, MouseButton, Pixels, Render, Size,
-    Styled, TestAppContext, VisualTestContext, Window, div, px,
+    AnyView, AppContext, Context, Edges, Entity, IntoElement, Modifiers, MouseButton,
+    ParentElement, Pixels, Render, Size, Styled, TestAppContext, VisualTestContext, Window, div,
+    px,
 };
 use proptest::prelude::*;
 use std::any::Any;
@@ -75,6 +76,89 @@ fn behavior_room(shell: &Entity<WorkspaceShell>, visual: &mut VisualTestContext)
     visual.read(|cx| shell.read(cx).behavior_room())
 }
 
+struct ResizableCustomShell {
+    resizer: RegionResizer,
+    content: Option<AnyView>,
+}
+
+impl ResizableCustomShell {
+    fn new() -> Self {
+        Self {
+            resizer: RegionResizer::for_regions([Region::Left])
+                .region_resize(Region::Left, RegionResize::new(px(120.0), Some(px(360.0)))),
+            content: None,
+        }
+    }
+
+    fn left_size(&self) -> Pixels {
+        self.resizer.resolved_inline_size(Region::Left, px(200.0))
+    }
+}
+
+impl Render for ResizableCustomShell {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = self.left_size();
+        let shell = cx.weak_entity();
+        let handle =
+            self.resizer
+                .resize_handle(Region::Left, size, move |new_size, _window, cx| {
+                    let _ = shell.update(cx, |shell, cx| {
+                        if shell
+                            .resizer
+                            .resize_region(Region::Left, new_size)
+                            .is_some()
+                        {
+                            cx.notify();
+                        }
+                    });
+                });
+
+        let mut region = div().relative().flex_none().w(size).h_full();
+        if let Some(handle) = handle {
+            region = region.child(handle);
+        }
+
+        let mut root = div().flex().flex_row().size_full().child(region);
+        if let Some(content) = self.content.clone() {
+            root = root.child(div().flex_1().min_w_0().child(content));
+        } else {
+            root = root.child(div().flex_1().min_w_0());
+        }
+        root
+    }
+}
+
+impl Shell for ResizableCustomShell {
+    fn title_bar_options(&self, _cx: &App) -> TitleBarOptions {
+        TitleBarOptions::default()
+    }
+
+    fn footing(&self, _window: &Window, _cx: &App) -> Footing {
+        Footing::zero()
+    }
+
+    fn set_content(&mut self, view: AnyView, cx: &mut Context<Self>) {
+        self.content = Some(view);
+        cx.notify();
+    }
+
+    fn layout_context(&self, _window: &Window, _cx: &App) -> LayoutContext {
+        let left = self.left_size();
+        LayoutContext::new(
+            Room::Wide,
+            px(800.0),
+            Edges {
+                top: px(0.0),
+                right: px(0.0),
+                bottom: px(0.0),
+                left,
+            },
+            false,
+            false,
+        )
+    }
+}
+
 #[test]
 fn title_bar_options_can_keep_only_window_controls() {
     let options = TitleBarOptions::controls_only();
@@ -112,7 +196,7 @@ fn behavior_map_falls_back_to_visible() {
 #[test]
 fn resize_drag_direction_matches_the_region_edge() {
     let start = px(200.0);
-    let drag = super::workspace::resized_size_for_drag;
+    let drag = Region::resized_size_for_drag;
 
     assert_eq!(drag(Region::Left, start, px(30.0)), Some(px(230.0)));
     assert_eq!(drag(Region::Right, start, px(30.0)), Some(px(170.0)));
@@ -122,15 +206,157 @@ fn resize_drag_direction_matches_the_region_edge() {
     assert_eq!(drag(Region::Floating, start, px(30.0)), None);
 }
 
+#[test]
+fn regions_expose_their_resize_edges_and_axes() {
+    assert_eq!(Region::Left.resize_edge(), Some(RegionEdge::Left));
+    assert_eq!(Region::Right.resize_edge(), Some(RegionEdge::Right));
+    assert_eq!(Region::Top.resize_edge(), Some(RegionEdge::Top));
+    assert_eq!(Region::Bottom.resize_edge(), Some(RegionEdge::Bottom));
+    assert_eq!(Region::Center.resize_edge(), None);
+    assert_eq!(Region::Floating.resize_edge(), None);
+
+    assert_eq!(Region::Left.resize_axis(), Some(gpui::Axis::Horizontal));
+    assert_eq!(Region::Top.resize_axis(), Some(gpui::Axis::Vertical));
+    assert_eq!(Region::Center.resize_axis(), None);
+
+    assert_eq!(RegionEdge::Left.region(), Region::Left);
+    assert_eq!(RegionEdge::Bottom.region(), Region::Bottom);
+}
+
+#[test]
+fn shared_resizer_clamps_and_resolves_region_geometry() {
+    let mut resizer = RegionResizer::new()
+        .resizable(Region::Left, true)
+        .resizable(Region::Right, false)
+        .region_resize(Region::Left, RegionResize::new(px(100.0), Some(px(320.0))));
+
+    assert!(resizer.is_resizable(Region::Left));
+    assert!(!resizer.is_resizable(Region::Right));
+    assert!(!resizer.is_resizable(Region::Center));
+    assert!(!resizer.is_resizable(Region::Floating));
+
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(240.0)),
+        px(240.0)
+    );
+    assert_eq!(
+        resizer.resize_region(Region::Left, px(40.0)),
+        Some(px(100.0))
+    );
+    assert_eq!(resizer.resized_inline_size(Region::Left), Some(px(100.0)));
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(240.0)),
+        px(100.0)
+    );
+    assert_eq!(
+        resizer.resize_region(Region::Left, px(500.0)),
+        Some(px(320.0))
+    );
+    assert_eq!(resizer.resize_region(Region::Right, px(200.0)), None);
+
+    assert!(
+        resizer
+            .resize_handle(Region::Left, px(240.0), |_, _, _| {})
+            .is_some()
+    );
+    assert!(
+        resizer
+            .resize_handle(Region::Right, px(240.0), |_, _, _| {})
+            .is_none()
+    );
+
+    resizer.set_region_resize(
+        Region::Left,
+        RegionResize::default()
+            .min_inline_size(px(120.0))
+            .max_inline_size(px(300.0)),
+    );
+    // The raw user size is retained; geometry resolves it through new limits.
+    assert_eq!(resizer.resized_inline_size(Region::Left), Some(px(320.0)));
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(240.0)),
+        px(300.0)
+    );
+
+    resizer.clear_resized_inline_size(Region::Left);
+    assert_eq!(
+        resizer.resolved_inline_size(Region::Left, px(240.0)),
+        px(240.0)
+    );
+}
+
+#[test]
+fn shared_resizer_defaults_enable_only_inline_edges() {
+    let resizer = RegionResizer::new();
+    for region in [Region::Left, Region::Right, Region::Top, Region::Bottom] {
+        assert!(resizer.is_resizable(region));
+    }
+    assert!(!resizer.is_resizable(Region::Center));
+    assert!(!resizer.is_resizable(Region::Floating));
+
+    let resizer = RegionResizer::for_regions([Region::Left]);
+    assert!(resizer.is_resizable(Region::Left));
+    assert!(!resizer.is_resizable(Region::Right));
+    assert!(!resizer.is_resizable(Region::Top));
+    assert!(!resizer.is_resizable(Region::Bottom));
+
+    let resizer = RegionResizer::none();
+    assert!(!resizer.is_resizable(Region::Left));
+}
+
+#[gpui::test]
+fn custom_shell_uses_shared_region_resizer_for_geometry_and_drag(cx: &mut TestAppContext) {
+    let shell = cx.new(|_| ResizableCustomShell::new());
+    assert_eq!(shell.read_with(cx, |shell, _| shell.left_size()), px(200.0));
+
+    let window = cx.open_window(Size::new(px(900.0), px(700.0)), |_, _| {
+        ResizableCustomShell::new()
+    });
+    let shell = window.entity(cx).expect("custom shell");
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked_with_frame();
+
+    assert!(visual.debug_bounds("greece-region-resize-left").is_some());
+    drag_handle(
+        &mut visual,
+        "greece-region-resize-left",
+        gpui::point(px(60.0), px(0.0)),
+    );
+    visual.run_until_parked_with_frame();
+
+    visual.read(|cx| {
+        let shell = shell.read(cx);
+        assert_eq!(shell.left_size(), px(260.0));
+        assert_eq!(
+            shell.resizer.resized_inline_size(Region::Left),
+            Some(px(260.0))
+        );
+    });
+
+    // The shared handle clamps the size it reports to the configured limits.
+    drag_handle(
+        &mut visual,
+        "greece-region-resize-left",
+        gpui::point(px(400.0), px(0.0)),
+    );
+    visual.run_until_parked_with_frame();
+    visual.read(|cx| {
+        let shell = shell.read(cx);
+        assert_eq!(shell.left_size(), px(360.0));
+        assert_eq!(
+            shell.resizer.resized_inline_size(Region::Left),
+            Some(px(360.0))
+        );
+    });
+}
+
 #[gpui::test]
 fn resize_handles_require_visible_resizable_inline_regions(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let shell = WorkspaceShell::new()
             .region(Region::Left, panel(cx).inline_size(px(240.0)))
-            .region(
-                Region::Right,
-                panel(cx).inline_size(px(240.0)).resizable(false),
-            )
+            .resizable(Region::Right, false)
+            .region(Region::Right, panel(cx).inline_size(px(240.0)))
             .region(Region::Top, panel(cx).inline_size(px(120.0)))
             .region(Region::Bottom, panel(cx).inline_size(px(120.0)))
             .region(Region::Center, panel(cx))
@@ -767,13 +993,8 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
 
     let shell = cx.update(|cx| {
         WorkspaceShell::new()
-            .region(
-                Region::Left,
-                panel(cx)
-                    .inline_size(px(240.0))
-                    .min_inline_size(px(100.0))
-                    .max_inline_size(px(320.0)),
-            )
+            .region(Region::Left, panel(cx).inline_size(px(240.0)))
+            .region_resize(Region::Left, RegionResize::new(px(100.0), Some(px(320.0))))
             .content(cx.new(|_| TestPanel))
     });
     let window = cx.open_window(Size::new(px(1000.0), px(800.0)), |_, _| shell);
@@ -782,7 +1003,10 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
 
     shell.update(&mut visual, |shell, cx| {
-        assert_eq!(shell.resize_region(Region::Left, px(50.0)), Some(px(100.0)));
+        assert_eq!(
+            shell.resizer_mut().resize_region(Region::Left, px(50.0)),
+            Some(px(100.0))
+        );
         cx.notify();
     });
     visual.run_until_parked_with_frame();
@@ -792,7 +1016,7 @@ fn resized_regions_are_clamped_and_drive_layout(cx: &mut TestAppContext) {
 
     shell.update(&mut visual, |shell, cx| {
         assert_eq!(
-            shell.resize_region(Region::Left, px(500.0)),
+            shell.resizer_mut().resize_region(Region::Left, px(500.0)),
             Some(px(320.0))
         );
         cx.notify();
@@ -857,18 +1081,18 @@ fn zero_sized_visible_region_keeps_a_resize_handle(cx: &mut TestAppContext) {
 fn resized_sizes_survive_screen_override_changes(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let override_left = cx.update(|cx| {
-        panel(cx)
-            .inline_size(px(96.0))
-            .min_inline_size(px(100.0))
-            .max_inline_size(px(300.0))
-    });
-    let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+    let override_left = cx.update(|cx| panel(cx).inline_size(px(96.0)));
+    let (shell, mut visual) = test_shell(
+        1000.0,
+        220.0,
+        |shell| shell.region_resize(Region::Left, RegionResize::new(px(100.0), Some(px(320.0)))),
+        cx,
+    );
     visual.run_until_parked_with_frame();
 
     shell.update(&mut visual, |shell, cx| {
         assert_eq!(
-            shell.resize_region(Region::Left, px(320.0)),
+            shell.resizer_mut().resize_region(Region::Left, px(320.0)),
             Some(px(320.0))
         );
         cx.notify();
@@ -880,10 +1104,11 @@ fn resized_sizes_survive_screen_override_changes(cx: &mut TestAppContext) {
         shell.set_region_overrides(RegionOverrides::new().set(Region::Left, override_left), cx);
     });
     visual.run_until_parked_with_frame();
-    // The override clamps the same stored size to its own maximum.
+    // Resize state belongs to the shell, not to the replaced panel. The
+    // override's smaller desired size does not discard the user's choice.
     let layout = read_layout(&mut visual);
-    assert_eq!(layout.safe_insets.left, px(300.0));
-    assert_eq!(layout.content_width, px(700.0));
+    assert_eq!(layout.safe_insets.left, px(320.0));
+    assert_eq!(layout.content_width, px(680.0));
     assert_eq!(
         visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
         Some(px(320.0))

@@ -164,33 +164,44 @@ enum AppRoute {
 
             <section class="doc-section" id="panel">
                 <h2>Panel</h2>
-                <p>A <code>Panel</code> wraps any GPUI entity that implements <code>Render</code>. It also carries the panel's desired inline size, open state, and resize constraints:</p>
+                <p>A <code>Panel</code> wraps any GPUI entity that implements <code>Render</code>. It carries the panel's desired inline size and open state:</p>
                 <pre><code>let sidebar = cx.new(|_| Sidebar);
 let panel = Panel::new(sidebar)
     .inline_size(px(220.0))
-    .min_inline_size(px(160.0))
-    .max_inline_size(px(360.0))
     .open(true);</code></pre>
-                <p>The default inline size is 240 logical pixels, the minimum is 0, the maximum is unbounded, and panels start open and resizable. <code>WorkspaceShell::set_panel_open</code> changes the open state, and <code>toggle_panel</code> flips it and returns the new value. Panel open and close transitions animate layout width through a spring, so sibling content reflows.</p>
-                <p>Use <code>.resizable(false)</code> for a fixed-size panel that should not show a resize handle. Use <code>.min_inline_size(px(...))</code> and <code>.max_inline_size(px(...))</code> to bound dragging; pass <code>None</code> to <code>max_inline_size</code> to remove a previously configured maximum.</p>
+                <p>The default inline size is 240 logical pixels, and panels start open. <code>WorkspaceShell::set_panel_open</code> changes the open state, and <code>toggle_panel</code> flips it and returns the new value. Panel open and close transitions animate layout width through a spring, so sibling content reflows.</p>
+                <p>Resize behavior is configured on the shell, not on the panel. That keeps <code>Panel</code> focused on its view and open state, and lets any shell reuse the same resize policy.</p>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/panel.rs">Panel source</a></p>
             </section>
 
             <section class="doc-section" id="resizable-regions">
                 <h2>Resizable regions</h2>
-                <p>Effective Left, Right, Top, and Bottom regions show a thin drag handle when their behavior is <code>RegionBehavior::Visible</code>. Left and Right handles resize width; Top and Bottom handles resize height. The handles use horizontal or vertical resize cursors and continue tracking the pointer after it leaves the handle.</p>
-                <p>Only visible inline regions get handles. Overlay, Hidden, Collapsed, Center, and Floating regions do not. A panel can also opt out with <code>.resizable(false)</code>.</p>
-                <pre><code>Panel::new(sidebar)
-    .inline_size(px(220.0))
-    .min_inline_size(px(160.0))
-    .max_inline_size(px(360.0));
-
-// Fixed-size panel: no resize handle.
-Panel::new(inspector)
-    .inline_size(px(280.0))
-    .resizable(false);</code></pre>
-                <p><code>WorkspaceShell</code> stores each resized size by region. Geometry, <code>content_width</code>, <code>safe_insets</code>, <code>LayoutContext</code>, panel springs, and rendering all use the resized size. Sizes stay stable across frames and across screen or region-override changes on the same shell, and are clamped to the panel's minimum and maximum, never below zero.</p>
-                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/workspace.rs">WorkspaceShell resize source</a></p>
+                <p><code>WorkspaceShell</code> owns a shared <code>RegionResizer</code>. Left, Right, Top, and Bottom are resizable by default when their effective behavior is <code>RegionBehavior::Visible</code> and their panel is open. Left and Right handles resize width; Top and Bottom handles resize height. The handles use horizontal or vertical resize cursors and continue tracking the pointer after it leaves the handle.</p>
+                <p>Only visible inline regions get handles. Overlay, Hidden, Collapsed, Center, and Floating regions do not. Declare shell-level resize policy with <code>resizable</code>, and use <code>region_resize</code> for optional limits:</p>
+                <pre><code>let shell = WorkspaceShell::new()
+    .region(
+        Region::Left,
+        Panel::new(sidebar).inline_size(px(220.0)),
+    )
+    .resizable(Region::Left, true)
+    .region_resize(
+        Region::Left,
+        RegionResize::new(px(160.0), Some(px(360.0))),
+    )
+    // Fixed-size region: no resize handle.
+    .resizable(Region::Right, false);</code></pre>
+                <p><code>RegionResizer</code> stores each resized size by region, independent of the effective panel map. Geometry, <code>content_width</code>, <code>safe_insets</code>, <code>LayoutContext</code>, panel springs, and rendering all use the resolved size. Sizes stay stable across frames and across screen or region-override changes on the same shell, and are clamped to the configured minimum and maximum, never below zero.</p>
+                <p>Custom shells can use the same type without <code>WorkspaceShell</code>: declare regions with <code>RegionResizer::for_regions</code>, read <code>resolved_inline_size</code>, and place the element returned by <code>resize_handle</code>. The callback receives the new size and can update the shell's resizer and request a frame.</p>
+                <pre><code>let mut resizer = RegionResizer::for_regions([Region::Left]);
+resizer.set_region_resize(
+    Region::Left,
+    RegionResize::new(px(160.0), Some(px(360.0))),
+);
+let size = resizer.resolved_inline_size(Region::Left, px(220.0));
+let handle = resizer.resize_handle(Region::Left, size, |new_size, _, _| {
+    // Store new_size in the shell's RegionResizer.
+});</code></pre>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/resizer.rs">RegionResizer source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/region.rs">Region resize semantics</a></p>
             </section>
 
             <section class="doc-section" id="region-behavior">
@@ -260,8 +271,8 @@ let can_go_back = layout.can_go_back;</code></pre>
     AppContext, Context, IntoElement, ParentElement, Render, Window, div, px,
 };
 use greece::{
-    App, BehaviorMap, Panel, Region, RegionBehavior, RegionOverrides, Room, Screen,
-    WorkspaceShell,
+    App, BehaviorMap, Panel, Region, RegionBehavior, RegionOverrides, RegionResize, Room,
+    Screen, WorkspaceShell,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
@@ -298,10 +309,7 @@ impl Screen for HomeScreen {
         let inspector = cx.new(|_| Inspector);
         RegionOverrides::new().set(
             Region::Right,
-            Panel::new(inspector)
-                .inline_size(px(260.0))
-                .min_inline_size(px(200.0))
-                .max_inline_size(px(420.0)),
+            Panel::new(inspector).inline_size(px(260.0)),
         )
     }
 }
@@ -344,12 +352,19 @@ fn main() {
             let sidebar = cx.new(|_| Sidebar);
             WorkspaceShell::new()
                 .behaviors(behaviors)
+                .resizable(Region::Left, true)
+                .region_resize(
+                    Region::Left,
+                    RegionResize::new(px(180.0), Some(px(360.0))),
+                )
+                .resizable(Region::Right, true)
+                .region_resize(
+                    Region::Right,
+                    RegionResize::new(px(200.0), Some(px(420.0))),
+                )
                 .region(
                     Region::Left,
-                    Panel::new(sidebar)
-                        .inline_size(px(220.0))
-                        .min_inline_size(px(180.0))
-                        .max_inline_size(px(360.0)),
+                    Panel::new(sidebar).inline_size(px(220.0)),
                 )
         })
         .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())

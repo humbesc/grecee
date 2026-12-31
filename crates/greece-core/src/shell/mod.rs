@@ -13,6 +13,7 @@ mod identity;
 mod overrides;
 mod panel;
 mod region;
+mod resizer;
 mod workspace;
 
 #[cfg(test)]
@@ -22,7 +23,8 @@ pub use fullscreen::FullscreenShell;
 pub use identity::{Footing, ShellId, TitleBarOptions};
 pub use overrides::RegionOverrides;
 pub use panel::{Panel, PanelSpring};
-pub use region::{BehaviorMap, Region, RegionBehavior, RegionGeometry, ShellGeometry};
+pub use region::{BehaviorMap, Region, RegionBehavior, RegionEdge, RegionGeometry, ShellGeometry};
+pub use resizer::{RegionResize, RegionResizer, clamp_inline_size};
 pub use workspace::WorkspaceShell;
 
 use crate::layout::LayoutContext;
