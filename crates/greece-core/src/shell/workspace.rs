@@ -74,6 +74,7 @@ pub struct WorkspaceShell {
     behaviors: BehaviorMap,
     content: Option<AnyView>,
     title_bar: TitleBarOptions,
+    title_bar_content: Option<AnyView>,
     footing: Footing,
     breakpoints: Breakpoints,
     spring: PanelSpring,
@@ -137,6 +138,7 @@ impl WorkspaceShell {
             behaviors,
             content: None,
             title_bar: TitleBarOptions::default(),
+            title_bar_content: None,
             footing: Footing::zero(),
             breakpoints: Breakpoints::default(),
             spring: PanelSpring::default(),
@@ -530,6 +532,12 @@ impl WorkspaceShell {
     /// Sets title bar options.
     pub fn with_title_bar_options(mut self, options: TitleBarOptions) -> Self {
         self.title_bar = options;
+        self
+    }
+
+    /// Sets title bar custom content.
+    pub fn with_tittle_bar_content(mut self, content: impl Into<AnyView>) -> Self {
+        self.title_bar_content = Some(content.into());
         self
     }
 
@@ -1760,6 +1768,10 @@ impl Render for WorkspaceShell {
 impl Shell for WorkspaceShell {
     fn title_bar_options(&self, _cx: &App) -> TitleBarOptions {
         self.title_bar
+    }
+
+    fn title_bar_content(&self, cx: &App) -> Option<AnyView> {
+        self.title_bar_content.clone()
     }
 
     fn footing(&self, _window: &Window, _cx: &App) -> Footing {
