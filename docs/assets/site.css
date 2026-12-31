@@ -448,6 +448,33 @@ td code {
     font-size: 0.9rem;
 }
 
+.tutorial-pager {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 28px;
+}
+
+.tutorial-pager a {
+    flex: 1 1 220px;
+    padding: 13px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.tutorial-pager a:hover {
+    border-color: #9fb3c8;
+    box-shadow: var(--shadow);
+}
+
+.tutorial-pager .tutorial-next {
+    text-align: right;
+}
+
 .link-card {
     color: inherit;
     text-decoration: none;
@@ -704,6 +731,14 @@ td code {
 
     .footer-inner {
         flex-direction: column;
+    }
+
+    .tutorial-pager {
+        flex-direction: column;
+    }
+
+    .tutorial-pager .tutorial-next {
+        text-align: left;
     }
 }
 

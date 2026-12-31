@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Step-by-step tutorials for building Greece applications: a basic typed-route app, then responsive shells with panels and fullscreen screens.">
+    <title>Tutorials - Greece documentation</title>
+    <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../">User guide</a>
+                <a href="./" aria-current="page">Tutorials</a>
+                <a href="../maintainers/">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Learn by building</p>
+            <h1>Greece tutorials</h1>
+            <p class="lede">Two short tutorials take you from an empty Cargo project to an app with typed routes, a responsive panel, and a fullscreen screen.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="basic-app/">Start with Basic App</a>
+                <a class="button" href="shells/">Jump to Shells</a>
+            </div>
+            <span class="version">Tutorial 1: Basic App &middot; Tutorial 2: Shells</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Tutorials</strong>
+            <nav>
+                <a href="#overview">Overview</a>
+                <a href="basic-app/">1. Basic App</a>
+                <a href="shells/">2. Shells</a>
+                <a href="#next-steps">Next steps</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <section class="doc-section" id="overview">
+                <h2>Two tutorials, one small app</h2>
+                <p>The tutorials build on each other. Start with <strong>Basic App</strong> if you are new to Greece. It creates one typed route, one screen, and a native window. <strong>Shells</strong> then adds a left panel, a fullscreen route, and responsive region behavior.</p>
+                <div class="cards">
+                    <a class="card link-card" href="basic-app/">
+                        <p><strong>Tutorial 1</strong></p>
+                        <h3>Basic App</h3>
+                        <p>Add the Cargo dependencies, declare a route, implement a Screen, and run the App builder.</p>
+                    </a>
+                    <a class="card link-card" href="shells/">
+                        <p><strong>Tutorial 2</strong></p>
+                        <h3>Shells</h3>
+                        <p>Compose WorkspaceShell and FullscreenShell, create panels with shell_with, and read content-area rooms.</p>
+                    </a>
+                </div>
+                <h3>Before you start</h3>
+                <ul>
+                    <li>A recent Rust toolchain with edition 2024 support and Cargo.</li>
+                    <li>Network access to fetch Greece and sonorahq/gpui from GitHub.</li>
+                    <li>A desktop session for the final <code>cargo run</code> step. The code also builds in headless environments.</li>
+                </ul>
+                <div class="callout neutral">
+                    <p>The examples use only the public Greece API. They do not call <code>gpui_platform</code>, and they import GPUI types through <code>greece::gpui</code>.</p>
+                </div>
+            </section>
+
+            <section class="doc-section" id="next-steps">
+                <h2>Next steps</h2>
+                <p>After the tutorials, use the <a href="../#routing">user guide</a> for routing, stores, dialogs, toasts, motion, themes, localization, and UI components. The <a href="../maintainers/">maintainer guides</a> describe the runtime internals.</p>
+                <nav class="tutorial-pager" aria-label="Tutorial navigation">
+                    <a class="tutorial-prev" href="../">&larr; User guide</a>
+                    <a class="tutorial-next" href="basic-app/">Start Basic App &rarr;</a>
+                </nav>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Greece tutorials</p>
+            <div class="footer-links">
+                <a href="../">User guide</a>
+                <a href="basic-app/">Basic App</a>
+                <a href="shells/">Shells</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>
