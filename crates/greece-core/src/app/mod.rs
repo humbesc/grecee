@@ -21,6 +21,7 @@ pub use config::{
 pub use root::{Root, RootHandle, destroy_screen};
 pub use shell::{AnyShell, EmptyScreen, IoHandle, OverlayStack, ShellHandle, ToastLayer};
 
+use crate::app::config::DEFAULT_BOUNDS_SIZE;
 use crate::io::Io;
 use crate::layout;
 use crate::nav::{self, NavRegistry};
@@ -35,7 +36,7 @@ use crate::store::{self, Store, StoreDef};
 use crate::toast::{self};
 use gpui::{
     AnyView, App as GpuiApp, AppContext, Bounds, Context, Global, Pixels, SharedString, Size,
-    TaskExt, WindowBounds, WindowOptions, px, size,
+    TaskExt, WindowBounds, WindowOptions,
 };
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
@@ -526,7 +527,7 @@ impl App {
                 ..Default::default()
             })
         };
-        let bounds = Bounds::centered(None, size(px(960.0), px(640.0)), cx);
+        let bounds = Bounds::centered(None, DEFAULT_BOUNDS_SIZE, cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar,

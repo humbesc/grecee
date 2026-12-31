@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLock};
 
 /// The default window minimum size in logical pixels.
 pub const DEFAULT_MIN_SIZE: Size<Pixels> = size(px(480.0), px(400.0));
+pub const DEFAULT_BOUNDS_SIZE: Size<Pixels> = size(px(960.0), px(640.0));
 /// Application-level paths and settings exposed for later wiring.
 #[derive(Clone, Debug, Default)]
 pub struct AppConfig {

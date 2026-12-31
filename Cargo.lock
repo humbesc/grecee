@@ -2404,6 +2404,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "greece-macros",
+ "greece-ui",
  "log",
  "proptest",
  "tokio",

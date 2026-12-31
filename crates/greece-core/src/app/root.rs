@@ -8,11 +8,12 @@ use crate::shell::{RegionOverrides, ShellId, TitleBarOptions};
 use crate::store::{self};
 use crate::toast::{self, ToastStack};
 use gpui::{
-    AnyView, App as GpuiApp, Context, CursorStyle, Decorations, Entity, EntityId, Global,
+    AnyView, App as GpuiApp, Context, CursorStyle, Decorations, Entity, EntityId, Global, Hsla,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, ResizeEdge,
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window, WindowButton,
     WindowControlArea, WindowControls, div, px, rgb,
 };
+use greece_ui::{Container, ThemeContextExt};
 use std::any::TypeId;
 use std::collections::HashMap;
 
@@ -179,7 +180,13 @@ pub(super) fn window_control_available(button: WindowButton, controls: WindowCon
     }
 }
 
-fn window_button(button: WindowButton) -> impl IntoElement {
+fn window_button(
+    button: WindowButton,
+    fg: Hsla,
+    hover_bg: Hsla,
+    active_bg: Hsla,
+    cx: &GpuiApp,
+) -> impl IntoElement {
     let label = match button {
         WindowButton::Minimize => "\u{2013}",
         WindowButton::Maximize => "\u{25a1}",
@@ -200,10 +207,11 @@ fn window_button(button: WindowButton) -> impl IntoElement {
         .flex_none()
         .items_center()
         .justify_center()
-        .text_size(px(15.0))
-        .text_color(rgb(0xe8e8ed))
+        .text_size(px(cx.theme().metrics.font_size_md))
+        .text_color(fg)
         .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x3a3a44)))
+        .hover(|style| style.bg(hover_bg))
+        .active(|style| style.bg(active_bg))
         .window_control_area(control_area)
         .on_click(move |_, window, _| match button {
             WindowButton::Minimize => window.minimize_window(),
@@ -225,16 +233,29 @@ pub(super) fn available_window_buttons(
     .filter(move |button| window_control_available(*button, controls))
 }
 
-fn window_controls_row(controls: WindowControls) -> impl IntoElement {
-    let mut buttons = div().flex().flex_row().flex_none().h_full();
+fn window_controls_row(
+    controls: WindowControls,
+    fg: Hsla,
+    hover_bg: Hsla,
+    active_bg: Hsla,
+    cx: &GpuiApp,
+) -> impl IntoElement {
+    let mut buttons = Container::row().flex_none().h_full();
+
     for button in available_window_buttons(controls) {
-        buttons = buttons.child(window_button(button));
+        buttons = buttons.child(window_button(button, fg, hover_bg, active_bg, cx));
     }
     buttons
 }
 
-fn controls_only_overlay(options: TitleBarOptions, controls: WindowControls) -> impl IntoElement {
+fn controls_only_overlay(
+    options: TitleBarOptions,
+    controls: WindowControls,
+    cx: &GpuiApp,
+) -> impl IntoElement {
+    let theme = cx.theme();
     let width = TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count();
+
     div()
         .debug_selector(|| "greece-controls-only".to_string())
         .absolute()
@@ -245,14 +266,24 @@ fn controls_only_overlay(options: TitleBarOptions, controls: WindowControls) -> 
         .flex()
         .flex_row()
         .items_center()
-        .child(window_controls_row(controls))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(window_controls_row(
+            controls,
+            theme.text_primary,
+            theme.surface_hover,
+            theme.surface_active,
+            cx,
+        ))
 }
 
 fn client_title_bar(
     title: SharedString,
+    custom: Option<AnyView>,
     options: TitleBarOptions,
     controls: WindowControls,
+    cx: &GpuiApp,
 ) -> impl IntoElement {
+    let theme = cx.theme();
     let drag_region = div()
         .id("greece-titlebar-drag")
         .debug_selector(|| "greece-titlebar-drag".to_string())
@@ -261,30 +292,61 @@ fn client_title_bar(
         .flex()
         .items_center()
         .overflow_hidden()
-        .px(px(12.0))
+        .px(theme.metrics.spacing_px(3))
         .window_control_area(WindowControlArea::Drag)
         .on_mouse_down(MouseButton::Left, |_, window, _| {
             window.start_window_move();
         })
+        .on_mouse_down(MouseButton::Left, |event, window, _| {
+            if event.click_count == 2 {
+                window.titlebar_double_click();
+            }
+        })
         .child(title);
 
-    let mut bar = div()
-        .debug_selector(|| "greece-titlebar".to_string())
+    let mut bar = Container::row()
         .absolute()
         .top_0()
         .left_0()
         .right_0()
         .h(client_title_bar_height(options))
-        .flex()
-        .flex_row()
         .items_center()
-        .bg(rgb(0x24242b))
-        .text_size(px(12.0))
-        .text_color(rgb(0xe8e8ed))
+        .bg(theme.surface)
+        .border_b(px(theme.metrics.border_width))
+        .border_color(theme.border)
+        .text_size(px(theme.metrics.font_size_sm))
+        .text_color(theme.text_primary)
         .child(drag_region);
 
+    if let Some(custom_view) = custom {
+        bar = bar.child(
+            div()
+                .flex_none()
+                .h_full()
+                .flex()
+                .items_center()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation();
+                })
+                .child(
+                    Container::row()
+                        .h_full()
+                        .items_center()
+                        .gap(theme.metrics.spacing_px(1))
+                        .px(theme.metrics.spacing_px(1))
+                        .child(custom_view),
+                ),
+        )
+    }
+
     if !options.integrated_controls {
-        bar = bar.child(window_controls_row(controls));
+        bar = bar.child(window_controls_row(
+            controls,
+            theme.text_primary,
+            theme.surface_hover,
+            theme.surface_active,
+            cx,
+        ));
     }
 
     bar
@@ -565,6 +627,7 @@ impl Render for Root {
         let title_bar_options = self.title_bar_options(cx);
         let decorations = window.window_decorations();
         let show_client_title_bar = client_title_bar_visible(decorations, title_bar_options);
+
         let content_top = if show_client_title_bar {
             client_title_bar_height(title_bar_options)
         } else {
@@ -593,10 +656,17 @@ impl Render for Root {
             } else {
                 SharedString::from(platform_title)
             };
+            let custom_title_bar = self
+                .shells
+                .get(&self.active_shell())
+                .and_then(|shell| shell.title_bar_content(cx));
+
             root = root.child(client_title_bar(
                 title,
+                custom_title_bar,
                 title_bar_options,
                 window.window_controls(),
+                cx,
             ));
         }
 
@@ -634,6 +704,7 @@ impl Render for Root {
             root = root.child(controls_only_overlay(
                 title_bar_options,
                 window.window_controls(),
+                cx,
             ));
         }
 

@@ -46,6 +46,11 @@ pub trait Shell: Render {
     /// Chrome options drawn above this shell.
     fn title_bar_options(&self, cx: &App) -> TitleBarOptions;
 
+    fn title_bar_content(&self, cx: &App) -> Option<AnyView> {
+        let _ = cx;
+        None
+    }
+
     /// Reserved band at the foot of the shell.
     fn footing(&self, window: &Window, cx: &App) -> Footing;
 

@@ -49,6 +49,10 @@ pub trait AnyShell: 'static {
     }
     /// Chrome options for the window title bar.
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions;
+
+    fn title_bar_content(&self, _cx: &GpuiApp) -> Option<AnyView> {
+        None
+    }
     /// Reserved band at the foot of the shell.
     fn footing(&self, window: &Window, cx: &GpuiApp) -> Footing;
     /// Current shell geometry and navigation state.
@@ -116,6 +120,10 @@ impl<S: Shell> AnyShell for ShellHandle<S> {
 
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions {
         self.entity.read(cx).title_bar_options(cx)
+    }
+
+    fn title_bar_content(&self, cx: &GpuiApp) -> Option<AnyView> {
+        self.entity.read(cx).title_bar_content(cx)
     }
 
     fn footing(&self, window: &Window, cx: &GpuiApp) -> Footing {

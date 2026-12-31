@@ -12,6 +12,7 @@ gpui_platform.workspace = true
 tokio.workspace = true
 futures.workspace = true
 log.workspace = true
+greece-ui.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
