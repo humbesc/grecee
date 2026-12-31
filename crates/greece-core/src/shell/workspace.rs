@@ -169,10 +169,10 @@ impl WorkspaceShell {
 
     /// Returns true when `region` should show a drag handle at `room`.
     ///
-    /// Handles belong to effective, open regions that the shell declared
-    /// resizable and whose current behavior is [`RegionBehavior::Visible`].
-    /// Overlay, Hidden, Collapsed, Center, and Floating regions never get a
-    /// handle.
+    /// Handles belong to effective, open edge regions that the shell declared
+    /// resizable and whose current behavior is [`RegionBehavior::Visible`] or
+    /// [`RegionBehavior::Overlay`]. Hidden, Collapsed, Center, and Floating
+    /// regions never get a handle.
     pub(super) fn resize_handle_visible(&self, region: Region, room: Room) -> bool {
         let Some(panel) = self.regions.get(&region) else {
             return false;
@@ -180,7 +180,10 @@ impl WorkspaceShell {
         if !self.resizer.is_resizable(region) || !panel.is_open() {
             return false;
         }
-        self.behaviors.get(region, room) == RegionBehavior::Visible
+        matches!(
+            self.behaviors.get(region, room),
+            RegionBehavior::Visible | RegionBehavior::Overlay
+        )
     }
 
     /// Applies a dragged size to `region`, clamped to the shell-level limits.
@@ -648,7 +651,17 @@ impl WorkspaceShell {
             })
     }
 
-    fn render_overlay_region(&self, region: Region) -> Option<impl IntoElement> {
+    /// Renders an overlay at its resolved resized size.
+    ///
+    /// Overlay regions share the same resize handles as inline regions. The
+    /// shared handle places itself on the inner edge (Right for Left, Left for
+    /// Right, Bottom for Top, Top for Bottom), inside the overlay wrapper and
+    /// above the panel content so the overlay can be dragged back to inline.
+    fn render_overlay_region(
+        &self,
+        region: Region,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
         let panel = self.regions.get(&region)?;
         let behavior = self.behaviors.get(region, self.room);
         if behavior.is_hidden() || !behavior.is_overlay() || !panel.is_open() {
@@ -656,11 +669,12 @@ impl WorkspaceShell {
         }
 
         let size = self.current_overlay_size(region);
-        if size <= px(0.0) {
+        let show_handle = self.resize_handle_visible(region, self.room);
+        if size <= px(0.0) && !show_handle {
             return None;
         }
 
-        let mut element = div().absolute().overflow_hidden();
+        let mut element = div().absolute();
         element = match region {
             Region::Left => element.left_0().top_0().bottom_0().w(size),
             Region::Right => element.right_0().top_0().bottom_0().w(size),
@@ -668,7 +682,20 @@ impl WorkspaceShell {
             Region::Bottom => element.left_0().right_0().bottom_0().h(size),
             Region::Center | Region::Floating => element.inset_0(),
         };
-        Some(element.child(panel.view().clone()))
+        // Clip panel content to the overlay, but keep the wrapper's overflow
+        // visible so a zero-sized overlay still exposes its resize handle.
+        let content = div()
+            .size_full()
+            .overflow_hidden()
+            .child(panel.view().clone());
+        // Paint the handle after the panel so it sits above panel content.
+        element = element.child(content);
+        if show_handle {
+            if let Some(handle) = self.render_resize_handle(region, size, cx) {
+                element = element.child(handle);
+            }
+        }
+        Some(element)
     }
 
     fn render_floating(&self) -> Option<impl IntoElement> {
@@ -714,10 +741,10 @@ impl Render for WorkspaceShell {
         if let Some(right) = self.render_inline_region(Region::Right, cx) {
             middle = middle.child(right);
         }
-        if let Some(left) = self.render_overlay_region(Region::Left) {
+        if let Some(left) = self.render_overlay_region(Region::Left, cx) {
             middle = middle.child(left);
         }
-        if let Some(right) = self.render_overlay_region(Region::Right) {
+        if let Some(right) = self.render_overlay_region(Region::Right, cx) {
             middle = middle.child(right);
         }
 
@@ -729,10 +756,10 @@ impl Render for WorkspaceShell {
         if let Some(bottom) = self.render_inline_region(Region::Bottom, cx) {
             root = root.child(bottom);
         }
-        if let Some(top) = self.render_overlay_region(Region::Top) {
+        if let Some(top) = self.render_overlay_region(Region::Top, cx) {
             root = root.child(top);
         }
-        if let Some(bottom) = self.render_overlay_region(Region::Bottom) {
+        if let Some(bottom) = self.render_overlay_region(Region::Bottom, cx) {
             root = root.child(bottom);
         }
         if let Some(floating) = self.render_floating() {

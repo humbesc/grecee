@@ -351,7 +351,7 @@ fn custom_shell_uses_shared_region_resizer_for_geometry_and_drag(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn resize_handles_require_visible_resizable_inline_regions(cx: &mut TestAppContext) {
+fn resize_handles_include_visible_and_overlay_edge_regions(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let shell = WorkspaceShell::new()
             .region(Region::Left, panel(cx).inline_size(px(240.0)))
@@ -368,10 +368,12 @@ fn resize_handles_require_visible_resizable_inline_regions(cx: &mut TestAppConte
                 RegionBehavior::Collapsed(px(48.0)),
             )
             .behavior(Region::Left, Room::Wide, RegionBehavior::Visible)
-            .behavior(Region::Left, Room::Spacious, RegionBehavior::Hidden);
+            .behavior(Region::Left, Room::Spacious, RegionBehavior::Hidden)
+            .behavior(Region::Center, Room::Wide, RegionBehavior::Overlay)
+            .behavior(Region::Floating, Room::Wide, RegionBehavior::Overlay);
 
         assert!(shell.resize_handle_visible(Region::Left, Room::Wide));
-        assert!(!shell.resize_handle_visible(Region::Left, Room::Narrow));
+        assert!(shell.resize_handle_visible(Region::Left, Room::Narrow));
         assert!(!shell.resize_handle_visible(Region::Left, Room::Regular));
         assert!(!shell.resize_handle_visible(Region::Left, Room::Spacious));
         assert!(!shell.resize_handle_visible(Region::Right, Room::Wide));
@@ -1218,6 +1220,186 @@ fn resize_drag_continues_after_layout_rerender(cx: &mut TestAppContext) {
     visual.run_until_parked_with_frame();
 
     assert_eq!(read_layout(&mut visual).safe_insets.left, px(340.0));
+}
+
+#[gpui::test]
+fn overlay_handle_stays_during_drag_and_can_return_inline(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(
+        1000.0,
+        220.0,
+        |shell| shell.behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay),
+        cx,
+    );
+    visual.run_until_parked_with_frame();
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
+
+    let handle = visual
+        .debug_bounds("greece-region-resize-left")
+        .expect("visible left region has a resize handle");
+    let start = handle.center();
+    let overlay_point = gpui::point(start.x + px(400.0), start.y);
+
+    visual.simulate_mouse_move(start, None, Modifiers::none());
+    visual.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    visual.simulate_mouse_move(overlay_point, MouseButton::Left, Modifiers::none());
+    visual.simulate_mouse_move(overlay_point, MouseButton::Left, Modifiers::none());
+    visual.run_until_parked_with_frame();
+
+    // The large size leaves too little content for the current room. The
+    // region becomes an overlay, but its handle and active drag survive.
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
+        Some(px(620.0))
+    );
+    assert!(visual.debug_bounds("greece-region-resize-left").is_some());
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(0.0));
+    assert_eq!(layout.content_width, px(1000.0));
+
+    // Keep the same mouse drag active while moving the overlay back to an
+    // inline size. The handle is rebuilt, but the drag payload is not lost.
+    let inline_point = gpui::point(start.x + px(120.0), start.y);
+    visual.simulate_mouse_move(inline_point, MouseButton::Left, Modifiers::none());
+    visual.simulate_mouse_move(inline_point, MouseButton::Left, Modifiers::none());
+    visual.run_until_parked_with_frame();
+
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
+        Some(px(340.0))
+    );
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(340.0));
+    assert_eq!(layout.content_width, px(660.0));
+    assert!(visual.debug_bounds("greece-region-resize-left").is_some());
+
+    visual.simulate_mouse_up(inline_point, MouseButton::Left, Modifiers::none());
+}
+
+#[gpui::test]
+fn overlay_handle_can_drag_an_initially_overlaid_region_inline(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(
+        640.0,
+        220.0,
+        |shell| shell.behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay),
+        cx,
+    );
+    visual.run_until_parked_with_frame();
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+    assert!(visual.debug_bounds("greece-region-resize-left").is_some());
+
+    drag_handle(
+        &mut visual,
+        "greece-region-resize-left",
+        gpui::point(px(-100.0), px(0.0)),
+    );
+    visual.run_until_parked_with_frame();
+
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Visible);
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
+        Some(px(120.0))
+    );
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.safe_insets.left, px(120.0));
+    assert_eq!(layout.content_width, px(520.0));
+    assert!(visual.debug_bounds("greece-region-resize-left").is_some());
+}
+
+#[gpui::test]
+fn zero_sized_overlay_keeps_a_resize_handle(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(
+        400.0,
+        220.0,
+        |shell| shell.behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay),
+        cx,
+    );
+    visual.run_until_parked_with_frame();
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+
+    drag_handle(
+        &mut visual,
+        "greece-region-resize-left",
+        gpui::point(px(-300.0), px(0.0)),
+    );
+    visual.run_until_parked_with_frame();
+
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
+        Some(px(0.0))
+    );
+    assert!(visual.debug_bounds("greece-region-resize-left").is_some());
+
+    drag_handle(
+        &mut visual,
+        "greece-region-resize-left",
+        gpui::point(px(100.0), px(0.0)),
+    );
+    visual.run_until_parked_with_frame();
+
+    assert_eq!(left_behavior(&shell, &mut visual), RegionBehavior::Overlay);
+    assert_eq!(
+        visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left)),
+        Some(px(100.0))
+    );
+    assert!(visual.debug_bounds("greece-region-resize-left").is_some());
+}
+
+#[gpui::test]
+fn overlay_handles_sit_on_inner_edges_for_all_edge_regions(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| {
+        let mut behaviors = BehaviorMap::new();
+        for region in [Region::Left, Region::Right, Region::Top, Region::Bottom] {
+            for room in ROOMS {
+                behaviors.set(region, room, RegionBehavior::Overlay);
+            }
+        }
+
+        WorkspaceShell::new()
+            .region(Region::Left, panel(cx).inline_size(px(200.0)))
+            .region(Region::Right, panel(cx).inline_size(px(180.0)))
+            .region(Region::Top, panel(cx).inline_size(px(100.0)))
+            .region(Region::Bottom, panel(cx).inline_size(px(80.0)))
+            .behaviors(behaviors)
+            .content(cx.new(|_| TestPanel))
+    });
+    let window = cx.open_window(Size::new(px(1000.0), px(800.0)), |_, _| shell);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked_with_frame();
+
+    let left = visual
+        .debug_bounds("greece-region-resize-left")
+        .expect("left overlay handle");
+    assert_eq!(left.origin.x, px(195.0));
+    assert_eq!(left.size.width, RegionResizer::HANDLE_SIZE);
+
+    let right = visual
+        .debug_bounds("greece-region-resize-right")
+        .expect("right overlay handle");
+    assert_eq!(right.origin.x, px(820.0));
+    assert_eq!(right.size.width, RegionResizer::HANDLE_SIZE);
+
+    let top = visual
+        .debug_bounds("greece-region-resize-top")
+        .expect("top overlay handle");
+    assert_eq!(top.origin.y, px(95.0));
+    assert_eq!(top.size.height, RegionResizer::HANDLE_SIZE);
+
+    let bottom = visual
+        .debug_bounds("greece-region-resize-bottom")
+        .expect("bottom overlay handle");
+    assert_eq!(bottom.origin.y, px(720.0));
+    assert_eq!(bottom.size.height, RegionResizer::HANDLE_SIZE);
 }
 
 #[gpui::test]
