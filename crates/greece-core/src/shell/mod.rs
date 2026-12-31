@@ -72,6 +72,19 @@ pub trait Shell: Render {
     fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
         let _ = (overrides, cx);
     }
+
+    /// Applies the active screen's cached Top/Bottom bar content.
+    ///
+    /// Shells with bars can override this. The default ignores it so custom
+    /// shells and shells without bars stay source-compatible.
+    fn set_bar_content(
+        &mut self,
+        top: crate::bar::BarContent,
+        bottom: crate::bar::BarContent,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = (top, bottom, cx);
+    }
 }
 fn router_navigation(cx: &App) -> (bool, bool) {
     if cx.try_global::<RouterHandle>().is_some() {

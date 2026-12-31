@@ -386,7 +386,6 @@ impl RegionResizer {
         let drag_origin = origin;
         let name = region_name(region);
         let cursor = edge.resize_cursor();
-        let resize_limits = self.resolved_resize(region);
 
         let mut handle = div()
             .id(format!("greece-region-resize-{name}"))
@@ -413,7 +412,7 @@ impl RegionResizer {
                 let Some(size) = region.resized_size_for_drag(drag.start_size, delta) else {
                     return;
                 };
-                on_resize(resize_limits.clamp(size), window, cx);
+                on_resize(size, window, cx);
             })
             .on_drag(
                 RegionResizeDrag {

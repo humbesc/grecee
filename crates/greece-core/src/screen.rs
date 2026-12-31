@@ -10,6 +10,7 @@
 //! [`App::route_with`](crate::App::route_with), which wraps the generated
 //! `AnyView` in a [`ScreenHandle`].
 
+use crate::nav::{NavIcon, NavMetadata, RouteFactory};
 use crate::routing::{Route, RouteKey};
 use crate::shell::{RegionOverrides, ShellId};
 use gpui::{AnyView, App, Context, Entity, Render};
@@ -63,6 +64,24 @@ pub trait Screen: Render {
         let _ = cx;
         RegionOverrides::new()
     }
+
+    /// Declares the screen's Top bar content.
+    ///
+    /// Called once, immediately after [`Screen::shell_regions`], when the
+    /// screen is first created. The result is cached for later visits.
+    fn top_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
+        let _ = cx;
+        crate::bar::BarContent::new()
+    }
+
+    /// Declares the screen's Bottom bar content.
+    ///
+    /// Called once, immediately after [`Screen::top_bar`], when the screen is
+    /// first created. The result is cached for later visits.
+    fn bottom_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
+        let _ = cx;
+        crate::bar::BarContent::new()
+    }
 }
 
 /// Type-erased registration for one route's screen.
@@ -77,6 +96,13 @@ pub struct ScreenReg {
     pub factory: Box<dyn Fn(&mut App) -> AnyView>,
     /// Create the screen at startup instead of on first navigation.
     pub eager: bool,
+    /// Optional navigation metadata for the default workspace nav bar.
+    pub nav: Option<NavMetadata>,
+    /// Creates a route value for nav-driven navigation.
+    ///
+    /// `#[derive(Screen)]` fills this automatically. Manual registrations can
+    /// leave it as `None`; the entry still renders, but navigation is a no-op.
+    pub route_factory: Option<RouteFactory>,
 }
 
 impl ScreenReg {
@@ -91,12 +117,45 @@ impl ScreenReg {
             shell,
             factory: Box::new(factory),
             eager: false,
+            nav: None,
+            route_factory: None,
         }
     }
 
     /// Marks this screen as eagerly created.
     pub fn eager(mut self, eager: bool) -> Self {
         self.eager = eager;
+        self
+    }
+
+    /// Attaches navigation metadata for the default workspace nav bar.
+    pub fn nav(mut self, label: impl Into<gpui::SharedString>, icon: impl Into<NavIcon>) -> Self {
+        let group = self.nav.take().and_then(|nav| nav.group);
+        self.nav = Some(NavMetadata {
+            label: label.into(),
+            icon: icon.into(),
+            group,
+        });
+        self
+    }
+
+    /// Assigns the navigation entry to a group.
+    ///
+    /// This is normally chained after [`ScreenReg::nav`]. Calling it first is
+    /// also allowed; the following `nav` call keeps the group.
+    pub fn group(mut self, group: impl Into<gpui::SharedString>) -> Self {
+        let metadata = self.nav.get_or_insert_with(|| NavMetadata {
+            label: gpui::SharedString::default(),
+            icon: NavIcon::Path(gpui::SharedString::default()),
+            group: None,
+        });
+        metadata.group = Some(group.into());
+        self
+    }
+
+    /// Sets the route factory used when the nav entry is activated.
+    pub fn route_factory(mut self, factory: RouteFactory) -> Self {
+        self.route_factory = Some(factory);
         self
     }
 }
@@ -128,6 +187,18 @@ pub trait ScreenLifecycle {
     fn shell_regions(&mut self, cx: &mut App) -> RegionOverrides {
         let _ = cx;
         RegionOverrides::new()
+    }
+
+    /// Returns the screen's cached Top bar content.
+    fn top_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
+        let _ = cx;
+        crate::bar::BarContent::new()
+    }
+
+    /// Returns the screen's cached Bottom bar content.
+    fn bottom_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
+        let _ = cx;
+        crate::bar::BarContent::new()
     }
 }
 
@@ -182,4 +253,21 @@ impl<S: Screen> ScreenLifecycle for ScreenHandle<S> {
         self.entity
             .update(cx, |screen, cx| screen.shell_regions(cx))
     }
+
+    fn top_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
+        self.entity.update(cx, |screen, cx| screen.top_bar(cx))
+    }
+
+    fn bottom_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
+        self.entity.update(cx, |screen, cx| screen.bottom_bar(cx))
+    }
+}
+
+/// Cached Top/Bottom content for one screen.
+#[derive(Clone, Default)]
+pub struct ScreenBars {
+    /// Top bar content.
+    pub top: crate::bar::BarContent,
+    /// Bottom bar content.
+    pub bottom: crate::bar::BarContent,
 }

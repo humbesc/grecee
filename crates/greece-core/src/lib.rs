@@ -4,9 +4,11 @@
 extern crate self as greece_core;
 
 pub mod app;
+pub mod bar;
 pub mod io;
 pub mod layout;
 pub mod motion;
+pub mod nav;
 pub mod overlay;
 pub mod room;
 pub mod routing;
@@ -21,6 +23,7 @@ pub use app::{
     clear_ftl_dir_loader, destroy_screen, load_ftl_dir, register_navigation_actions,
     set_ftl_dir_loader,
 };
+pub use bar::{BarContent, BarItem, BarOverflow};
 pub use gpui;
 pub use io::Io;
 pub use layout::{GpuiContextExt, LayoutContext};
@@ -29,13 +32,17 @@ pub use motion::{
     LayoutProperty, MotionPace, MotionSettings, ReduceMotion, Smooth, SmoothProperty, Spring,
     Sprung, crossfade_opacity, request_frame_if_needed, set_motion_pace, set_reduce_motion,
 };
+pub use nav::{
+    NavBarModel, NavBarRenderer, NavEntry, NavGroup, NavIcon, NavMetadata, NavRegistry,
+    RouteFactory, clear_nav_bar_renderer_factory, set_nav_bar_renderer_factory,
+};
 pub use overlay::{AnyOverlay, IntoDialog, Overlay, Overlays};
-pub use room::{Breakpoints, Room};
+pub use room::{AppWidth, Breakpoints, Room};
 pub use routing::{
     AnyRoute, NavigationEvent, Route, RouteKey, RouteRegistration, Router, RouterHandle, amend,
     back, can_go_back, can_go_forward, forward, navigate, navigate_boxed, replace,
 };
-pub use screen::{Screen, ScreenHandle, ScreenLifecycle, ScreenReg};
+pub use screen::{Screen, ScreenBars, ScreenHandle, ScreenLifecycle, ScreenReg};
 pub use shell::{
     BehaviorMap, Footing, FullscreenShell, MIN_CONTENT_GUTTER, Panel, PanelSpring, Region,
     RegionBehavior, RegionEdge, RegionGeometry, RegionOverrides, RegionResize, RegionResizer,

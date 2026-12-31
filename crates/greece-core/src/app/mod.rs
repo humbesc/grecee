@@ -23,6 +23,7 @@ pub use shell::{AnyShell, EmptyScreen, IoHandle, OverlayStack, ShellHandle, Toas
 
 use crate::io::Io;
 use crate::layout;
+use crate::nav::{self, NavRegistry};
 use crate::overlay::{AnyOverlay, IntoDialog, Overlays};
 use crate::room::Breakpoints;
 use crate::routing::{
@@ -76,6 +77,7 @@ pub struct App {
     breakpoints: Breakpoints,
     theme: Option<Box<dyn FnOnce(&mut GpuiApp)>>,
     ftl_dir: Option<PathBuf>,
+    nav_bar: bool,
 }
 
 impl App {
@@ -94,6 +96,7 @@ impl App {
             breakpoints: Breakpoints::default(),
             theme: None,
             ftl_dir: None,
+            nav_bar: true,
         }
     }
 
@@ -302,6 +305,15 @@ impl App {
         self
     }
 
+    /// Enables or disables the default Workspace nav bar.
+    ///
+    /// A user-provided Left region always overrides the nav bar, even when
+    /// this remains enabled.
+    pub fn nav_bar(mut self, nav_bar: bool) -> Self {
+        self.nav_bar = nav_bar;
+        self
+    }
+
     /// Registers a theme initializer.
     ///
     /// The closure runs once during startup, before screens are created. It can
@@ -352,12 +364,19 @@ impl App {
             breakpoints,
             theme,
             ftl_dir,
+            nav_bar,
         } = self;
 
         layout::init(cx);
         cx.set_global(AppConfig {
             ftl_dir: ftl_dir.clone(),
         });
+        cx.set_global(NavRegistry::from_screen_regs(
+            routes.iter().map(|registered| &registered.reg),
+        ));
+        if let Some(renderer) = nav::create_nav_bar_renderer() {
+            cx.set_global(renderer);
+        }
 
         if let Some(dir) = ftl_dir.as_deref() {
             if let Err(error) = load_ftl_dir(dir) {
@@ -405,12 +424,7 @@ impl App {
         }
         // Built-in shells are available unless the user registered the same id.
         // Append missing built-ins so user registrations keep their order.
-        ensure_builtin_shell::<WorkspaceShell>(
-            ShellId::DEFAULT,
-            &mut shell_map,
-            &mut shell_order,
-            cx,
-        );
+        ensure_builtin_workspace(nav_bar, &mut shell_map, &mut shell_order, cx);
         ensure_builtin_shell::<FullscreenShell>(
             ShellId::from_static("Fullscreen"),
             &mut shell_map,
@@ -454,6 +468,7 @@ impl App {
                 screens: screen_keys.into_iter().map(|key| (key, None)).collect(),
                 lifecycle: HashMap::new(),
                 region_overrides: HashMap::new(),
+                screen_bars: HashMap::new(),
                 registrations,
                 screen_types,
                 active_screen: None,
@@ -544,6 +559,22 @@ where
     R: RouteRegistration,
 {
     R::assert_registered(|key| registered.contains(&key));
+}
+
+/// Adds the built-in workspace shell when no user registration owns its id.
+fn ensure_builtin_workspace(
+    nav_bar: bool,
+    shells: &mut HashMap<ShellId, Box<dyn AnyShell>>,
+    shell_order: &mut Vec<ShellId>,
+    cx: &mut GpuiApp,
+) {
+    let id = ShellId::DEFAULT;
+    if shells.contains_key(&id) {
+        return;
+    }
+    let entity = cx.new(move |_| WorkspaceShell::new().nav_bar(nav_bar));
+    shell_order.push(id.clone());
+    shells.insert(id.clone(), Box::new(ShellHandle::new(id, entity)));
 }
 
 /// Adds a built-in shell when no user registration owns its id.

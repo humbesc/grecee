@@ -4,6 +4,11 @@
 //! raw viewport. Shells publish the current room through
 //! [`crate::LayoutContext`] so screens and panels can adapt without reading
 //! pixel widths.
+//!
+//! [`AppWidth`] uses the same breakpoints for the full application viewport.
+//! Shell chrome such as side panels and nav bars follows `AppWidth`, while
+//! screen content continues to follow `Room`. This keeps a panel resize from
+//! changing the width class that controls the panel itself.
 
 /// Width class for the current content area.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -15,6 +20,23 @@ pub enum Room {
     /// Wide content width.
     Wide,
     /// Spacious content width.
+    Spacious,
+}
+
+/// Width class for the full application viewport.
+///
+/// Unlike [`Room`], this value does not change when shell panels consume
+/// content space. Shell layout decisions for Left/Right regions use
+/// `AppWidth`; screen content uses `Room`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AppWidth {
+    /// Narrow application window.
+    Narrow,
+    /// Regular application window.
+    Regular,
+    /// Wide application window.
+    Wide,
+    /// Spacious application window.
     Spacious,
 }
 
@@ -72,6 +94,21 @@ impl Room {
     }
 }
 
+impl AppWidth {
+    /// Classifies a full-window `px` width against `breakpoints`.
+    pub fn from_width(px: f32, breakpoints: &Breakpoints) -> Self {
+        if px < breakpoints.narrow || px < breakpoints.regular {
+            AppWidth::Narrow
+        } else if px < breakpoints.wide {
+            AppWidth::Regular
+        } else if px < breakpoints.spacious {
+            AppWidth::Wide
+        } else {
+            AppWidth::Spacious
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,6 +139,20 @@ mod tests {
         assert_eq!(Room::from_width(1099.9, &bp), Room::Wide);
         assert_eq!(Room::from_width(1100.0, &bp), Room::Spacious);
         assert_eq!(Room::from_width(4000.0, &bp), Room::Spacious);
+    }
+
+    #[test]
+    fn app_width_uses_viewport_boundaries() {
+        let bp = default_breakpoints();
+
+        assert_eq!(AppWidth::from_width(0.0, &bp), AppWidth::Narrow);
+        assert_eq!(AppWidth::from_width(479.9, &bp), AppWidth::Narrow);
+        assert_eq!(AppWidth::from_width(480.0, &bp), AppWidth::Regular);
+        assert_eq!(AppWidth::from_width(719.9, &bp), AppWidth::Regular);
+        assert_eq!(AppWidth::from_width(720.0, &bp), AppWidth::Wide);
+        assert_eq!(AppWidth::from_width(1099.9, &bp), AppWidth::Wide);
+        assert_eq!(AppWidth::from_width(1100.0, &bp), AppWidth::Spacious);
+        assert_eq!(AppWidth::from_width(4000.0, &bp), AppWidth::Spacious);
     }
 
     #[test]

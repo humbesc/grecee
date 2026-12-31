@@ -3,7 +3,7 @@
 use crate::io::Io;
 use crate::overlay::{AnyOverlay, Overlays};
 use crate::routing::{self, AnyRoute, RouteKey, Router};
-use crate::screen::ScreenLifecycle;
+use crate::screen::{ScreenBars, ScreenLifecycle};
 use crate::shell::{RegionOverrides, ShellId, TitleBarOptions};
 use crate::store::{self};
 use crate::toast::{self, ToastStack};
@@ -323,6 +323,8 @@ pub struct Root {
     pub(super) lifecycle: HashMap<RouteKey, Box<dyn ScreenLifecycle>>,
     /// Region overrides cached when each screen is first created.
     pub(super) region_overrides: HashMap<RouteKey, RegionOverrides>,
+    /// Top/Bottom bar content cached when each screen is first created.
+    pub(super) screen_bars: HashMap<RouteKey, ScreenBars>,
     pub(super) registrations: HashMap<RouteKey, RegisteredScreen>,
     pub(super) screen_types: HashMap<TypeId, RouteKey>,
     pub(super) active_screen: Option<RouteKey>,
@@ -471,12 +473,20 @@ impl Root {
             .as_mut()
             .map(|lifecycle| lifecycle.shell_regions(cx))
             .unwrap_or_default();
+        let bars = lifecycle
+            .as_mut()
+            .map(|lifecycle| ScreenBars {
+                top: lifecycle.top_bar(cx),
+                bottom: lifecycle.bottom_bar(cx),
+            })
+            .unwrap_or_default();
 
         self.screens.insert(key, Some(view));
         if let Some(lifecycle) = lifecycle {
             self.lifecycle.insert(key, lifecycle);
         }
         self.region_overrides.insert(key, region_overrides);
+        self.screen_bars.insert(key, bars);
     }
 
     pub(super) fn transition_to(&mut self, key: RouteKey, cx: &mut Context<Self>) {
@@ -512,6 +522,10 @@ impl Root {
             if let Some(shell) = self.shells.get_mut(&target_shell) {
                 shell.set_region_overrides(overrides, cx);
             }
+            let bars = self.screen_bars.get(&key).cloned().unwrap_or_default();
+            if let Some(shell) = self.shells.get_mut(&target_shell) {
+                shell.set_bar_content(bars.top, bars.bottom, cx);
+            }
         }
 
         if screen_changed {
@@ -529,6 +543,7 @@ impl Root {
         self.screens.remove(&key);
         self.lifecycle.remove(&key);
         self.region_overrides.remove(&key);
+        self.screen_bars.remove(&key);
         self.screen_types.retain(|_, registered| *registered != key);
         if was_active {
             self.active_screen = None;

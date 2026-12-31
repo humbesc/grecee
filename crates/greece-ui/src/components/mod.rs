@@ -2,10 +2,13 @@
 
 mod button;
 mod checkbox;
+mod container;
 mod focus_trap;
 mod icon;
+mod icon_button;
 mod image;
 mod label;
+mod nav_bar;
 mod separator;
 mod spinner;
 mod style;
@@ -15,10 +18,13 @@ mod tooltip;
 
 pub use button::{Button, ButtonVariant, button};
 pub use checkbox::{Checkbox, checkbox};
+pub use container::Container;
 pub use focus_trap::FocusTrap;
 pub use icon::{Icon, IconSource, icon};
+pub use icon_button::{IconButton, icon_button};
 pub use image::{Image, image};
 pub use label::{Label, label};
+pub use nav_bar::{NavBar, NavBarGroup, NavBarItem, nav_bar};
 pub use separator::{Separator, separator};
 pub use spinner::{Spinner, spinner};
 pub use style::{ControlState, StateStyle};
@@ -32,7 +38,7 @@ pub type Input = TextInput;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{ObjectFit, Orientation, px};
+    use gpui::{ObjectFit, Orientation, ParentElement, Styled, px};
 
     #[test]
     fn builder_methods_chain_for_all_optional_fields() {
@@ -111,5 +117,36 @@ mod tests {
             .child("First")
             .children(["Second", "Third"])
             .on_escape(|_, _| {});
+    }
+
+    #[test]
+    fn container_and_navigation_primitives_chain_common_styles() {
+        let _ = Container::row()
+            .gap(px(8.0))
+            .p(px(12.0))
+            .items_center()
+            .justify_between()
+            .bg(gpui::rgb(0x123456))
+            .rounded(px(4.0))
+            .child("Left")
+            .child("Right");
+        let _ = Container::column()
+            .size_full()
+            .border_1()
+            .border_color(gpui::rgb(0xabcdef))
+            .child("Body");
+
+        let _ = IconButton::new("nav-home", "icons/home.svg", "Home")
+            .size(px(32.0))
+            .disabled(false)
+            .on_click(|_, _, _| {});
+
+        let _ = NavBar::new(vec![
+            NavBarItem::new(0, "Home", "icons/home.svg").group("Main"),
+            NavBarItem::new(1, "Settings", "icons/settings.svg").group("Main"),
+        ])
+        .active(Some(0))
+        .collapsed(true)
+        .on_activate(|_, _, _| {});
     }
 }

@@ -181,6 +181,9 @@ pub mod screen {
         pub shell: ShellId,
         pub factory: Box<dyn Fn(&mut App) -> AnyView>,
         pub eager: bool,
+        pub nav: Option<()>,
+        pub route_factory:
+            Option<std::sync::Arc<dyn Fn() -> Box<dyn crate::routing::AnyRoute> + 'static>>,
     }
 }
 

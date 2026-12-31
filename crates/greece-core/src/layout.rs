@@ -5,7 +5,7 @@
 //! (`cx.layout()` and `cx.room()`).
 
 use crate::io::Io;
-use crate::room::Room;
+use crate::room::{AppWidth, Room};
 use crate::store::Store;
 use crate::toast::ToastHandle;
 use gpui::{App, Context, Edges, Entity, Global, Pixels, px};
@@ -13,6 +13,8 @@ use gpui::{App, Context, Edges, Entity, Global, Pixels, px};
 /// Geometry and navigation state for the active shell's content area.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutContext {
+    /// Width class of the full application viewport.
+    pub app_width: AppWidth,
     /// Width class of the content area.
     pub room: Room,
     /// Width of the content area after subtracting active panels.
@@ -28,6 +30,7 @@ pub struct LayoutContext {
 impl Default for LayoutContext {
     fn default() -> Self {
         Self {
+            app_width: AppWidth::Narrow,
             room: Room::Narrow,
             content_width: px(0.0),
             safe_insets: Edges::default(),
@@ -41,6 +44,9 @@ impl Global for LayoutContext {}
 
 impl LayoutContext {
     /// Creates a layout context from its parts.
+    ///
+    /// `app_width` defaults to [`AppWidth::Narrow`]; shells that measure the
+    /// viewport should call [`LayoutContext::with_app_width`].
     pub fn new(
         room: Room,
         content_width: Pixels,
@@ -49,12 +55,19 @@ impl LayoutContext {
         can_go_forward: bool,
     ) -> Self {
         Self {
+            app_width: AppWidth::Narrow,
             room,
             content_width,
             safe_insets,
             can_go_back,
             can_go_forward,
         }
+    }
+
+    /// Sets the full-application width class.
+    pub fn with_app_width(mut self, app_width: AppWidth) -> Self {
+        self.app_width = app_width;
+        self
     }
 
     /// Publishes this context as the global for `cx`.
@@ -80,6 +93,11 @@ pub trait GpuiContextExt {
     /// Reads the active content-area [`Room`].
     fn room(&self) -> Room {
         self.layout().room
+    }
+
+    /// Reads the active full-application [`AppWidth`].
+    fn app_width(&self) -> AppWidth {
+        self.layout().app_width
     }
 
     /// Returns the registered store entity for `S`.
@@ -136,6 +154,7 @@ mod tests {
     #[test]
     fn default_layout_context_is_empty() {
         let layout = LayoutContext::default();
+        assert_eq!(layout.app_width, AppWidth::Narrow);
         assert_eq!(layout.room, Room::Narrow);
         assert_eq!(layout.content_width, px(0.0));
         assert_eq!(layout.safe_insets, Edges::default());

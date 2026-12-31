@@ -6,8 +6,8 @@
 
 use greece::core::routing::Router;
 use greece::gpui::{
-    App as GpuiApp, AppContext, Context, Entity, Global, IntoElement, ParentElement, Pixels,
-    Render, TestAppContext, VisualTestContext, Window, div, px,
+    App as GpuiApp, AppContext, Context, Entity, Global, IntoElement, Modifiers, MouseButton,
+    ParentElement, Pixels, Render, TestAppContext, VisualTestContext, Window, div, px,
 };
 use greece::{
     Breakpoints, GpuiContextExt, LayoutContext, Overlay, Panel, Region, Room, Root, Screen,
@@ -156,6 +156,89 @@ fn draw(visual: &mut VisualTestContext) {
 
 fn layout(visual: &mut VisualTestContext) -> LayoutContext {
     visual.read(|cx| cx.global::<LayoutContext>().clone())
+}
+
+#[gpui::test]
+fn facade_nav_bar_renders_from_screen_metadata(cx: &mut TestAppContext) {
+    let app = greece::App::new("dev.greece.nav-e2e")
+        .initial(TestRoute::Home)
+        .route_with::<HomeScreen>(HomeScreen::screen_reg().nav("Home", "icons/home.svg"))
+        .route_with::<DetailScreen>(DetailScreen::screen_reg().nav("Detail", "icons/detail.svg"));
+    cx.update(|cx| app.run_in(cx));
+    cx.run_until_parked();
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    draw(&mut visual);
+
+    let initial = layout(&mut visual);
+    assert_eq!(initial.app_width, greece::AppWidth::Wide);
+    assert_eq!(initial.safe_insets.left, px(200.0));
+    assert!(visual.debug_bounds("greece-nav-item-0").is_some());
+    assert!(visual.debug_bounds("greece-nav-item-1").is_some());
+
+    visual.simulate_resize(greece::gpui::Size::new(px(400.0), px(640.0)));
+    draw(&mut visual);
+    let narrow = layout(&mut visual);
+    assert_eq!(narrow.app_width, greece::AppWidth::Narrow);
+    assert_eq!(narrow.safe_insets.left, px(64.0));
+    assert_eq!(narrow.content_width, px(336.0));
+
+    let rail = visual
+        .debug_bounds("greece-nav-region")
+        .expect("collapsed nav rail");
+    assert_eq!(rail.size.width, px(64.0));
+    let rail_center = rail.center();
+
+    let outside = greece::gpui::point(px(350.0), rail_center.y);
+    visual.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.dispatch_mouse_move(outside, cx);
+    });
+    draw(&mut visual);
+    draw(&mut visual);
+
+    visual.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.dispatch_mouse_move(rail_center, cx);
+    });
+    draw(&mut visual);
+    draw(&mut visual);
+    let hovered = layout(&mut visual);
+    assert_eq!(hovered.safe_insets.left, px(64.0));
+    assert_eq!(hovered.content_width, px(336.0));
+    assert!(
+        visual.debug_bounds("greece-nav-expanded-overlay").is_some(),
+        "expanded nav overlay should be rendered"
+    );
+
+    visual.simulate_mouse_move(outside, None, Modifiers::none());
+    draw(&mut visual);
+    draw(&mut visual);
+    let restored = layout(&mut visual);
+    assert_eq!(restored.safe_insets.left, px(64.0));
+    assert_eq!(restored.content_width, px(336.0));
+    assert_eq!(
+        visual
+            .debug_bounds("greece-nav-bar")
+            .expect("collapsed nav rail")
+            .size
+            .width,
+        px(64.0)
+    );
+
+    let detail_nav = visual
+        .debug_bounds("greece-nav-item-1")
+        .expect("detail nav item");
+    let point = detail_nav.center();
+    visual.simulate_mouse_move(point, None, Modifiers::none());
+    visual.simulate_mouse_down(point, MouseButton::Left, Modifiers::none());
+    visual.simulate_mouse_up(point, MouseButton::Left, Modifiers::none());
+    visual.run_until_parked_with_frame();
+    assert_eq!(
+        visual.read(|cx| Router::read(cx).current_key()),
+        Some(TestRoute::Detail.key())
+    );
 }
 
 #[gpui::test]
@@ -339,8 +422,8 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
     cx.update(|cx| home(cx).update(cx, |_, cx| cx.notify()));
     draw(&mut visual);
     let regular = layout(&mut visual);
-    assert_eq!(regular.content_width, px(560.0));
-    assert_eq!(regular.safe_insets.left, px(160.0));
+    assert_eq!(regular.content_width, px(480.0));
+    assert_eq!(regular.safe_insets.left, px(240.0));
     assert_eq!(regular.room, Room::Regular);
     assert_eq!(
         visual.read(|cx| home(cx).read(cx).rendered_room),

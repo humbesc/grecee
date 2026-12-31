@@ -65,11 +65,18 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             /// Build the registration record used by `App::route`.
             pub fn screen_reg() -> ::greece_core::screen::ScreenReg {
                 let __route = #route;
+                let __route_for_factory = ::core::clone::Clone::clone(&__route);
                 ::greece_core::screen::ScreenReg {
                     key: ::greece_core::routing::Route::route_key(&__route),
                     shell: #shell,
                     factory: ::std::boxed::Box::new(Self::factory),
                     eager: #eager,
+                    nav: ::core::option::Option::None,
+                    route_factory: ::core::option::Option::Some(::std::sync::Arc::new(
+                        move || -> ::std::boxed::Box<dyn ::greece_core::routing::AnyRoute> {
+                            ::std::boxed::Box::new(::core::clone::Clone::clone(&__route_for_factory))
+                        },
+                    )),
                 }
             }
         }

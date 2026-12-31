@@ -6,9 +6,10 @@
 //! `greece-ui` implementations. `greece::App` wraps `greece_core::App` so the
 //! callbacks are installed automatically for application code.
 
-use greece_core::gpui::{App as GpuiApp, Pixels, Size};
+use greece_core::gpui::{App as GpuiApp, IntoElement, Pixels, Size};
 use greece_core::{AnyRoute, IntoDialog, Route, RouteRegistration, Screen, Shell, Store};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Once;
 
 /// Installs the facade's process-wide integrations.
@@ -32,6 +33,45 @@ pub fn install() {
                 crossfade.started_at.elapsed(),
                 crossfade.duration,
             )
+        });
+
+        greece_core::set_nav_bar_renderer_factory(|| {
+            greece_core::NavBarRenderer::new(|model, _window, _cx| {
+                let greece_core::NavBarModel {
+                    groups,
+                    active,
+                    collapsed,
+                    on_navigate,
+                } = model;
+                let mut keys = Vec::new();
+                let mut ui_groups = Vec::new();
+                for group in groups {
+                    let mut items = Vec::new();
+                    for entry in group.entries {
+                        let id = keys.len();
+                        keys.push(entry.key);
+                        let icon = greece_ui::IconSource::SvgPath(entry.icon.path().clone());
+                        items.push(greece_ui::NavBarItem::new(id, entry.label, icon));
+                    }
+                    ui_groups.push(greece_ui::NavBarGroup::new(group.label, items));
+                }
+                let active_id =
+                    active.and_then(|key| keys.iter().position(|candidate| *candidate == key));
+                let keys = Rc::new(keys);
+                let on_activate = {
+                    let keys = keys.clone();
+                    move |id, window: &mut greece_core::gpui::Window, cx: &mut GpuiApp| {
+                        if let Some(key) = keys.get(id).copied() {
+                            on_navigate(key, window, cx);
+                        }
+                    }
+                };
+                greece_ui::NavBar::from_groups(ui_groups)
+                    .active(active_id)
+                    .collapsed(collapsed)
+                    .on_activate(on_activate)
+                    .into_any_element()
+            })
         });
     });
 }
@@ -195,6 +235,12 @@ impl App {
     /// Sets the responsive breakpoints used by shells.
     pub fn breakpoints(mut self, breakpoints: greece_core::Breakpoints) -> Self {
         self.inner = self.inner.breakpoints(breakpoints);
+        self
+    }
+
+    /// Enables or disables the default Workspace nav bar.
+    pub fn nav_bar(mut self, nav_bar: bool) -> Self {
+        self.inner = self.inner.nav_bar(nav_bar);
         self
     }
 

@@ -1,6 +1,6 @@
 //! Region slots, responsive behaviors, and resolved shell geometry.
 
-use crate::room::Room;
+use crate::room::{AppWidth, Room};
 use gpui::{Axis, CursorStyle, Edges, Pixels, px};
 use std::collections::HashMap;
 
@@ -234,6 +234,11 @@ impl BehaviorMap {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    /// True when at least one behavior has been declared for `region`.
+    pub fn declares(&self, region: Region) -> bool {
+        self.entries.keys().any(|(entry, _)| *entry == region)
+    }
 }
 /// Resolved geometry for one region.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -249,6 +254,8 @@ pub struct RegionGeometry {
 /// Resolved shell geometry for a viewport.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShellGeometry {
+    /// Width class of the full application viewport.
+    pub app_width: AppWidth,
     /// Content-area room computed from `content_width`.
     pub room: Room,
     /// Width left for the content area after inline panels.

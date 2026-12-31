@@ -2,12 +2,15 @@
 
 use crate::layout::LayoutContext;
 use crate::motion::{self, MotionSettings, Sprung};
-use crate::room::{Breakpoints, Room};
+use crate::nav::{NavBarModel, NavBarRenderer, NavRegistry};
+use crate::room::{AppWidth, Breakpoints, Room};
 use gpui::{
-    AnyView, App, Context, Edges, IntoElement, ParentElement, Pixels, Render, Size, Styled, Window,
+    AnyElement, AnyView, App, Context, Edges, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, Size, StatefulInteractiveElement, Styled, Subscription, Window,
     div, px,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 use std::time::Instant;
 
 use super::overrides::RegionOverride;
@@ -20,8 +23,14 @@ use super::{
 /// Number of [`Room`] variants. A room must repeat within this many steps.
 const ROOM_VARIANT_COUNT: usize = 4;
 
-/// Default inline size and resize minimum for the Left and Right regions.
-const SIDE_REGION_INLINE_SIZE: Pixels = px(160.0);
+/// Real minimum visible size for ordinary side regions.
+const SIDE_REGION_MIN_SIZE: Pixels = px(150.0);
+/// Width of the collapsed nav rail at [`AppWidth::Narrow`].
+const NAV_RAIL_WIDTH: Pixels = px(64.0);
+/// Expanded nav width at [`AppWidth::Regular`] and the default restored width.
+const NAV_EXPANDED_WIDTH: Pixels = px(200.0);
+/// Width restored when a drag-hidden side panel is toggled back on.
+const SIDE_TOGGLE_RESTORE_SIZE: Pixels = px(151.0);
 
 /// A region's size contribution when computing dynamic available limits.
 #[derive(Clone, Copy, Debug)]
@@ -72,6 +81,24 @@ pub struct WorkspaceShell {
     room: Room,
     room_initialized: bool,
     last_tick: Option<Instant>,
+    /// Left/Right regions currently using the adaptive default behavior.
+    adaptive_side_regions: BTreeSet<Region>,
+    /// Side regions hidden because the user dragged below the real minimum.
+    side_hidden_by_drag: BTreeSet<Region>,
+    app_width: AppWidth,
+    nav_bar: bool,
+    nav_visible: bool,
+    nav_hovered: bool,
+    top_bar: crate::bar::BarContent,
+    bottom_bar: crate::bar::BarContent,
+    bar_top_visible: bool,
+    bar_bottom_visible: bool,
+    top_overflow_open: bool,
+    bottom_overflow_open: bool,
+    top_focus: Option<FocusHandle>,
+    bottom_focus: Option<FocusHandle>,
+    top_focus_subscription: Option<Subscription>,
+    bottom_focus_subscription: Option<Subscription>,
 }
 
 impl Default for WorkspaceShell {
@@ -83,26 +110,24 @@ impl Default for WorkspaceShell {
 impl WorkspaceShell {
     /// Creates an empty workspace shell.
     ///
-    /// The default behavior map treats the Left and Right regions
-    /// symmetrically: [`RegionBehavior::Overlay`] in [`Room::Narrow`],
-    /// [`RegionBehavior::Collapsed`] at 160 logical pixels in
-    /// [`Room::Regular`], and [`RegionBehavior::Visible`] in [`Room::Wide`]
-    /// and [`Room::Spacious`]. Both regions also start with a 160px minimum
-    /// resize size. Top and Bottom keep their default visible behavior.
+    /// Ordinary Left and Right panels use the adaptive [`AppWidth`] rules:
+    /// hidden when Narrow, capped at 200px when Regular, and restored to
+    /// their last expanded size when Wide or Spacious. Their real resize
+    /// minimum is 150px; dragging below it hides the panel. Top and Bottom
+    /// keep the content-based behavior map and dynamic sizing model.
+    ///
+    /// The default nav bar is available as the Left region when no
+    /// user-provided Left panel exists and nav metadata has been registered.
     pub fn new() -> Self {
-        let mut behaviors = BehaviorMap::new();
+        let behaviors = BehaviorMap::new();
         let mut resizer = RegionResizer::new();
         for region in [Region::Left, Region::Right] {
-            behaviors.set(region, Room::Narrow, RegionBehavior::Overlay);
-            behaviors.set(
-                region,
-                Room::Regular,
-                RegionBehavior::Collapsed(SIDE_REGION_INLINE_SIZE),
-            );
-            behaviors.set(region, Room::Wide, RegionBehavior::Visible);
-            behaviors.set(region, Room::Spacious, RegionBehavior::Visible);
-            resizer.set_region_resize(region, RegionResize::new(SIDE_REGION_INLINE_SIZE, None));
+            resizer.set_region_resize(region, RegionResize::new(SIDE_REGION_MIN_SIZE, None));
         }
+
+        let mut adaptive_side_regions = BTreeSet::new();
+        adaptive_side_regions.insert(Region::Left);
+        adaptive_side_regions.insert(Region::Right);
 
         Self {
             defaults: BTreeMap::new(),
@@ -119,6 +144,22 @@ impl WorkspaceShell {
             room: Room::Narrow,
             room_initialized: false,
             last_tick: None,
+            adaptive_side_regions,
+            side_hidden_by_drag: BTreeSet::new(),
+            app_width: AppWidth::Narrow,
+            nav_bar: true,
+            nav_visible: false,
+            nav_hovered: false,
+            top_bar: crate::bar::BarContent::new(),
+            bottom_bar: crate::bar::BarContent::new(),
+            bar_top_visible: false,
+            bar_bottom_visible: false,
+            top_overflow_open: false,
+            bottom_overflow_open: false,
+            top_focus: None,
+            bottom_focus: None,
+            top_focus_subscription: None,
+            bottom_focus_subscription: None,
         }
     }
 
@@ -151,6 +192,9 @@ impl WorkspaceShell {
 
     /// Returns true when `region` has effective content for the active screen.
     pub fn has_region(&self, region: Region) -> bool {
+        if region == Region::Left && self.nav_active() {
+            return true;
+        }
         self.regions.contains_key(&region)
     }
 
@@ -220,17 +264,116 @@ impl WorkspaceShell {
     /// resizable and whose current behavior is [`RegionBehavior::Visible`] or
     /// [`RegionBehavior::Overlay`]. Hidden, Collapsed, Center, and Floating
     /// regions never get a handle.
-    pub(super) fn resize_handle_visible(&self, region: Region, room: Room) -> bool {
+    pub(super) fn resize_handle_visible(&self, region: Region, _room: Room) -> bool {
+        if region == Region::Left && self.nav_active() {
+            if self.app_width != AppWidth::Wide && self.app_width != AppWidth::Spacious {
+                return false;
+            }
+            return self.resizer.is_resizable(region);
+        }
         let Some(panel) = self.regions.get(&region) else {
             return false;
         };
         if !self.resizer.is_resizable(region) || !panel.is_open() {
             return false;
         }
+        if self.bar_top_visible && region == Region::Top
+            || self.bar_bottom_visible && region == Region::Bottom
+        {
+            return false;
+        }
         matches!(
-            self.behaviors.get(region, room),
+            self.effective_behavior_for_room(region, self.app_width, _room),
             RegionBehavior::Visible | RegionBehavior::Overlay
         )
+    }
+
+    fn adaptive_side_behavior(&self, region: Region, app_width: AppWidth) -> RegionBehavior {
+        if self.side_hidden_by_drag.contains(&region) {
+            return RegionBehavior::Hidden;
+        }
+        let Some(panel) = self.regions.get(&region) else {
+            return RegionBehavior::Hidden;
+        };
+        match app_width {
+            AppWidth::Narrow => RegionBehavior::Hidden,
+            AppWidth::Regular => {
+                let current = self
+                    .resizer
+                    .resized_inline_size(region)
+                    .unwrap_or_else(|| panel.desired_inline_size());
+                if current < SIDE_REGION_MIN_SIZE {
+                    RegionBehavior::Hidden
+                } else if current > px(200.0) {
+                    RegionBehavior::Collapsed(px(200.0))
+                } else {
+                    RegionBehavior::Visible
+                }
+            }
+            AppWidth::Wide | AppWidth::Spacious => RegionBehavior::Visible,
+        }
+    }
+
+    fn effective_behavior(&self, region: Region, app_width: AppWidth) -> RegionBehavior {
+        self.effective_behavior_for_room(region, app_width, self.room)
+    }
+
+    fn effective_behavior_for_room(
+        &self,
+        region: Region,
+        app_width: AppWidth,
+        room: Room,
+    ) -> RegionBehavior {
+        if self.adaptive_side_regions.contains(&region)
+            && matches!(region, Region::Left | Region::Right)
+        {
+            self.adaptive_side_behavior(region, app_width)
+        } else {
+            self.behaviors.get(region, room)
+        }
+    }
+
+    fn user_left_supplied(&self) -> bool {
+        self.defaults.contains_key(&Region::Left) || self.overrides.contains(Region::Left)
+    }
+
+    fn nav_active(&self) -> bool {
+        self.nav_bar && self.nav_visible && !self.user_left_supplied()
+    }
+
+    fn nav_inline_size(&self, app_width: AppWidth) -> Pixels {
+        match app_width {
+            AppWidth::Narrow => NAV_RAIL_WIDTH,
+            AppWidth::Regular => NAV_EXPANDED_WIDTH,
+            AppWidth::Wide | AppWidth::Spacious => self
+                .resizer
+                .resolved_inline_size(Region::Left, NAV_EXPANDED_WIDTH),
+        }
+    }
+
+    fn nav_behavior(&self, app_width: AppWidth) -> RegionBehavior {
+        match app_width {
+            AppWidth::Narrow => RegionBehavior::Collapsed(NAV_RAIL_WIDTH),
+            AppWidth::Regular => RegionBehavior::Collapsed(NAV_EXPANDED_WIDTH),
+            AppWidth::Wide | AppWidth::Spacious => RegionBehavior::Visible,
+        }
+    }
+
+    fn update_chrome(&mut self, cx: &App) {
+        let has_nav_entries = cx
+            .try_global::<NavRegistry>()
+            .is_some_and(|registry| !registry.is_empty());
+        self.nav_visible = self.nav_bar && has_nav_entries && !self.user_left_supplied();
+        if self.app_width != AppWidth::Narrow {
+            self.nav_hovered = false;
+        }
+
+        self.bar_top_visible = self.top_bar.has_content();
+        let has_left_panel = self.regions.contains_key(&Region::Left);
+        let has_right_panel = self.regions.contains_key(&Region::Right);
+        let has_bottom_panel = self.regions.contains_key(&Region::Bottom);
+        self.bar_bottom_visible = self.bottom_bar.has_content()
+            || !has_bottom_panel && (has_left_panel || has_right_panel);
     }
 
     /// Applies a dragged size to `region`, clamped to the shell-level limits.
@@ -238,7 +381,19 @@ impl WorkspaceShell {
     /// Returns the stored size, or `None` when the region has no effective
     /// resizable panel.
     pub(super) fn resize_region(&mut self, region: Region, size: Pixels) -> Option<Pixels> {
+        if region == Region::Left && self.nav_active() {
+            return self.resizer.resize_region(region, size);
+        }
         self.regions.get(&region)?;
+        if self.adaptive_side_regions.contains(&region)
+            && matches!(region, Region::Left | Region::Right)
+        {
+            if size < SIDE_REGION_MIN_SIZE {
+                self.side_hidden_by_drag.insert(region);
+                return Some(size);
+            }
+            self.side_hidden_by_drag.remove(&region);
+        }
         self.resizer.resize_region(region, size)
     }
 
@@ -255,6 +410,12 @@ impl WorkspaceShell {
     /// updated too so it persists across screens. An override panel keeps its
     /// own state for the active screen only.
     pub fn set_panel_open(&mut self, region: Region, open: bool) {
+        if open
+            && matches!(region, Region::Left | Region::Right)
+            && self.side_hidden_by_drag.remove(&region)
+        {
+            let _ = self.resizer.resize_region(region, SIDE_TOGGLE_RESTORE_SIZE);
+        }
         if let Some(panel) = self.regions.get_mut(&region) {
             panel.set_open(open);
         }
@@ -268,7 +429,12 @@ impl WorkspaceShell {
     /// Toggles a region's open state, returning the new value.
     pub fn toggle_panel(&mut self, region: Region) -> bool {
         let open = match self.regions.get(&region) {
-            Some(panel) => !panel.is_open(),
+            Some(panel) => {
+                let effectively_open = panel.is_open()
+                    && !(self.adaptive_side_regions.contains(&region)
+                        && self.side_hidden_by_drag.contains(&region));
+                !effectively_open
+            }
             None => return false,
         };
         self.set_panel_open(region, open);
@@ -294,13 +460,24 @@ impl WorkspaceShell {
     }
 
     /// Replaces the behavior map.
+    ///
+    /// Left/Right entries in the supplied map opt those regions out of the
+    /// adaptive default behavior. Top and Bottom always use the map.
     pub fn behaviors(mut self, behaviors: BehaviorMap) -> Self {
+        for region in [Region::Left, Region::Right] {
+            if behaviors.declares(region) {
+                self.adaptive_side_regions.remove(&region);
+            }
+        }
         self.behaviors = behaviors;
         self
     }
 
     /// Declares one behavior entry.
     pub fn behavior(mut self, region: Region, room: Room, behavior: RegionBehavior) -> Self {
+        if matches!(region, Region::Left | Region::Right) {
+            self.adaptive_side_regions.remove(&region);
+        }
         self.behaviors.set(region, room, behavior);
         self
     }
@@ -310,7 +487,23 @@ impl WorkspaceShell {
         &self.behaviors
     }
 
-    /// Sets breakpoints used to classify the content area.
+    /// Resolves `region`'s behavior at the current AppWidth and Room.
+    pub fn resolved_behavior(&self, region: Region) -> RegionBehavior {
+        self.effective_behavior_for_room(region, self.app_width, self.room)
+    }
+
+    /// Enables or disables the default nav bar for this shell.
+    pub fn nav_bar(mut self, nav_bar: bool) -> Self {
+        self.nav_bar = nav_bar;
+        self
+    }
+
+    /// Returns true when the default nav bar is enabled.
+    pub fn has_nav_bar(&self) -> bool {
+        self.nav_bar
+    }
+
+    /// Sets breakpoints used to classify the content area and AppWidth.
     pub fn breakpoints(mut self, breakpoints: Breakpoints) -> Self {
         self.breakpoints = breakpoints;
         self
@@ -351,6 +544,11 @@ impl WorkspaceShell {
         self.room
     }
 
+    /// The full-application width class used for side-region decisions.
+    pub fn app_width(&self) -> AppWidth {
+        self.app_width
+    }
+
     /// Resolves the current geometry for `viewport`.
     ///
     /// The returned geometry includes the dynamic available-size limits for
@@ -362,12 +560,14 @@ impl WorkspaceShell {
             Room::from_width(viewport.width.as_f32(), &self.breakpoints)
         };
         let mut resizer = self.resizer.clone();
-        self.apply_available_inline_sizes(&mut resizer, viewport, room);
-        self.geometry_for_room_with(&resizer, viewport, room)
+        let app_width = AppWidth::from_width(viewport.width.as_f32(), &self.breakpoints);
+        self.apply_available_inline_sizes(&mut resizer, viewport, room, app_width);
+        self.geometry_for_room_with(&resizer, viewport, room, app_width)
     }
 
     fn geometry_for_room(&self, viewport: Size<Pixels>, room: Room) -> ShellGeometry {
-        self.geometry_for_room_with(&self.resizer, viewport, room)
+        let app_width = AppWidth::from_width(viewport.width.as_f32(), &self.breakpoints);
+        self.geometry_for_room_with(&self.resizer, viewport, room, app_width)
     }
 
     fn geometry_for_room_with(
@@ -375,20 +575,30 @@ impl WorkspaceShell {
         resizer: &RegionResizer,
         viewport: Size<Pixels>,
         room: Room,
+        app_width: AppWidth,
     ) -> ShellGeometry {
         let mut regions = Vec::new();
         let mut left = 0.0;
         let mut right = 0.0;
         let mut top = 0.0;
         let mut bottom = 0.0;
+        let nav_active = self.nav_active();
+        let top_bar_active = self.bar_top_visible;
+        let bottom_bar_active = self.bar_bottom_visible;
 
         for region in Region::ALL {
+            if region == Region::Left && nav_active
+                || region == Region::Top && top_bar_active
+                || region == Region::Bottom && bottom_bar_active
+            {
+                continue;
+            }
             if !self.regions.contains_key(&region) {
                 continue;
             }
 
-            let behavior = self.behaviors.get(region, room);
-            let inline_size = self.inline_size_for_room_with(resizer, region, room);
+            let behavior = self.effective_behavior_for_room(region, app_width, room);
+            let inline_size = self.inline_size_for_room_with(resizer, region, room, app_width);
             if region != Region::Center && region != Region::Floating {
                 match region {
                     Region::Left => left = inline_size.as_f32(),
@@ -406,10 +616,39 @@ impl WorkspaceShell {
             });
         }
 
+        if nav_active {
+            let inline_size = self.nav_inline_size(app_width);
+            left = inline_size.as_f32();
+            regions.push(RegionGeometry {
+                region: Region::Left,
+                behavior: self.nav_behavior(app_width),
+                inline_size,
+            });
+        }
+        if top_bar_active {
+            let inline_size = self.top_bar.inline_height();
+            top = inline_size.as_f32();
+            regions.push(RegionGeometry {
+                region: Region::Top,
+                behavior: RegionBehavior::Visible,
+                inline_size,
+            });
+        }
+        if bottom_bar_active {
+            let inline_size = self.bottom_bar.inline_height();
+            bottom = inline_size.as_f32();
+            regions.push(RegionGeometry {
+                region: Region::Bottom,
+                behavior: RegionBehavior::Visible,
+                inline_size,
+            });
+        }
+
         let content_width = px((viewport.width.as_f32() - left - right).max(0.0));
         let content_room = Room::from_width(content_width.as_f32(), &self.breakpoints);
 
         ShellGeometry {
+            app_width,
             room: content_room,
             content_width,
             safe_insets: Edges {
@@ -423,7 +662,7 @@ impl WorkspaceShell {
     }
 
     fn behavior_inline_size(&self, region: Region, room: Room, panel: &Panel) -> Pixels {
-        self.behavior_inline_size_with(&self.resizer, region, room, panel)
+        self.behavior_inline_size_with(&self.resizer, region, room, self.app_width, panel)
     }
 
     fn behavior_inline_size_with(
@@ -431,9 +670,10 @@ impl WorkspaceShell {
         resizer: &RegionResizer,
         region: Region,
         room: Room,
+        app_width: AppWidth,
         panel: &Panel,
     ) -> Pixels {
-        let behavior = self.behaviors.get(region, room);
+        let behavior = self.effective_behavior_for_room(region, app_width, room);
         match behavior {
             RegionBehavior::Visible => {
                 resizer.resolved_inline_size(region, panel.desired_inline_size())
@@ -472,12 +712,13 @@ impl WorkspaceShell {
         resizer: &RegionResizer,
         region: Region,
         room: Room,
+        app_width: AppWidth,
     ) -> Pixels {
         let Some(panel) = self.regions.get(&region) else {
             return px(0.0);
         };
         px(self
-            .behavior_inline_size_with(resizer, region, room, panel)
+            .behavior_inline_size_with(resizer, region, room, app_width, panel)
             .as_f32()
             * self.current_open_factor(region))
     }
@@ -486,7 +727,7 @@ impl WorkspaceShell {
         let Some(panel) = self.regions.get(&region) else {
             return px(0.0);
         };
-        let behavior = self.behaviors.get(region, self.room);
+        let behavior = self.effective_behavior(region, self.app_width);
         let extent = match behavior {
             RegionBehavior::Overlay => self.resolved_inline_size(region, panel),
             RegionBehavior::Visible if region == Region::Floating => {
@@ -498,7 +739,8 @@ impl WorkspaceShell {
     }
 
     fn content_width_for_room(&self, viewport_width: Pixels, room: Room) -> Pixels {
-        self.content_width_for_room_with(&self.resizer, viewport_width, room)
+        let app_width = AppWidth::from_width(viewport_width.as_f32(), &self.breakpoints);
+        self.content_width_for_room_with(&self.resizer, viewport_width, room, app_width)
     }
 
     fn content_width_for_room_with(
@@ -506,14 +748,21 @@ impl WorkspaceShell {
         resizer: &RegionResizer,
         viewport_width: Pixels,
         room: Room,
+        app_width: AppWidth,
     ) -> Pixels {
         let mut inset = 0.0;
+        if self.nav_active() {
+            inset += self.nav_inline_size(app_width).as_f32();
+        }
         for region in [Region::Left, Region::Right] {
+            if region == Region::Left && self.nav_active() {
+                continue;
+            }
             let Some(panel) = self.regions.get(&region) else {
                 continue;
             };
             inset += self
-                .behavior_inline_size_with(resizer, region, room, panel)
+                .behavior_inline_size_with(resizer, region, room, app_width, panel)
                 .as_f32()
                 * Self::open_target(panel);
         }
@@ -533,7 +782,23 @@ impl WorkspaceShell {
         resizer: &RegionResizer,
         region: Region,
         room: Room,
+        app_width: AppWidth,
     ) -> AvailableRegionSize {
+        if region == Region::Left && self.nav_active() {
+            let size = self.nav_inline_size(app_width);
+            return match app_width {
+                AppWidth::Wide | AppWidth::Spacious => {
+                    AvailableRegionSize::flexible(size, NAV_RAIL_WIDTH)
+                }
+                AppWidth::Narrow | AppWidth::Regular => AvailableRegionSize::fixed(size),
+            };
+        }
+        if region == Region::Top && self.bar_top_visible {
+            return AvailableRegionSize::fixed(self.top_bar.inline_height());
+        }
+        if region == Region::Bottom && self.bar_bottom_visible {
+            return AvailableRegionSize::fixed(self.bottom_bar.inline_height());
+        }
         let Some(panel) = self.regions.get(&region) else {
             return AvailableRegionSize::fixed(px(0.0));
         };
@@ -541,7 +806,7 @@ impl WorkspaceShell {
             return AvailableRegionSize::fixed(px(0.0));
         }
 
-        match self.behaviors.get(region, room) {
+        match self.effective_behavior_for_room(region, app_width, room) {
             RegionBehavior::Visible | RegionBehavior::Overlay => {
                 let base = resizer
                     .resolved_inline_size_without_available(region, panel.desired_inline_size());
@@ -624,11 +889,12 @@ impl WorkspaceShell {
         &self,
         viewport: Size<Pixels>,
         room: Room,
+        app_width: AppWidth,
     ) -> BTreeMap<Region, Pixels> {
-        let left = self.available_region_size(&self.resizer, Region::Left, room);
-        let right = self.available_region_size(&self.resizer, Region::Right, room);
-        let top = self.available_region_size(&self.resizer, Region::Top, room);
-        let bottom = self.available_region_size(&self.resizer, Region::Bottom, room);
+        let left = self.available_region_size(&self.resizer, Region::Left, room, app_width);
+        let right = self.available_region_size(&self.resizer, Region::Right, room, app_width);
+        let top = self.available_region_size(&self.resizer, Region::Top, room, app_width);
+        let bottom = self.available_region_size(&self.resizer, Region::Bottom, room, app_width);
 
         let (left_size, right_size) = Self::resolve_available_pair(viewport.width, left, right);
         let (top_size, bottom_size) = Self::resolve_available_pair(viewport.height, top, bottom);
@@ -658,14 +924,15 @@ impl WorkspaceShell {
         resizer: &mut RegionResizer,
         viewport: Size<Pixels>,
         room: Room,
+        app_width: AppWidth,
     ) {
-        for (region, size) in self.available_inline_sizes(viewport, room) {
+        for (region, size) in self.available_inline_sizes(viewport, room, app_width) {
             resizer.set_available_inline_size(region, size);
         }
     }
 
     fn publish_available_inline_sizes(&mut self, viewport: Size<Pixels>, room: Room) {
-        let available = self.available_inline_sizes(viewport, room);
+        let available = self.available_inline_sizes(viewport, room, self.app_width);
         for (region, size) in available {
             self.resizer.set_available_inline_size(region, size);
         }
@@ -769,6 +1036,458 @@ impl WorkspaceShell {
         })
     }
 
+    fn render_fallback_nav(
+        &self,
+        model: NavBarModel,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> AnyElement {
+        let mut nav = div()
+            .id("greece-nav-fallback")
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_hidden()
+            .bg(gpui::rgb(0x24242b))
+            .text_color(gpui::rgb(0xe8e8ed));
+        for group in model.groups.iter() {
+            if !model.collapsed {
+                if let Some(label) = group.label.as_ref() {
+                    nav = nav.child(
+                        div()
+                            .px(px(12.0))
+                            .py(px(6.0))
+                            .text_size(px(11.0))
+                            .child(label.clone()),
+                    );
+                }
+            }
+            for entry in group.entries.iter() {
+                let active = model.active == Some(entry.key);
+                let label = if model.collapsed {
+                    entry
+                        .label
+                        .chars()
+                        .next()
+                        .map(|ch| ch.to_string())
+                        .unwrap_or_else(|| "?".to_string())
+                } else {
+                    entry.label.to_string()
+                };
+                let on_navigate = model.on_navigate.clone();
+                let key = entry.key;
+                let mut item = div()
+                    .id(gpui::SharedString::from(format!(
+                        "greece-nav-fallback-{}-{}",
+                        key.variant_index(),
+                        entry.label
+                    )))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .min_h(px(36.0))
+                    .px(px(12.0))
+                    .cursor_pointer()
+                    .on_click(move |_, window, cx| on_navigate(key, window, cx))
+                    .child(label);
+                if active {
+                    item = item.bg(gpui::rgb(0x3a3a44));
+                }
+                nav = nav.child(item);
+            }
+        }
+        nav.into_any_element()
+    }
+
+    fn render_nav(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.nav_active() {
+            return None;
+        }
+        let registry = cx.try_global::<NavRegistry>()?.clone();
+        let active = cx
+            .try_global::<crate::routing::RouterHandle>()
+            .and_then(|handle| handle.entity().read(cx).current_key());
+        let collapsed = self.app_width == AppWidth::Narrow && !self.nav_hovered;
+        let navigation_registry = registry.clone();
+        let on_navigate: Rc<dyn Fn(crate::routing::RouteKey, &mut Window, &mut App)> =
+            Rc::new(move |key, _, cx| {
+                if let Some(route) = navigation_registry
+                    .entry(key)
+                    .and_then(|entry| entry.route())
+                {
+                    let _ = crate::routing::navigate_boxed(route, cx);
+                }
+            });
+        let model = NavBarModel {
+            groups: registry.groups().to_vec(),
+            active,
+            collapsed,
+            on_navigate,
+        };
+        if let Some(renderer) = cx.try_global::<NavBarRenderer>().cloned() {
+            Some(renderer.render(model, window, cx))
+        } else {
+            Some(self.render_fallback_nav(model, window, cx))
+        }
+    }
+
+    fn render_nav_region(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let nav = self.render_nav(window, cx)?;
+        let width = self.nav_inline_size(self.app_width);
+        let shell = cx.weak_entity();
+        let mut wrapper = div()
+            .id("greece-nav-region")
+            .debug_selector(|| "greece-nav-region".to_string())
+            .relative()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .w(width)
+            .h_full()
+            .hover_listener_mode(gpui::HoverListenerMode::InputModalityIndependent)
+            .on_hover(move |hovered, _, cx| {
+                let hovered = *hovered;
+                let shell = shell.clone();
+                cx.defer(move |cx| {
+                    let _ = shell.update(cx, |shell, cx| {
+                        if shell.nav_hovered != hovered {
+                            shell.nav_hovered = hovered;
+                            cx.notify();
+                        }
+                    });
+                });
+            });
+        if self.app_width == AppWidth::Narrow && self.nav_hovered {
+            wrapper = wrapper.child(
+                div()
+                    .debug_selector(|| "greece-nav-expanded-overlay".to_string())
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(NAV_EXPANDED_WIDTH)
+                    .child(nav),
+            );
+        } else {
+            wrapper = wrapper.child(nav);
+        }
+        Some(wrapper)
+    }
+
+    fn bar_overflow_needed(
+        &self,
+        bar: &crate::bar::BarContent,
+        app_width: AppWidth,
+        shell_controls_width: Pixels,
+        viewport_width: Pixels,
+    ) -> bool {
+        let mut required = bar.center_min_for(app_width)
+            + shell_controls_width
+            + px(16.0)
+            + if bar.overflow_content().is_some() {
+                px(32.0)
+            } else {
+                px(0.0)
+            };
+        for item in bar.left_items().iter().chain(bar.right_items().iter()) {
+            if item.always_visible {
+                required += item.estimated_width();
+            }
+        }
+        let optional_width: Pixels = bar
+            .left_items()
+            .iter()
+            .chain(bar.right_items().iter())
+            .filter(|item| !item.always_visible)
+            .fold(px(0.0), |width, item| width + item.estimated_width());
+        required + optional_width > viewport_width
+    }
+
+    fn open_overflow(&mut self, top: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (focus, subscription) = if top {
+            self.top_overflow_open = true;
+            let focus = self
+                .top_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            self.top_focus_subscription = None;
+            (focus, true)
+        } else {
+            self.bottom_overflow_open = true;
+            let focus = self
+                .bottom_focus
+                .get_or_insert_with(|| cx.focus_handle())
+                .clone();
+            self.bottom_focus_subscription = None;
+            (focus, false)
+        };
+        window.focus(&focus, cx);
+        let next_subscription = cx.on_focus_out(&focus, window, move |shell, _, _, cx| {
+            if top {
+                shell.top_overflow_open = false;
+                shell.top_focus_subscription = None;
+            } else {
+                shell.bottom_overflow_open = false;
+                shell.bottom_focus_subscription = None;
+            }
+            cx.notify();
+        });
+        if subscription {
+            self.top_focus_subscription = Some(next_subscription);
+        } else {
+            self.bottom_focus_subscription = Some(next_subscription);
+        }
+        cx.notify();
+    }
+
+    fn render_bar_control(
+        id: impl Into<gpui::ElementId>,
+        label: impl Into<gpui::SharedString>,
+        enabled: bool,
+        on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> impl IntoElement {
+        let id: gpui::ElementId = id.into();
+        let debug_id = id.to_string();
+        let mut control = div()
+            .id(id)
+            .debug_selector(move || debug_id.clone())
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .w(px(32.0))
+            .h_full()
+            .min_h(px(28.0))
+            .text_size(px(16.0))
+            .cursor_pointer()
+            .child(label.into());
+        if enabled {
+            control = control.on_click(on_click);
+        } else {
+            control = control.opacity(0.4);
+        }
+        control
+    }
+
+    fn render_bar_items(items: &[crate::bar::BarItem], hidden: bool) -> impl IntoElement {
+        let mut row = div().flex().flex_row().items_center().gap(px(4.0));
+        for item in items {
+            if hidden && !item.always_visible {
+                continue;
+            }
+            let mut slot = div().flex().flex_none().items_center();
+            if let Some(width) = item.width {
+                slot = slot.w(width);
+            }
+            row = row.child(slot.child(item.view.clone()));
+        }
+        row
+    }
+
+    fn render_bar_region(
+        &self,
+        region: Region,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let top = region == Region::Top;
+        if top && !self.bar_top_visible || !top && !self.bar_bottom_visible {
+            return None;
+        }
+        let bar = if top { &self.top_bar } else { &self.bottom_bar };
+        let overflow_open = if top {
+            self.top_overflow_open
+        } else {
+            self.bottom_overflow_open
+        };
+        let app_width = self.app_width;
+        let viewport_width = window.viewport_size().width;
+        let has_left_toggle = !top && self.regions.contains_key(&Region::Left);
+        let has_right_toggle = !top && self.regions.contains_key(&Region::Right);
+        let mut shell_controls_width = px(0.0);
+        if top {
+            shell_controls_width += px(64.0);
+        } else {
+            if has_left_toggle {
+                shell_controls_width += px(32.0);
+            }
+            if has_right_toggle {
+                shell_controls_width += px(32.0);
+            }
+        }
+        let overflow_needed =
+            self.bar_overflow_needed(bar, app_width, shell_controls_width, viewport_width);
+        let mut left = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(4.0));
+        if top {
+            let (can_back, can_forward) = crate::shell::router_navigation(cx);
+            left = left
+                .child(Self::render_bar_control(
+                    "greece-bar-back",
+                    "‹",
+                    can_back,
+                    |_, _, cx| {
+                        let _ = crate::routing::back(cx);
+                    },
+                ))
+                .child(Self::render_bar_control(
+                    "greece-bar-forward",
+                    "›",
+                    can_forward,
+                    |_, _, cx| {
+                        let _ = crate::routing::forward(cx);
+                    },
+                ));
+        } else if has_left_toggle {
+            let shell = cx.weak_entity();
+            left = left.child(Self::render_bar_control(
+                "greece-bar-left-toggle",
+                "◧",
+                true,
+                move |_, _, cx| {
+                    let _ = shell.update(cx, |shell, cx| {
+                        shell.toggle_panel(Region::Left);
+                        cx.notify();
+                    });
+                },
+            ));
+        }
+        if !overflow_open {
+            left = left.child(Self::render_bar_items(bar.left_items(), overflow_needed));
+        }
+
+        let mut center = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .min_w(bar.center_min_for(app_width))
+            .px(px(8.0));
+        if overflow_open {
+            if let Some(overflow) = bar.overflow_content() {
+                center = center.child(overflow.content.clone());
+            }
+        } else {
+            center = center.child(Self::render_bar_items(bar.center_items(), false));
+        }
+
+        let mut right = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .justify_end()
+            .gap(px(4.0));
+        if !overflow_open {
+            right = right.child(Self::render_bar_items(bar.right_items(), overflow_needed));
+        }
+        if overflow_needed {
+            if let Some(overflow) = bar.overflow_content() {
+                let shell = cx.weak_entity();
+                let icon = overflow.icon.path().clone();
+                let mut button = div()
+                    .id(if top {
+                        "greece-bar-top-overflow"
+                    } else {
+                        "greece-bar-bottom-overflow"
+                    })
+                    .debug_selector(|| {
+                        if top {
+                            "greece-bar-top-overflow".to_string()
+                        } else {
+                            "greece-bar-bottom-overflow".to_string()
+                        }
+                    })
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .w(px(32.0))
+                    .h_full()
+                    .cursor_pointer()
+                    .on_click(move |_, window, cx| {
+                        let _ = shell.update(cx, |shell, cx| {
+                            shell.open_overflow(top, window, cx);
+                        });
+                    });
+                if icon.is_empty() {
+                    button = button.child("…");
+                } else {
+                    button = button.child(
+                        gpui::svg()
+                            .path(icon)
+                            .size(px(16.0))
+                            .text_color(gpui::rgb(0xe8e8ed)),
+                    );
+                }
+                right = right.child(button);
+            }
+        }
+        if !top && has_right_toggle {
+            let shell = cx.weak_entity();
+            right = right.child(Self::render_bar_control(
+                "greece-bar-right-toggle",
+                "◨",
+                true,
+                move |_, _, cx| {
+                    let _ = shell.update(cx, |shell, cx| {
+                        shell.toggle_panel(Region::Right);
+                        cx.notify();
+                    });
+                },
+            ));
+        }
+
+        let mut bar_element = div()
+            .id(if top {
+                "greece-top-bar"
+            } else {
+                "greece-bottom-bar"
+            })
+            .debug_selector(|| {
+                if top {
+                    "greece-top-bar".to_string()
+                } else {
+                    "greece-bottom-bar".to_string()
+                }
+            })
+            .relative()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .w_full()
+            .h(bar.inline_height())
+            .px(px(8.0))
+            .gap(px(8.0))
+            .bg(gpui::rgb(0x24242b))
+            .text_color(gpui::rgb(0xe8e8ed))
+            .child(left)
+            .child(center)
+            .child(right);
+        if overflow_open {
+            let focus = if top {
+                self.top_focus.clone()
+            } else {
+                self.bottom_focus.clone()
+            };
+            if let Some(focus) = focus {
+                bar_element = bar_element.track_focus(&focus);
+            }
+        }
+        Some(bar_element)
+    }
+
     fn render_center(&self) -> impl IntoElement {
         let view = self
             .regions
@@ -787,8 +1506,14 @@ impl WorkspaceShell {
         region: Region,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
+        if region == Region::Left && self.nav_active()
+            || region == Region::Top && self.bar_top_visible
+            || region == Region::Bottom && self.bar_bottom_visible
+        {
+            return None;
+        }
         let panel = self.regions.get(&region)?;
-        let behavior = self.behaviors.get(region, self.room);
+        let behavior = self.effective_behavior(region, self.app_width);
         if behavior.is_hidden() || behavior.is_overlay() {
             return None;
         }
@@ -910,7 +1635,7 @@ impl WorkspaceShell {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let panel = self.regions.get(&region)?;
-        let behavior = self.behaviors.get(region, self.room);
+        let behavior = self.effective_behavior(region, self.app_width);
         if behavior.is_hidden() || !behavior.is_overlay() || !panel.is_open() {
             return None;
         }
@@ -957,6 +1682,8 @@ impl WorkspaceShell {
 impl Render for WorkspaceShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
+        self.app_width = AppWidth::from_width(viewport.width.as_f32(), &self.breakpoints);
+        self.update_chrome(cx);
         self.publish_available_inline_sizes(viewport, self.room);
         self.resolve_room(viewport);
 
@@ -977,12 +1704,17 @@ impl Render for WorkspaceShell {
             can_go_back,
             can_go_forward,
         )
+        .with_app_width(geometry.app_width)
         .publish(cx);
 
         motion::request_frame_if_needed(window, self.animation_pending());
 
         let mut middle = div().flex().flex_row().flex_1().min_w_0();
-        if let Some(left) = self.render_inline_region(Region::Left, cx) {
+        if self.nav_active() {
+            if let Some(nav) = self.render_nav_region(window, cx) {
+                middle = middle.child(nav);
+            }
+        } else if let Some(left) = self.render_inline_region(Region::Left, cx) {
             middle = middle.child(left);
         }
         middle = middle.child(self.render_center());
@@ -997,11 +1729,19 @@ impl Render for WorkspaceShell {
         }
 
         let mut root = div().flex().flex_col().size_full().overflow_hidden();
-        if let Some(top) = self.render_inline_region(Region::Top, cx) {
+        if self.bar_top_visible {
+            if let Some(top) = self.render_bar_region(Region::Top, window, cx) {
+                root = root.child(top);
+            }
+        } else if let Some(top) = self.render_inline_region(Region::Top, cx) {
             root = root.child(top);
         }
         root = root.child(middle);
-        if let Some(bottom) = self.render_inline_region(Region::Bottom, cx) {
+        if self.bar_bottom_visible {
+            if let Some(bottom) = self.render_bar_region(Region::Bottom, window, cx) {
+                root = root.child(bottom);
+            }
+        } else if let Some(bottom) = self.render_inline_region(Region::Bottom, cx) {
             root = root.child(bottom);
         }
         if let Some(top) = self.render_overlay_region(Region::Top, cx) {
@@ -1041,6 +1781,7 @@ impl Shell for WorkspaceShell {
             can_go_back,
             can_go_forward,
         )
+        .with_app_width(geometry.app_width)
     }
 
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
@@ -1054,6 +1795,21 @@ impl Shell for WorkspaceShell {
         // across a screen or shell change.
         self.springs.clear();
         self.rebuild_effective_regions();
+        cx.notify();
+    }
+
+    fn set_bar_content(
+        &mut self,
+        top: crate::bar::BarContent,
+        bottom: crate::bar::BarContent,
+        cx: &mut Context<Self>,
+    ) {
+        self.top_bar = top;
+        self.bottom_bar = bottom;
+        self.top_overflow_open = false;
+        self.bottom_overflow_open = false;
+        self.top_focus_subscription = None;
+        self.bottom_focus_subscription = None;
         cx.notify();
     }
 }

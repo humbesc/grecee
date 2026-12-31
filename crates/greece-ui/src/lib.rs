@@ -14,10 +14,12 @@ pub use a11y::{
     list_container, list_item,
 };
 pub use components::{
-    Button, ButtonVariant, Checkbox, ControlState, FocusTrap, Icon, IconSource, Image, Input,
-    Label, Separator, Spinner, StateStyle, Switch, TextInput, Tooltip, button, checkbox, icon,
-    image, label, separator, spinner, switch, text_input, tooltip,
+    Button, ButtonVariant, Checkbox, Container, ControlState, FocusTrap, Icon, IconButton,
+    IconSource, Image, Input, Label, NavBar, NavBarGroup, NavBarItem, Separator, Spinner,
+    StateStyle, Switch, TextInput, Tooltip, button, checkbox, icon, icon_button, image, label,
+    nav_bar, separator, spinner, switch, text_input, tooltip,
 };
+pub use gpui::{Refineable, StyleRefinement, Styled};
 pub use i18n::{I18n, I18nError};
 #[cfg(feature = "test-support")]
 pub use testing::{A11yTree, A11yTreeSource, a11y_tree, a11y_tree_for_element, accessibility_tree};

@@ -4,6 +4,7 @@ use super::root::{
 };
 use super::*;
 use crate::layout::LayoutContext;
+use crate::room::{AppWidth, Room};
 use crate::routing::{self, AnyRoute, Route, RouteKey, RouteRegistration, Router};
 use crate::screen::{Screen, ScreenReg};
 use crate::shell::{
@@ -90,6 +91,8 @@ macro_rules! test_screen {
                     shell: ShellId::DEFAULT,
                     factory: Box::new(|cx| AnyView::from(cx.new(|_| Self::default()))),
                     eager: false,
+                    nav: None,
+                    route_factory: None,
                 }
             }
 
@@ -1284,6 +1287,8 @@ impl OverrideHomeScreen {
             shell: ShellId::DEFAULT,
             factory: Box::new(|cx| AnyView::from(cx.new(|_| Self::default()))),
             eager: false,
+            nav: None,
+            route_factory: None,
         }
     }
 }
@@ -1398,8 +1403,8 @@ fn screen_region_overrides_are_cached_and_restored_on_navigation(cx: &mut TestAp
 
     let viewport = visual.update(|window, _| window.viewport_size());
     let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
-    assert_eq!(layout.content_width, viewport.width - px(160.0));
-    assert_eq!(layout.safe_insets.left, px(160.0));
+    assert_eq!(layout.content_width, viewport.width - px(150.0));
+    assert_eq!(layout.safe_insets.left, px(150.0));
     assert_eq!(layout.safe_insets.right, px(0.0));
 
     // A screen without overrides inherits the shell defaults.
@@ -1425,9 +1430,9 @@ fn screen_region_overrides_are_cached_and_restored_on_navigation(cx: &mut TestAp
             default_right
         );
         let layout = cx.global::<LayoutContext>();
-        assert_eq!(layout.content_width, viewport.width - px(320.0));
-        assert_eq!(layout.safe_insets.left, px(160.0));
-        assert_eq!(layout.safe_insets.right, px(160.0));
+        assert_eq!(layout.content_width, viewport.width - px(390.0));
+        assert_eq!(layout.safe_insets.left, px(240.0));
+        assert_eq!(layout.safe_insets.right, px(150.0));
     });
 
     // Returning restores the cached override and its original panel entity.
@@ -1517,6 +1522,8 @@ impl RecordingScreen {
             shell: ShellId::from_static("Recording"),
             factory: Box::new(|cx| AnyView::from(cx.new(|_| Self))),
             eager: false,
+            nav: None,
+            route_factory: None,
         }
     }
 }
@@ -1618,4 +1625,106 @@ fn shell_registration_aliases_match_shell_methods(cx: &mut TestAppContext) {
             assert!(root.has_shell(&id), "missing shell {id:?}");
         }
     });
+}
+
+#[gpui::test]
+fn default_workspace_nav_uses_metadata_and_app_width(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.nav")
+        .initial(TestRoute::Home)
+        .route_with::<HomeScreen>(
+            HomeScreen::reg()
+                .nav("Home", "icons/home.svg")
+                .group("Main"),
+        )
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    render_frame(&mut visual);
+
+    let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
+    assert_eq!(layout.app_width, AppWidth::Wide);
+    assert_eq!(layout.safe_insets.left, px(200.0));
+    assert!(visual.read(|cx| { workspace_entity(cx).read(cx).has_region(Region::Left) }));
+
+    visual.simulate_resize(Size::new(px(400.0), px(800.0)));
+    render_frame(&mut visual);
+    let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
+    assert_eq!(layout.app_width, AppWidth::Narrow);
+    assert_eq!(layout.safe_insets.left, px(64.0));
+    assert_eq!(layout.content_width, px(336.0));
+    assert_eq!(layout.room, Room::Narrow);
+}
+
+#[derive(Default)]
+struct BarScreen;
+
+impl Screen for BarScreen {
+    type Route = TestRoute;
+
+    fn top_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
+        crate::bar::BarContent::new()
+            .center(crate::bar::BarItem::new(cx.new(|_| MarkerPanel)))
+            .center_min_width(px(200.0))
+            .height(px(38.0))
+    }
+
+    fn bottom_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
+        crate::bar::BarContent::new()
+            .center(crate::bar::BarItem::new(cx.new(|_| MarkerPanel)))
+            .center_min_width(px(140.0))
+            .height(px(32.0))
+    }
+}
+
+impl Render for BarScreen {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+#[gpui::test]
+fn workspace_renders_screen_bars_and_shell_controls(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.bars")
+        .initial(TestRoute::Home)
+        .shell_with(|cx| {
+            WorkspaceShell::new().region(
+                Region::Right,
+                Panel::new(cx.new(|_| MarkerPanel)).inline_size(px(180.0)),
+            )
+        })
+        .route_with::<BarScreen>(ScreenReg {
+            key: Route::route_key(&TestRoute::Home),
+            shell: ShellId::DEFAULT,
+            factory: Box::new(|cx| AnyView::from(cx.new(|_| BarScreen))),
+            eager: false,
+            nav: None,
+            route_factory: None,
+        })
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    render_frame(&mut visual);
+
+    let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
+    assert_eq!(layout.safe_insets.top, px(38.0));
+    assert_eq!(layout.safe_insets.bottom, px(32.0));
+    for selector in [
+        "greece-top-bar",
+        "greece-bottom-bar",
+        "greece-bar-back",
+        "greece-bar-forward",
+        "greece-bar-right-toggle",
+    ] {
+        assert!(
+            visual.debug_bounds(selector).is_some(),
+            "missing {selector}"
+        );
+    }
+    assert!(visual.debug_bounds("greece-bar-left-toggle").is_none());
 }

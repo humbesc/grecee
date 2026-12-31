@@ -1,7 +1,7 @@
 //! The single-region fullscreen shell.
 
 use crate::layout::LayoutContext;
-use crate::room::{Breakpoints, Room};
+use crate::room::{AppWidth, Breakpoints, Room};
 use gpui::{AnyView, App, Context, Edges, IntoElement, ParentElement, Render, Styled, Window, div};
 
 use super::{Footing, Shell, ShellId, TitleBarOptions, router_navigation};
@@ -54,6 +54,10 @@ impl Render for FullscreenShell {
             can_go_back,
             can_go_forward,
         )
+        .with_app_width(AppWidth::from_width(
+            viewport.width.as_f32(),
+            &self.breakpoints,
+        ))
         .publish(cx);
 
         let mut root = div().size_full();
@@ -92,6 +96,10 @@ impl Shell for FullscreenShell {
             can_go_back,
             can_go_forward,
         )
+        .with_app_width(AppWidth::from_width(
+            viewport.width.as_f32(),
+            &self.breakpoints,
+        ))
     }
 
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
