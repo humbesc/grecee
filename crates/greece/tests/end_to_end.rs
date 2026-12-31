@@ -173,15 +173,14 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
     )
     .unwrap();
 
-    let panel = cx.update(|cx| cx.new(|_| PanelView));
-    let shell =
-        WorkspaceShell::new().region(Region::Left, Panel::new(panel).inline_size(px(240.0)));
-
     let app = greece::App::new("dev.greece.e2e")
         .title("End to End")
         .min_size(greece::gpui::Size::new(px(320.0), px(240.0)))
         .initial(TestRoute::Home)
-        .shell(shell)
+        .shell_with(|cx| {
+            let panel = cx.new(|_| PanelView);
+            WorkspaceShell::new().region(Region::Left, Panel::new(panel).inline_size(px(240.0)))
+        })
         .route_with::<HomeScreen>(HomeScreen::screen_reg())
         .route_with::<DetailScreen>(DetailScreen::screen_reg())
         .dialog(|cx| {

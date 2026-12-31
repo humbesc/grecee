@@ -127,9 +127,26 @@ impl App {
     ///
     /// The shell's [`Shell::id`] determines which `#[route(shell = "...")]`
     /// activates it. Built-in shells provide their own ids.
-    pub fn shell<S: Shell>(mut self, shell: S) -> Self {
+    pub fn shell<S: Shell>(self, shell: S) -> Self {
+        self.shell_with(move |_| shell)
+    }
+
+    /// Registers a shell created by a factory during startup.
+    ///
+    /// The factory runs inside [`App::run_in`] after the router and registered
+    /// stores have been initialized, and before the window opens. Use it to
+    /// create GPUI entities for panels, subscribe them to router or store
+    /// changes, and build the shell without calling `gpui_platform` directly.
+    ///
+    /// For a shell that is already a plain value, use [`App::shell`].
+    pub fn shell_with<S, F>(mut self, factory: F) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
         self.shells.push(ShellRegistration {
             factory: Box::new(move |cx| {
+                let shell = factory(cx);
                 let entity = cx.new(|_| shell);
                 let id = entity.read(cx).id();
                 let handle = ShellHandle::new(id.clone(), entity);
@@ -140,10 +157,23 @@ impl App {
     }
 
     /// Registers a shell under an explicit id.
-    pub fn shell_named<S: Shell>(mut self, id: impl Into<ShellId>, shell: S) -> Self {
+    pub fn shell_named<S: Shell>(self, id: impl Into<ShellId>, shell: S) -> Self {
+        self.shell_named_with(id, move |_| shell)
+    }
+
+    /// Registers a factory-created shell under an explicit id.
+    ///
+    /// This is the explicit-id form of [`App::shell_with`]. The factory runs
+    /// after router and store globals exist, before the window opens.
+    pub fn shell_named_with<S, F>(mut self, id: impl Into<ShellId>, factory: F) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
         let id = id.into();
         self.shells.push(ShellRegistration {
             factory: Box::new(move |cx| {
+                let shell = factory(cx);
                 let entity = cx.new(|_| shell);
                 let handle = ShellHandle::new(id.clone(), entity);
                 (id, Box::new(handle) as Box<dyn AnyShell>)
@@ -364,6 +394,7 @@ impl App {
         let dialog_views: Vec<Box<dyn AnyOverlay>> =
             dialogs.into_iter().map(|factory| factory(cx)).collect();
 
+        let title = title.unwrap_or_else(|| SharedString::from("Greece"));
         let root = cx.new(|cx| {
             let mut root = Root {
                 router: router.clone(),
@@ -380,6 +411,7 @@ impl App {
                 toasts,
                 io: io.clone(),
                 initial_route: initial,
+                title: title.clone(),
                 _subscriptions: Vec::new(),
             };
             let subscription = cx.subscribe(
@@ -418,7 +450,6 @@ impl App {
         root.update(cx, |root, cx| root.transition_to(initial_key, cx));
 
         let min_size = min_size.unwrap_or(DEFAULT_MIN_SIZE);
-        let title = title.unwrap_or_else(|| SharedString::from("Greece"));
         let title_bar = root.read(cx).title_bar_options(cx);
         let titlebar = if title_bar.hide {
             None

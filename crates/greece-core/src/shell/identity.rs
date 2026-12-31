@@ -82,6 +82,10 @@ pub struct TitleBarOptions {
     /// Draw window controls inside the shell's own chrome.
     pub integrated_controls: bool,
     /// Custom title bar height, or the platform default when `None`.
+    ///
+    /// Greece uses this for its compact client-drawn title bar on platforms
+    /// where GPUI falls back to client-side decorations. Server-side native
+    /// decorations use the platform's own metrics.
     pub height: Option<Pixels>,
 }
 

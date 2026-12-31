@@ -8,13 +8,124 @@ use crate::shell::{ShellId, TitleBarOptions};
 use crate::store::{self};
 use crate::toast::{self, ToastStack};
 use gpui::{
-    AnyView, App as GpuiApp, Context, Entity, EntityId, Global, IntoElement, ParentElement, Render,
-    Styled, Subscription, Window, div, rgb,
+    AnyView, App as GpuiApp, Context, Decorations, Entity, EntityId, Global, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, WindowButton, WindowControlArea,
+    WindowControls, div, px, rgb,
 };
 use std::any::TypeId;
 use std::collections::HashMap;
 
 use super::{AnyShell, InitialRoute, RegisteredScreen};
+
+/// Fallback height for Greece's client-side title bar.
+pub(super) const DEFAULT_CLIENT_TITLE_BAR_HEIGHT: Pixels = px(32.0);
+const TITLE_BAR_CONTROL_WIDTH: Pixels = px(42.0);
+
+pub(super) fn client_title_bar_visible(decorations: Decorations, options: TitleBarOptions) -> bool {
+    matches!(decorations, Decorations::Client { .. }) && !options.hide
+}
+
+pub(super) fn client_title_bar_height(options: TitleBarOptions) -> Pixels {
+    options
+        .height
+        .unwrap_or(DEFAULT_CLIENT_TITLE_BAR_HEIGHT)
+        .max(px(0.0))
+}
+
+pub(super) fn window_control_available(button: WindowButton, controls: WindowControls) -> bool {
+    match button {
+        WindowButton::Minimize => controls.minimize,
+        WindowButton::Maximize => controls.maximize,
+        WindowButton::Close => true,
+    }
+}
+
+fn window_button(button: WindowButton) -> impl IntoElement {
+    let label = match button {
+        WindowButton::Minimize => "\u{2013}",
+        WindowButton::Maximize => "\u{25a1}",
+        WindowButton::Close => "\u{00d7}",
+    };
+    let control_area = match button {
+        WindowButton::Minimize => WindowControlArea::Min,
+        WindowButton::Maximize => WindowControlArea::Max,
+        WindowButton::Close => WindowControlArea::Close,
+    };
+
+    div()
+        .id(button.id())
+        .debug_selector(|| format!("greece-titlebar-{}", button.id()))
+        .w(TITLE_BAR_CONTROL_WIDTH)
+        .h_full()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .text_size(px(15.0))
+        .text_color(rgb(0xe8e8ed))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(0x3a3a44)))
+        .window_control_area(control_area)
+        .on_click(move |_, window, _| match button {
+            WindowButton::Minimize => window.minimize_window(),
+            WindowButton::Maximize => window.zoom_window(),
+            WindowButton::Close => window.remove_window(),
+        })
+        .child(label)
+}
+
+fn client_title_bar(
+    title: SharedString,
+    options: TitleBarOptions,
+    controls: WindowControls,
+) -> impl IntoElement {
+    let drag_region = div()
+        .id("greece-titlebar-drag")
+        .debug_selector(|| "greece-titlebar-drag".to_string())
+        .flex_1()
+        .h_full()
+        .flex()
+        .items_center()
+        .overflow_hidden()
+        .px(px(12.0))
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |_, window, _| {
+            window.start_window_move();
+        })
+        .child(title);
+
+    let mut bar = div()
+        .debug_selector(|| "greece-titlebar".to_string())
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(client_title_bar_height(options))
+        .flex()
+        .flex_row()
+        .items_center()
+        .bg(rgb(0x24242b))
+        .text_size(px(12.0))
+        .text_color(rgb(0xe8e8ed))
+        .child(drag_region);
+
+    if !options.integrated_controls {
+        let mut buttons = div().flex().flex_row().flex_none().h_full();
+        for button in [
+            WindowButton::Minimize,
+            WindowButton::Maximize,
+            WindowButton::Close,
+        ] {
+            if window_control_available(button, controls) {
+                buttons = buttons.child(window_button(button));
+            }
+        }
+        bar = bar.child(buttons);
+    }
+
+    bar
+}
 
 /// Global handle to the application's [`Root`] entity.
 #[derive(Clone)]
@@ -55,6 +166,7 @@ pub struct Root {
     pub(super) toasts: Entity<ToastStack>,
     pub(super) io: Io,
     pub(super) initial_route: InitialRoute,
+    pub(super) title: SharedString,
     pub(super) _subscriptions: Vec<Subscription>,
 }
 
@@ -255,11 +367,42 @@ impl Root {
 
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title_bar_options = self.title_bar_options(cx);
+        let show_client_title_bar =
+            client_title_bar_visible(window.window_decorations(), title_bar_options);
+        let content_top = if show_client_title_bar {
+            client_title_bar_height(title_bar_options)
+        } else {
+            px(0.0)
+        };
+
         let mut root = div().relative().size_full().overflow_hidden();
         root = root.child(div().absolute().inset_0().bg(rgb(0x17171f)));
 
+        let mut shell_host = div()
+            .debug_selector(|| "greece-shell-host".to_string())
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .top(content_top);
         if let Some(shell) = self.shells.get(&self.active_shell) {
-            root = root.child(div().absolute().inset_0().child(shell.view()));
+            shell_host = shell_host.child(shell.view());
+        }
+        root = root.child(shell_host);
+
+        if show_client_title_bar {
+            let platform_title = window.window_title();
+            let title = if platform_title.is_empty() {
+                self.title.clone()
+            } else {
+                SharedString::from(platform_title)
+            };
+            root = root.child(client_title_bar(
+                title,
+                title_bar_options,
+                window.window_controls(),
+            ));
         }
 
         let mounted = {
