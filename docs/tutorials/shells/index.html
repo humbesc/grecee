@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Learn Greece shells: route-to-shell selection, WorkspaceShell regions, panels, RegionBehavior, content-area rooms, LayoutContext, and FullscreenShell.">
+    <title>Shells - Greece tutorials</title>
+    <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../">User guide</a>
+                <a href="../" aria-current="page">Tutorials</a>
+                <a href="../../maintainers/">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Tutorial 2 of 2</p>
+            <h1>Shells, panels, and rooms</h1>
+            <p class="lede">Give routes different full-window layouts. Build a workspace with a responsive left panel, then register a fullscreen shell for a player screen.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#what-is-a-shell">Start learning</a>
+                <a class="button" href="#complete-example">See the complete example</a>
+            </div>
+            <span class="version">WorkspaceShell &middot; FullscreenShell &middot; Panel &middot; RegionBehavior &middot; LayoutContext</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Shells</strong>
+            <nav>
+                <a href="../">&larr; All tutorials</a>
+                <a href="#what-is-a-shell">What is a shell?</a>
+                <a href="#route-to-shell">Route-to-shell selection</a>
+                <a href="#register-shells">Register both shells</a>
+                <a href="#workspace-regions">Workspace regions</a>
+                <a href="#panel">Panel</a>
+                <a href="#region-behavior">RegionBehavior</a>
+                <a href="#rooms-layout">Rooms and LayoutContext</a>
+                <a href="#fullscreen-shell">FullscreenShell</a>
+                <a href="#complete-example">Complete example</a>
+                <a href="#next-steps">Next steps</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../">Tutorials</a><span aria-hidden="true">/</span><span aria-current="page">Shells</span>
+            </nav>
+
+            <section class="doc-section" id="what-is-a-shell">
+                <h2>What is a shell?</h2>
+                <p>A shell owns the full-window layout. It receives the active screen as its content and decides what surrounds that content: panels, title-bar options, and reserved footing space. The screen does not position itself inside the window.</p>
+                <p>Greece provides two shells:</p>
+                <div class="cards">
+                    <article class="card">
+                        <h3>WorkspaceShell</h3>
+                        <p>A content area with optional Left, Right, Top, and Bottom regions, plus Center and Floating slots. Its shell id is <code>Workspace</code>.</p>
+                    </article>
+                    <article class="card">
+                        <h3>FullscreenShell</h3>
+                        <p>One content region that fills the window. It hides the title bar and reserves no footing. Its shell id is <code>Fullscreen</code>.</p>
+                    </article>
+                </div>
+                <p>Every shell publishes a <code>LayoutContext</code> each frame. Screens read the content area's size and room from that context, so they do not need to know which shell is active.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/mod.rs">Shell trait source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/workspace.rs">WorkspaceShell source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/fullscreen.rs">FullscreenShell source</a></p>
+            </section>
+
+            <section class="doc-section" id="route-to-shell">
+                <h2>Route-to-shell selection</h2>
+                <p>The route chooses the shell. A variant without a shell attribute uses <code>Workspace</code>:</p>
+                <pre><code>#[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
+enum AppRoute {
+    Home,
+    #[route(shell = "Fullscreen")]
+    Player,
+}</code></pre>
+                <p>When navigation reaches <code>AppRoute::Player</code>, the root looks up the shell id <code>Fullscreen</code> and mounts the player screen into that shell. A screen registration can also override the route's choice with <code>#[screen(shell = "Name")]</code>.</p>
+                <div class="callout">
+                    <p><strong>Register Fullscreen before using it.</strong> If a route requests <code>Fullscreen</code> but no <code>FullscreenShell</code> is registered, the root falls back to the registered <code>Workspace</code> shell. If there is no Workspace shell either, it uses the first registered shell. Add <code>.shell(FullscreenShell::new())</code> so the player route gets the shell you intended.</p>
+                </div>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/app/root.rs">Root shell-selection source</a></p>
+            </section>
+
+            <section class="doc-section" id="register-shells">
+                <h2>Register both shells</h2>
+                <p>Register shell values with <code>shell</code>, or use <code>shell_with</code> when building the shell needs a GPUI context. Panels are GPUI entities, so the workspace example uses <code>shell_with</code>:</p>
+                <pre><code>App::new("dev.example.shells")
+    .initial(AppRoute::Home)
+    .shell_with(|cx| {
+        let sidebar = cx.new(|_| Sidebar);
+        WorkspaceShell::new().region(
+            Region::Left,
+            Panel::new(sidebar).inline_size(px(220.0)),
+        )
+    })
+    .shell(FullscreenShell::new())
+    // Register screens, then run.
+    .run();</code></pre>
+                <p>The <code>shell_with</code> factory runs during startup, after the router and stores exist and before the window opens. That makes it the right place to create panel entities and subscriptions. You do not need to call <code>gpui_platform</code>.</p>
+                <p><code>FullscreenShell</code> is a plain value, so <code>shell</code> registers it directly. Its id is <code>Fullscreen</code>, matching the route attribute.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece/src/facade.rs">App builder source</a></p>
+            </section>
+
+            <section class="doc-section" id="workspace-regions">
+                <h2>Workspace regions</h2>
+                <p>A workspace has six named slots:</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Region</th><th>Placement</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>Left</code>, <code>Right</code></td><td>Inline beside the content, or floating over it when their behavior is Overlay.</td></tr>
+                            <tr><td><code>Top</code>, <code>Bottom</code></td><td>Bands above and below the content row.</td></tr>
+                            <tr><td><code>Center</code></td><td>The main content area. Registering a Center panel replaces the shell's screen content.</td></tr>
+                            <tr><td><code>Floating</code></td><td>An inset overlay above the layout.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>Register a panel with <code>region</code>, or mutate a shell with <code>set_region</code>. Unregistered regions contribute nothing and do not appear in the layout.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/region.rs">Region source</a></p>
+            </section>
+
+            <section class="doc-section" id="panel">
+                <h2>Panel</h2>
+                <p>A <code>Panel</code> wraps any GPUI entity that implements <code>Render</code>. It also carries the panel's desired inline size and open state:</p>
+                <pre><code>let sidebar = cx.new(|_| Sidebar);
+let panel = Panel::new(sidebar)
+    .inline_size(px(220.0))
+    .open(true);</code></pre>
+                <p>The default inline size is 240 logical pixels and panels start open. <code>WorkspaceShell::set_panel_open</code> changes the open state, and <code>toggle_panel</code> flips it and returns the new value. Panel open and close transitions animate layout width through a spring, so sibling content reflows.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/panel.rs">Panel source</a></p>
+            </section>
+
+            <section class="doc-section" id="region-behavior">
+                <h2>RegionBehavior</h2>
+                <p>A panel's size alone does not decide how it behaves at different widths. A <code>BehaviorMap</code> maps a <code>(Region, Room)</code> pair to a <code>RegionBehavior</code>. Missing entries fall back to <code>Visible</code>.</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Behavior</th><th>Effect</th></tr></thead>
+                        <tbody>
+                            <tr><td><code>Visible</code></td><td>Inline at the panel's declared inline size.</td></tr>
+                            <tr><td><code>Collapsed(pixels)</code></td><td>Inline at a reduced size, such as a 56px icon rail.</td></tr>
+                            <tr><td><code>Overlay</code></td><td>Floats above content and contributes no layout width.</td></tr>
+                            <tr><td><code>Hidden</code></td><td>Removes the region from the layout tree.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>The default workspace map sends the Left region to <code>Overlay</code> in the <code>Narrow</code> room. Replace or extend that policy with <code>behaviors</code> or <code>behavior</code>:</p>
+                <pre><code>let behaviors = BehaviorMap::new()
+    .at(Region::Left, Room::Narrow, RegionBehavior::Overlay)
+    .at(
+        Region::Left,
+        Room::Regular,
+        RegionBehavior::Collapsed(px(56.0)),
+    )
+    .at(Region::Left, Room::Wide, RegionBehavior::Visible)
+    .at(Region::Left, Room::Spacious, RegionBehavior::Visible);
+
+let shell = WorkspaceShell::new().behaviors(behaviors);</code></pre>
+                <p>Behavior is resolved from the content-area room, not the raw window width. That distinction matters when the panel itself changes the content width.</p>
+            </section>
+
+            <section class="doc-section" id="rooms-layout">
+                <h2>Rooms and LayoutContext</h2>
+                <p>A <code>Room</code> classifies the content area after inline panels are subtracted. The default breakpoints are minimum content widths:</p>
+                <div class="signature">Narrow: 0 &middot; Regular: 480 &middot; Wide: 720 &middot; Spacious: 1100</div>
+                <p>For example, a 220px visible Left panel in a 1000px window leaves 780px of content, which is <code>Wide</code>. A 640px window with that panel still inline would leave 420px, which is <code>Narrow</code>.</p>
+                <p>Room resolution is bounded and cycle-safe. If changing the room changes a panel between inline and overlay, which changes the room again, the shell settles on the most compact room in the cycle instead of oscillating or keeping content squeezed.</p>
+                <p>The active shell publishes these values as a <code>LayoutContext</code> global each frame:</p>
+                <pre><code>use greece::GpuiContextExt;
+
+let layout = cx.layout();
+let room = cx.room();
+let content_width = layout.content_width;
+let left_inset = layout.safe_insets.left;
+let can_go_back = layout.can_go_back;</code></pre>
+                <ul>
+                    <li><code>room</code> and <code>content_width</code> describe the content area, not the full window.</li>
+                    <li><code>safe_insets</code> reports space reserved by panels. Overlay and Hidden regions reserve zero.</li>
+                    <li><code>can_go_back</code> and <code>can_go_forward</code> mirror the router state.</li>
+                </ul>
+                <p>Override the breakpoints with <code>Breakpoints::new(narrow, regular, wide, spacious)</code> and pass them to <code>App::breakpoints</code>.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/room.rs">Room and Breakpoints source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/layout.rs">LayoutContext source</a></p>
+            </section>
+
+            <section class="doc-section" id="fullscreen-shell">
+                <h2>FullscreenShell</h2>
+                <p><code>FullscreenShell</code> has one content area and no surrounding chrome. Its content width is the full viewport width, its safe insets are zero, and its room is classified from that full width. It returns <code>TitleBarOptions::hidden()</code> and zero footing.</p>
+                <pre><code>let app = App::new("dev.example.shells")
+    .initial(AppRoute::Home)
+    .shell(FullscreenShell::new());</code></pre>
+                <p>Use it for routes that should own the whole window, such as a player or an onboarding flow. The route's <code>#[route(shell = "Fullscreen")]</code> attribute selects it, and <code>.shell(FullscreenShell::new())</code> makes that id available.</p>
+            </section>
+
+            <section class="doc-section" id="complete-example">
+                <h2>Complete example</h2>
+                <p>This example registers a Workspace shell with a responsive left panel and a Fullscreen shell. It uses only Greece APIs and creates the panel entity inside <code>shell_with</code>.</p>
+                <pre><code>use greece::gpui::{
+    AppContext, Context, IntoElement, ParentElement, Render, Window, div, px,
+};
+use greece::{
+    App, BehaviorMap, FullscreenShell, Panel, Region, RegionBehavior, Room, Screen,
+    WorkspaceShell,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
+enum AppRoute {
+    Home,
+    #[route(shell = "Fullscreen")]
+    Player,
+}
+
+struct Sidebar;
+
+impl Render for Sidebar {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Library")
+    }
+}
+
+#[derive(Default, greece::macros::Screen)]
+#[screen(route = AppRoute::Home)]
+struct HomeScreen;
+
+impl Screen for HomeScreen {
+    type Route = AppRoute;
+}
+
+impl Render for HomeScreen {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Home")
+    }
+}
+
+#[derive(Default, greece::macros::Screen)]
+#[screen(route = AppRoute::Player)]
+struct PlayerScreen;
+
+impl Screen for PlayerScreen {
+    type Route = AppRoute;
+}
+
+impl Render for PlayerScreen {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Now playing")
+    }
+}
+
+fn main() {
+    let behaviors = BehaviorMap::new()
+        .at(Region::Left, Room::Narrow, RegionBehavior::Overlay)
+        .at(
+            Region::Left,
+            Room::Regular,
+            RegionBehavior::Collapsed(px(56.0)),
+        )
+        .at(Region::Left, Room::Wide, RegionBehavior::Visible)
+        .at(Region::Left, Room::Spacious, RegionBehavior::Visible);
+
+    App::new("dev.example.shells")
+        .title("Shells")
+        .initial(AppRoute::Home)
+        .shell_with(move |cx| {
+            let sidebar = cx.new(|_| Sidebar);
+            WorkspaceShell::new()
+                .behaviors(behaviors)
+                .region(
+                    Region::Left,
+                    Panel::new(sidebar).inline_size(px(220.0)),
+                )
+        })
+        .shell(FullscreenShell::new())
+        .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+        .route_with::&lt;PlayerScreen&gt;(PlayerScreen::screen_reg())
+        .run();
+}</code></pre>
+                <p>From any GPUI context, <code>greece::navigate(AppRoute::Player, cx)</code> switches to the player route. The root sees its <code>Fullscreen</code> shell id, finds the registered <code>FullscreenShell</code>, and mounts the player screen there.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece/tests/end_to_end.rs">Facade integration example</a> &middot; <a href="../../#shells-and-rooms">Shell reference</a></p>
+                <nav class="tutorial-pager" aria-label="Tutorial navigation">
+                    <a class="tutorial-prev" href="../basic-app/">&larr; Previous: Basic App</a>
+                    <a class="tutorial-next" href="../../#shells-and-rooms">Next: Shell reference &rarr;</a>
+                </nav>
+            </section>
+
+            <section class="doc-section" id="next-steps">
+                <h2>Next steps</h2>
+                <p>You now know how shells are selected, how workspace regions reserve or release content space, and how screens read the resulting room. Continue with the <a href="../../#stores-and-io">stores and Io guide</a> to load data, or the <a href="../../#dialogs-and-toasts">dialogs and toasts guide</a> to add overlays above the active shell.</p>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Tutorial 2 &middot; Shells</p>
+            <div class="footer-links">
+                <a href="../">Tutorials</a>
+                <a href="../basic-app/">Previous: Basic App</a>
+                <a href="../../">User guide</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

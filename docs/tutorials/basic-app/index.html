@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Build a basic Greece app: Cargo dependencies, a typed route, one Screen, the App builder, and a running native window.">
+    <title>Basic App - Greece tutorials</title>
+    <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to documentation</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentation">
+            <a class="brand" href="../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../">User guide</a>
+                <a href="../" aria-current="page">Tutorials</a>
+                <a href="../../maintainers/">Maintainers</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Tutorial 1 of 2</p>
+            <h1>Build a basic Greece app</h1>
+            <p class="lede">Create a typed route, render one screen, and open a native window. No manual GPUI platform setup is required.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#create-project">Start building</a>
+                <a class="button" href="../shells/">Next: Shells</a>
+            </div>
+            <span class="version">Cargo &middot; Typed route &middot; Screen &middot; App builder</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="On this page">
+            <strong>Basic App</strong>
+            <nav>
+                <a href="../">&larr; All tutorials</a>
+                <a href="#what-you-build">What you will build</a>
+                <a href="#create-project">Create the project</a>
+                <a href="#dependencies">Add dependencies</a>
+                <a href="#main-file">Write src/main.rs</a>
+                <a href="#typed-route">The typed route</a>
+                <a href="#screen">The Screen</a>
+                <a href="#app-builder">The App builder</a>
+                <a href="#run">Run the app</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Breadcrumb">
+                <a href="../">Tutorials</a><span aria-hidden="true">/</span><span aria-current="page">Basic App</span>
+            </nav>
+
+            <section class="doc-section" id="what-you-build">
+                <h2>What you will build</h2>
+                <p>You will create a desktop window that displays <strong>Hello, Greece!</strong>. Along the way you will meet the four pieces of a small Greece app:</p>
+                <ul>
+                    <li>A <strong>route</strong>: a typed value that identifies a place in the app.</li>
+                    <li>A <strong>screen</strong>: the GPUI entity that renders that route.</li>
+                    <li>A <strong>shell</strong>: the full-window layout that hosts the screen.</li>
+                    <li>The <strong>App builder</strong>: the code that registers everything and starts the event loop.</li>
+                </ul>
+                <p>This tutorial uses the default <code>WorkspaceShell</code>. The next tutorial adds a panel and a fullscreen shell.</p>
+            </section>
+
+            <section class="doc-section" id="create-project">
+                <h2>1. Create the project</h2>
+                <p>Create a binary crate with Cargo:</p>
+                <pre><code>cargo new hello-greece
+cd hello-greece</code></pre>
+                <p>Use edition 2024 in the generated <code>Cargo.toml</code>. The rest of this tutorial edits that file and <code>src/main.rs</code>.</p>
+            </section>
+
+            <section class="doc-section" id="dependencies">
+                <h2>2. Add the Greece dependencies</h2>
+                <p>Greece is pre-release and is not published to crates.io. Depend on the facade crate from GitHub:</p>
+                <pre><code>[package]
+name = "hello-greece"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+greece = { git = "https://github.com/humbesc/grecee", branch = "main" }
+greece-core = { git = "https://github.com/humbesc/grecee", branch = "main" }</code></pre>
+                <p>The direct <code>greece-core</code> entry is required at <code>0.1.0</code> because the derive macros emit absolute <code>::greece_core::...</code> paths. Keep both entries on the same branch, or pin both to the same full commit with <code>rev</code> for reproducible builds.</p>
+                <p>You do not need a separate GPUI dependency for this tutorial. The facade re-exports the matching version as <code>greece::gpui</code>, and <code>greece::App</code> installs the facade integrations before the app runs.</p>
+            </section>
+
+            <section class="doc-section" id="main-file">
+                <h2>3. Write src/main.rs</h2>
+                <p>Replace the generated <code>src/main.rs</code> with this complete file:</p>
+                <pre><code>use greece::gpui::{AppContext, Context, IntoElement, ParentElement, Render, Window, div};
+use greece::{App, Screen, WorkspaceShell};
+
+#[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
+enum AppRoute {
+    Home,
+}
+
+#[derive(Default, greece::macros::Screen)]
+#[screen(route = AppRoute::Home)]
+struct HomeScreen;
+
+impl Screen for HomeScreen {
+    type Route = AppRoute;
+}
+
+impl Render for HomeScreen {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Hello, Greece!")
+    }
+}
+
+fn main() {
+    App::new("dev.example.hello")
+        .title("Hello Greece")
+        .initial(AppRoute::Home)
+        .shell(WorkspaceShell::new())
+        .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+        .run();
+}</code></pre>
+                <p>The next three sections explain each part. You can also jump straight to <a href="#run">running the app</a>.</p>
+            </section>
+
+            <section class="doc-section" id="typed-route">
+                <h2>4. The typed route</h2>
+                <pre><code>#[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
+enum AppRoute {
+    Home,
+}</code></pre>
+                <p>A route is a plain Rust enum, not a URL string. <code>#[derive(greece::Route)]</code> gives each variant a stable key and records which shell the route should use.</p>
+                <p><code>Home</code> has no shell attribute, so it uses the default shell id <code>Workspace</code>. You will register a <code>WorkspaceShell</code> with that id in the builder. A route can also declare <code>#[route(shell = "Fullscreen")]</code>, which the next tutorial uses.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-macros/src/route.rs">Route derive source</a> &middot; <a href="../../#routing">Routing reference</a></p>
+            </section>
+
+            <section class="doc-section" id="screen">
+                <h2>5. The Screen</h2>
+                <pre><code>#[derive(Default, greece::macros::Screen)]
+#[screen(route = AppRoute::Home)]
+struct HomeScreen;
+
+impl Screen for HomeScreen {
+    type Route = AppRoute;
+}</code></pre>
+                <p>A screen is a GPUI entity tied to one route variant. <code>#[derive(greece::macros::Screen)]</code> generates the registration boilerplate, including <code>HomeScreen::screen_reg()</code>, and <code>#[screen(route = ...)]</code> connects the screen to <code>AppRoute::Home</code>.</p>
+                <p>Because the derive uses the default constructor, <code>HomeScreen</code> must implement <code>Default</code>. The <code>Screen</code> trait supplies the route type and optional lifecycle hooks; this example needs no hooks.</p>
+                <h3>Rendering</h3>
+                <pre><code>impl Render for HomeScreen {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Hello, Greece!")
+    }
+}</code></pre>
+                <p><code>Render</code> returns the element tree GPUI draws. Here it is one <code>div</code> containing text. As the screen grows, this is where you compose Greece UI primitives and read reactive state.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/screen.rs">Screen trait source</a> &middot; <a href="../../#screens">Screen reference</a></p>
+            </section>
+
+            <section class="doc-section" id="app-builder">
+                <h2>6. The App builder</h2>
+                <pre><code>fn main() {
+    App::new("dev.example.hello")
+        .title("Hello Greece")
+        .initial(AppRoute::Home)
+        .shell(WorkspaceShell::new())
+        .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+        .run();
+}</code></pre>
+                <ul>
+                    <li><code>App::new(bundle_id)</code> creates the builder with a stable platform application id.</li>
+                    <li><code>title</code> sets the native window title.</li>
+                    <li><code>initial</code> selects the route shown at startup.</li>
+                    <li><code>shell</code> registers the shell under its <code>Shell::id</code>. <code>WorkspaceShell</code> uses <code>Workspace</code>.</li>
+                    <li><code>route_with::&lt;HomeScreen&gt;</code> registers the screen and connects its typed lifecycle implementation. For a render-only screen, <code>route(HomeScreen::screen_reg())</code> is enough.</li>
+                    <li><code>run</code> builds GPUI, opens one window, and enters the platform event loop.</li>
+                </ul>
+                <p>Every route variant needs a screen registration. The builder checks this during startup and names the first missing variant.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece/src/facade.rs">Facade App source</a> &middot; <a href="../../#app-builder">App builder reference</a></p>
+            </section>
+
+            <section class="doc-section" id="run">
+                <h2>7. Run the app</h2>
+                <pre><code>cargo run</code></pre>
+                <p>Cargo fetches Greece and GPUI, builds the workspace dependencies, and opens the window. The first build can take a while because GPUI is compiled from source.</p>
+                <p>You now have a typed route, a screen, and a shell. The next tutorial makes the shell useful: it adds a left panel that changes behavior as the content area narrows, and a fullscreen route.</p>
+                <nav class="tutorial-pager" aria-label="Tutorial navigation">
+                    <a class="tutorial-prev" href="../">&larr; Tutorial index</a>
+                    <a class="tutorial-next" href="../shells/">Next: Shells &rarr;</a>
+                </nav>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Tutorial 1 &middot; Basic App</p>
+            <div class="footer-links">
+                <a href="../">Tutorials</a>
+                <a href="../../">User guide</a>
+                <a href="../shells/">Next: Shells</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

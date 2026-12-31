@@ -155,8 +155,8 @@
                 <h2>Responsive layout runtime flow</h2>
                 <ol>
                     <li>Root calls <code>Shell::set_content</code> when the active screen or shell changes. The shell owns the view; Root does not position individual regions.</li>
-                    <li>During <code>WorkspaceShell::render</code>, <code>resolve_room</code> starts with the current or viewport-derived room. It subtracts open left/right inline panel sizes, classifies the resulting content width, and checks that the candidate room is self-consistent.</li>
-                    <li>If a panel would switch between inline and overlay and make the candidate oscillate, the shell keeps the current room. This hysteresis prevents frame-to-frame layout flicker.</li>
+                    <li>During <code>WorkspaceShell::render</code>, <code>resolve_room</code> starts with the current or viewport-derived room. It iterates the feedback loop: subtract open left/right inline panel sizes, classify the resulting content width, and feed that room back until it reaches a fixed point.</li>
+                    <li>Iteration is bounded to the four room variants. If a panel would switch between inline and overlay without a fixed point, the shell detects the cycle and chooses its most compact room. This prevents frame-to-frame oscillation and keeps panels from leaving content squeezed.</li>
                     <li>Each registered region resolves through <code>BehaviorMap::get(region, room)</code>. Visible uses declared size, Collapsed a reduced size, Overlay zero inline size, and Hidden no layout entry. Unregistered regions are omitted.</li>
                     <li>The panel spring advances toward the panel's open target using global motion settings. The spring value scales layout size; a frame is requested until all springs rest.</li>
                     <li><code>geometry_for_room</code> produces region geometry, content width, safe insets, and a room computed from content width. The shell publishes the corresponding <code>LayoutContext</code> with router navigation flags.</li>
@@ -187,6 +187,7 @@
                 <h2>Tests and validation</h2>
                 <ul>
                     <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/tests.rs#L51-L244">Shell tests</a> cover name-based ids, fallback behavior, region/room resolution, published layout for every room, omitted regions, content-width classification, and router flags.</li>
+                    <li><code>workspace_panel_switches_to_overlay_at_narrow_width</code>, <code>workspace_room_resolution_does_not_oscillate</code>, and <code>custom_behavior_map_resolves_room_cycles_to_compact_behavior</code> cover the inline-to-overlay transition, repeated resize stability, and cycle resolution with a custom behavior map.</li>
                     <li><code>panel_open_close_is_driven_by_layout_width</code> and <code>panel_spring_drives_layout_width_not_transform</code> verify layout-driven panel animation. Fullscreen tests verify custom breakpoints, hidden chrome, and full content width.</li>
                     <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs#L80-L160">Room tests</a> cover default/custom boundaries, ordering, and a 128-case monotonicity property.</li>
                     <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs#L130-L178">Layout tests</a> check default values and <code>App</code>/entity-context reads.</li>
