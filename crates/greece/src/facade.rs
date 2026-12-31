@@ -82,9 +82,33 @@ impl App {
         self
     }
 
+    /// Registers a shell created by a factory during startup.
+    ///
+    /// The factory runs after router and store globals exist, before the window
+    /// opens, so it can create panel entities and subscribe them without
+    /// requiring `gpui_platform` or a custom bootstrap.
+    pub fn shell_with<S, F>(mut self, factory: F) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
+        self.inner = self.inner.shell_with(factory);
+        self
+    }
+
     /// Registers a shell under an explicit id.
     pub fn shell_named<S: Shell>(mut self, id: impl Into<greece_core::ShellId>, shell: S) -> Self {
         self.inner = self.inner.shell_named(id, shell);
+        self
+    }
+
+    /// Registers a factory-created shell under an explicit id.
+    pub fn shell_named_with<S, F>(mut self, id: impl Into<greece_core::ShellId>, factory: F) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
+        self.inner = self.inner.shell_named_with(id, factory);
         self
     }
 

@@ -1,8 +1,16 @@
+use super::root::{
+    DEFAULT_CLIENT_TITLE_BAR_HEIGHT, client_title_bar_height, client_title_bar_visible,
+    window_control_available,
+};
 use super::*;
 use crate::routing::{self, AnyRoute, Route, RouteKey, RouteRegistration, Router};
 use crate::screen::{Screen, ScreenReg};
-use crate::shell::{FullscreenShell, ShellId, WorkspaceShell};
-use gpui::{AnyView, Context, Entity, IntoElement, Render, TestAppContext, Window, div, px, size};
+use crate::shell::{FullscreenShell, Panel, Region, ShellId, TitleBarOptions, WorkspaceShell};
+use gpui::{
+    AnyView, AppContext, Context, Decorations, Entity, IntoElement, Modifiers, MouseButton, Render,
+    Subscription, TestAppContext, Tiling, VisualTestContext, Window, WindowButton, WindowControls,
+    div, px, size,
+};
 use std::any::Any;
 use std::collections::HashSet;
 
@@ -148,6 +156,30 @@ fn detail_screen(cx: &gpui::App) -> Entity<DetailScreen> {
         .read(cx)
         .screen_entity::<DetailScreen>(key(TestRoute::Detail))
         .expect("detail screen created")
+}
+
+fn render_frame(visual: &mut VisualTestContext) {
+    visual.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    visual.run_until_parked();
+}
+
+#[derive(Default, greece_macros::Store)]
+struct ShellFactoryStore {
+    value: usize,
+}
+
+struct FactoryPanel {
+    observed_value: usize,
+    _subscription: Subscription,
+}
+
+impl Render for FactoryPanel {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
 }
 
 #[gpui::test]
@@ -405,6 +437,312 @@ fn shell_registrations_are_keyed_by_shell_id(cx: &mut TestAppContext) {
         assert!(root.has_shell(&ShellId::DEFAULT));
         assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
     });
+}
+
+#[gpui::test]
+fn shell_factory_runs_after_globals_and_builds_panels(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.shell-factory")
+        .initial(TestRoute::Home)
+        .shell_with(|cx| {
+            assert!(
+                cx.try_global::<RouterHandle>().is_some(),
+                "router global must exist before shell factories run"
+            );
+            assert_eq!(
+                ShellFactoryStore::global(cx).read(cx).value,
+                0,
+                "store global must exist before shell factories run"
+            );
+
+            let panel = cx.new(|cx| {
+                let store = ShellFactoryStore::global(cx);
+                let observed_value = store.read(cx).value;
+                let subscription = cx.observe(&store, |panel: &mut FactoryPanel, store, cx| {
+                    panel.observed_value = store.read(cx).value;
+                    cx.notify();
+                });
+                FactoryPanel {
+                    observed_value,
+                    _subscription: subscription,
+                }
+            });
+
+            WorkspaceShell::new().region(Region::Left, Panel::new(panel))
+        })
+        .store::<ShellFactoryStore>()
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let panel = cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        assert!(root.has_shell(&ShellId::DEFAULT));
+        let shell = root
+            .shells
+            .get(&ShellId::DEFAULT)
+            .expect("factory shell registered");
+        let shell = shell
+            .as_any()
+            .downcast_ref::<Entity<WorkspaceShell>>()
+            .expect("workspace shell entity")
+            .clone();
+        shell
+            .read(cx)
+            .panel(Region::Left)
+            .expect("panel created by shell factory")
+            .view()
+            .clone()
+            .downcast::<FactoryPanel>()
+            .expect("factory panel entity")
+    });
+    assert_eq!(
+        cx.update(|cx| panel.read_with(cx, |panel, _| panel.observed_value)),
+        0
+    );
+
+    cx.update(|cx| {
+        ShellFactoryStore::global(cx).update(cx, |store, cx| {
+            store.value = 42;
+            cx.notify();
+        });
+    });
+
+    assert_eq!(
+        cx.update(|cx| panel.read_with(cx, |panel, _| panel.observed_value)),
+        42
+    );
+}
+
+#[gpui::test]
+fn named_shell_factory_uses_explicit_id(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.named-shell-factory")
+        .initial(TestRoute::Home)
+        .shell_named_with("FactoryShell", |cx| {
+            assert!(cx.try_global::<RouterHandle>().is_some());
+            WorkspaceShell::new()
+        })
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        assert!(root.has_shell(&ShellId::from_static("FactoryShell")));
+        assert!(!root.has_shell(&ShellId::DEFAULT));
+    });
+}
+
+#[gpui::test]
+fn client_title_bar_renders_controls_and_offsets_shell(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.client-titlebar")
+        .title("Client Chrome")
+        .initial(TestRoute::Home)
+        .shell(
+            WorkspaceShell::new()
+                .with_title_bar_options(TitleBarOptions::default().with_height(px(44.0))),
+        )
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    render_frame(&mut visual);
+
+    assert!(
+        visual.debug_bounds("greece-titlebar").is_none(),
+        "server decorations already provide native chrome"
+    );
+    assert_eq!(
+        visual
+            .debug_bounds("greece-shell-host")
+            .expect("shell host")
+            .origin
+            .y,
+        px(0.0)
+    );
+
+    let platform = visual.platform_window();
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling::default(),
+    });
+    render_frame(&mut visual);
+
+    let title_bar = visual
+        .debug_bounds("greece-titlebar")
+        .expect("client title bar");
+    assert_eq!(title_bar.origin.y, px(0.0));
+    assert_eq!(title_bar.size.height, px(44.0));
+    assert_eq!(
+        visual
+            .debug_bounds("greece-shell-host")
+            .expect("shell host")
+            .origin
+            .y,
+        px(44.0)
+    );
+
+    let minimize = visual
+        .debug_bounds("greece-titlebar-minimize")
+        .expect("minimize button");
+    let maximize = visual
+        .debug_bounds("greece-titlebar-maximize")
+        .expect("maximize button");
+    assert!(
+        visual.debug_bounds("greece-titlebar-close").is_some(),
+        "close button"
+    );
+
+    visual.simulate_click(minimize.center(), Modifiers::none());
+    assert_eq!(platform.minimize_count(), 1);
+
+    visual.simulate_click(maximize.center(), Modifiers::none());
+    assert!(visual.update(|window, _| window.is_maximized()));
+
+    let drag = visual
+        .debug_bounds("greece-titlebar-drag")
+        .expect("drag region");
+    visual.simulate_mouse_down(drag.center(), MouseButton::Left, Modifiers::none());
+    visual.simulate_mouse_up(drag.center(), MouseButton::Left, Modifiers::none());
+    assert_eq!(platform.window_move_count(), 1);
+}
+
+#[gpui::test]
+fn client_title_bar_close_button_closes_window(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.client-titlebar-close")
+        .title("Client Chrome")
+        .initial(TestRoute::Home)
+        .shell(WorkspaceShell::new())
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let platform = visual.platform_window();
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling::default(),
+    });
+    render_frame(&mut visual);
+
+    let close = visual
+        .debug_bounds("greece-titlebar-close")
+        .expect("close button");
+    visual.simulate_click(close.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn integrated_title_bar_controls_leave_room_for_shell(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.integrated-titlebar")
+        .title("Integrated Chrome")
+        .initial(TestRoute::Home)
+        .shell(
+            WorkspaceShell::new().with_title_bar_options(TitleBarOptions {
+                integrated_controls: true,
+                ..TitleBarOptions::default()
+            }),
+        )
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let platform = visual.platform_window();
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling::default(),
+    });
+    render_frame(&mut visual);
+
+    assert!(visual.debug_bounds("greece-titlebar-drag").is_some());
+    assert!(visual.debug_bounds("greece-titlebar-minimize").is_none());
+    assert!(visual.debug_bounds("greece-titlebar-maximize").is_none());
+    assert!(visual.debug_bounds("greece-titlebar-close").is_none());
+}
+
+#[gpui::test]
+fn fullscreen_shell_keeps_client_title_bar_hidden(cx: &mut TestAppContext) {
+    let mut home = HomeScreen::reg();
+    home.shell = ShellId::from_static("Fullscreen");
+
+    let app = App::new("dev.greece.fullscreen-client-titlebar")
+        .initial(TestRoute::Home)
+        .shell(FullscreenShell::new())
+        .route(home)
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let platform = visual.platform_window();
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling::default(),
+    });
+    render_frame(&mut visual);
+
+    assert!(visual.debug_bounds("greece-titlebar").is_none());
+    assert_eq!(
+        visual
+            .debug_bounds("greece-shell-host")
+            .expect("shell host")
+            .origin
+            .y,
+        px(0.0)
+    );
+}
+
+#[test]
+fn client_title_bar_visibility_and_height_follow_shell_options() {
+    let client = Decorations::Client {
+        tiling: Tiling::default(),
+    };
+    let options = TitleBarOptions::default();
+
+    assert!(!client_title_bar_visible(Decorations::Server, options));
+    assert!(client_title_bar_visible(client, options));
+    assert!(!client_title_bar_visible(client, TitleBarOptions::hidden()));
+
+    assert_eq!(
+        client_title_bar_height(options),
+        DEFAULT_CLIENT_TITLE_BAR_HEIGHT
+    );
+    assert_eq!(
+        client_title_bar_height(options.with_height(px(40.0))),
+        px(40.0)
+    );
+}
+
+#[test]
+fn client_title_bar_controls_respect_platform_capabilities() {
+    let controls = WindowControls {
+        fullscreen: false,
+        maximize: false,
+        minimize: false,
+        window_menu: false,
+    };
+
+    assert!(!window_control_available(WindowButton::Minimize, controls));
+    assert!(!window_control_available(WindowButton::Maximize, controls));
+    assert!(window_control_available(WindowButton::Close, controls));
+    assert!(window_control_available(
+        WindowButton::Minimize,
+        WindowControls::default()
+    ));
+    assert!(window_control_available(
+        WindowButton::Maximize,
+        WindowControls::default()
+    ));
 }
 
 #[test]

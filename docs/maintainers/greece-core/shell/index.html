@@ -122,6 +122,7 @@
                     <li><code>ShellGeometry</code> exposes <code>room</code>, <code>content_width</code>, <code>safe_insets</code>, and per-region <code>RegionGeometry</code>.</li>
                     <li><code>ShellId::from_name</code>, <code>from_static</code>, <code>name</code>, <code>as_str</code>, <code>DEFAULT</code> (<code>Workspace</code>). <code>TitleBarOptions::{new, hidden, with_height}</code>; <code>Footing::{zero, new}</code>.</li>
                 </ul>
+                <p>On client-decorated windows, <code>Root</code> draws a neutral title bar unless <code>TitleBarOptions::hide</code> is set. The height defaults to 32 logical pixels and can be overridden with <code>with_height</code>. <code>integrated_controls</code> leaves button drawing to the shell while the title and drag region remain. <code>FullscreenShell</code> uses <code>TitleBarOptions::hidden()</code>, so its client title bar stays hidden.</p>
                 <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/region.rs">Region source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/identity.rs">Identity and chrome source</a>.</p>
                 <h3>LayoutContext, GpuiContextExt, Room, and Breakpoints</h3>
                 <ul>

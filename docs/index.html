@@ -139,7 +139,9 @@ fn main() {
                             <tr><td><code>min_size(size)</code></td><td>Sets the minimum logical size. The default is 480 by 400.</td></tr>
                             <tr><td><code>initial(route)</code></td><td>Selects the boot route and registers its route-type assertion.</td></tr>
                             <tr><td><code>shell(shell)</code></td><td>Registers a shell under its <code>Shell::id</code>.</td></tr>
+                            <tr><td><code>shell_with(factory)</code></td><td>Runs a <code>FnOnce(&amp;mut gpui::App) -&gt; Shell</code> after router and stores are initialized, before the window opens. Use it to create panel entities and subscriptions without calling <code>gpui_platform</code>.</td></tr>
                             <tr><td><code>shell_named(id, shell)</code></td><td>Registers a shell under an explicit id.</td></tr>
+                            <tr><td><code>shell_named_with(id, factory)</code></td><td>Factory form of <code>shell_named</code>, with the same startup timing as <code>shell_with</code>.</td></tr>
                             <tr><td><code>route(screen_reg)</code></td><td>Registers a renderable screen without a typed lifecycle bridge.</td></tr>
                             <tr><td><code>route_with::&lt;S&gt;(screen_reg)</code></td><td>Registers a screen and its <code>Screen</code> lifecycle implementation.</td></tr>
                             <tr><td><code>route_type::&lt;R&gt;()</code></td><td>Adds a route enum to the startup registration check when it was not inferred from <code>initial</code> or <code>route_with</code>.</td></tr>
@@ -222,17 +224,23 @@ if let Some(AppRoute::Detail { id }) = current {
                         <p>One content region with no surrounding chrome, a hidden title bar, and zero footing. Its id is <code>Fullscreen</code>.</p>
                     </article>
                 </div>
+                <h3>Window chrome</h3>
+                <p>On platforms that fall back to GPUI client-side decorations, <code>Root</code> draws a compact title bar with the window title, a drag region, and the platform-supported minimize, maximize, and close buttons. Server-side decorations keep using the native title bar. <code>TitleBarOptions::with_height</code> sets the client title bar height, which defaults to 32 logical pixels. <code>integrated_controls</code> leaves the buttons to the shell while keeping the title and drag region.</p>
                 <h3>Panels and region behavior</h3>
-                <p>Panels wrap GPUI entities. Build them where an app context is available, such as a custom bootstrap or a headless test:</p>
-                <pre><code>let shell = cx.update(|cx| {
-    let sidebar = cx.new(|_| Sidebar);
-    greece::WorkspaceShell::new().region(
-        greece::Region::Left,
-        greece::Panel::new(sidebar)
-            .inline_size(greece::gpui::px(240.0))
-            .open(true),
-    )
-});</code></pre>
+                <p>Panels wrap GPUI entities. Build them in <code>App::shell_with</code> when they need a GPUI context. The factory runs during startup after router and store globals exist, so panels can subscribe before the window opens:</p>
+                <pre><code>let app = App::new("dev.example.app")
+    .initial(AppRoute::Home)
+    .shell_with(|cx| {
+        let sidebar = cx.new(|_| Sidebar);
+        greece::WorkspaceShell::new().region(
+            greece::Region::Left,
+            greece::Panel::new(sidebar)
+                .inline_size(greece::gpui::px(240.0))
+                .open(true),
+        )
+    })
+    .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+    .run();</code></pre>
                 <p><code>WorkspaceShell</code> offers <code>set_region</code>, <code>remove_region</code>, <code>panel</code>, <code>panel_mut</code>, <code>set_panel_open</code>, and <code>toggle_panel</code>. Its spring configuration defaults to stiffness 170 and damping 26; override it with <code>spring(stiffness, damping)</code> or <code>spring_config(PanelSpring::new(...))</code>.</p>
                 <p>Responsive behavior is a sparse <code>BehaviorMap</code>. Missing entries mean <code>Visible</code>:</p>
                 <pre><code>use greece::{BehaviorMap, Region, RegionBehavior, Room};
