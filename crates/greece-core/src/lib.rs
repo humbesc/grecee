@@ -37,8 +37,9 @@ pub use routing::{
 };
 pub use screen::{Screen, ScreenHandle, ScreenLifecycle, ScreenReg};
 pub use shell::{
-    BehaviorMap, Footing, FullscreenShell, Panel, PanelSpring, Region, RegionBehavior,
-    RegionGeometry, Shell, ShellGeometry, ShellId, TitleBarOptions, WorkspaceShell,
+    BehaviorMap, Footing, FullscreenShell, MIN_CONTENT_GUTTER, Panel, PanelSpring, Region,
+    RegionBehavior, RegionEdge, RegionGeometry, RegionOverrides, RegionResize, RegionResizer,
+    Shell, ShellGeometry, ShellId, TitleBarOptions, WorkspaceShell,
 };
 pub use store::{
     SessionEndEmitter, SessionEndEvent, SessionEndHandle, SessionEndHooks, Store, StoreDef,

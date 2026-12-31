@@ -23,7 +23,7 @@
 
     <section class="hero">
         <div class="hero-inner">
-            <p class="eyebrow">Tutorial 1 of 2</p>
+            <p class="eyebrow">Tutorial 1 of 3</p>
             <h1>Build a basic Greece app</h1>
             <p class="lede">Create a typed route, render one screen, and open a native window. No manual GPUI platform setup is required.</p>
             <div class="hero-actions">
@@ -47,6 +47,8 @@
                 <a href="#screen">The Screen</a>
                 <a href="#app-builder">The App builder</a>
                 <a href="#run">Run the app</a>
+                <a href="../shells/">Next: Shells &rarr;</a>
+                <a href="../styles/">3. Estilos reutilizables</a>
             </nav>
         </aside>
 
@@ -64,7 +66,7 @@
                     <li>A <strong>shell</strong>: the full-window layout that hosts the screen.</li>
                     <li>The <strong>App builder</strong>: the code that registers everything and starts the event loop.</li>
                 </ul>
-                <p>This tutorial uses the default <code>WorkspaceShell</code>. The next tutorial adds a panel and a fullscreen shell.</p>
+                <p>This tutorial uses the default <code>WorkspaceShell</code>, which the app registers automatically. The next tutorial adds a panel and uses the automatically registered fullscreen shell.</p>
             </section>
 
             <section class="doc-section" id="create-project">
@@ -94,7 +96,7 @@ greece-core = { git = "https://github.com/humbesc/grecee", branch = "main" }</co
                 <h2>3. Write src/main.rs</h2>
                 <p>Replace the generated <code>src/main.rs</code> with this complete file:</p>
                 <pre><code>use greece::gpui::{AppContext, Context, IntoElement, ParentElement, Render, Window, div};
-use greece::{App, Screen, WorkspaceShell};
+use greece::{App, Screen};
 
 #[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
 enum AppRoute {
@@ -119,7 +121,6 @@ fn main() {
     App::new("dev.example.hello")
         .title("Hello Greece")
         .initial(AppRoute::Home)
-        .shell(WorkspaceShell::new())
         .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
         .run();
 }</code></pre>
@@ -133,7 +134,7 @@ enum AppRoute {
     Home,
 }</code></pre>
                 <p>A route is a plain Rust enum, not a URL string. <code>#[derive(greece::Route)]</code> gives each variant a stable key and records which shell the route should use.</p>
-                <p><code>Home</code> has no shell attribute, so it uses the default shell id <code>Workspace</code>. You will register a <code>WorkspaceShell</code> with that id in the builder. A route can also declare <code>#[route(shell = "Fullscreen")]</code>, which the next tutorial uses.</p>
+                <p><code>Home</code> has no shell attribute, so it uses the default shell id <code>Workspace</code>. The app registers a <code>WorkspaceShell</code> with that id automatically, and it registers <code>Fullscreen</code> for <code>FullscreenShell</code> at the same time. A route can also declare <code>#[route(shell = "Fullscreen")]</code>, which the next tutorial uses.</p>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-macros/src/route.rs">Route derive source</a> &middot; <a href="../../#routing">Routing reference</a></p>
             </section>
 
@@ -164,7 +165,6 @@ impl Screen for HomeScreen {
     App::new("dev.example.hello")
         .title("Hello Greece")
         .initial(AppRoute::Home)
-        .shell(WorkspaceShell::new())
         .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
         .run();
 }</code></pre>
@@ -172,7 +172,7 @@ impl Screen for HomeScreen {
                     <li><code>App::new(bundle_id)</code> creates the builder with a stable platform application id.</li>
                     <li><code>title</code> sets the native window title.</li>
                     <li><code>initial</code> selects the route shown at startup.</li>
-                    <li><code>shell</code> registers the shell under its <code>Shell::id</code>. <code>WorkspaceShell</code> uses <code>Workspace</code>.</li>
+                    <li><code>Workspace</code> and <code>Fullscreen</code> shells are registered automatically. Add a <code>shell</code>, <code>shell_with</code>, or <code>shell_named</code> call only to customize or replace a built-in, or to add a custom shell.</li>
                     <li><code>route_with::&lt;HomeScreen&gt;</code> registers the screen and connects its typed lifecycle implementation. For a render-only screen, <code>route(HomeScreen::screen_reg())</code> is enough.</li>
                     <li><code>run</code> builds GPUI, opens one window, and enters the platform event loop.</li>
                 </ul>
@@ -200,6 +200,7 @@ impl Screen for HomeScreen {
                 <a href="../">Tutorials</a>
                 <a href="../../">User guide</a>
                 <a href="../shells/">Next: Shells</a>
+                <a href="../styles/">Estilos reutilizables</a>
                 <a href="https://github.com/humbesc/grecee">GitHub</a>
             </div>
         </div>

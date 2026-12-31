@@ -11,7 +11,7 @@
 //! `AnyView` in a [`ScreenHandle`].
 
 use crate::routing::{Route, RouteKey};
-use crate::shell::ShellId;
+use crate::shell::{RegionOverrides, ShellId};
 use gpui::{AnyView, App, Context, Entity, Render};
 
 /// A route's renderable screen entity.
@@ -48,6 +48,20 @@ pub trait Screen: Render {
     /// Drops cached data and re-fetches it.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let _ = cx;
+    }
+
+    /// Declares per-screen overrides for shell region defaults.
+    ///
+    /// The framework calls this exactly once, immediately after
+    /// [`Screen::init`], when the screen is first created. The returned
+    /// overrides are cached by route key and re-applied whenever navigation
+    /// returns to this screen. Create panel entities with `cx.new` here; they
+    /// stay alive with the screen and are reused on later visits.
+    ///
+    /// The default inherits every shell-level region default.
+    fn shell_regions(&mut self, cx: &mut Context<Self>) -> RegionOverrides {
+        let _ = cx;
+        RegionOverrides::new()
     }
 }
 
@@ -106,6 +120,15 @@ pub trait ScreenLifecycle {
 
     /// Re-fetches the screen's data.
     fn refresh(&mut self, cx: &mut App);
+
+    /// Returns the screen's region overrides.
+    ///
+    /// Root calls this once when the screen is first created and caches the
+    /// result. The default inherits all shell defaults.
+    fn shell_regions(&mut self, cx: &mut App) -> RegionOverrides {
+        let _ = cx;
+        RegionOverrides::new()
+    }
 }
 
 /// A typed screen entity plus its renderable view.
@@ -153,5 +176,10 @@ impl<S: Screen> ScreenLifecycle for ScreenHandle<S> {
 
     fn refresh(&mut self, cx: &mut App) {
         self.entity.update(cx, |screen, cx| screen.refresh(cx));
+    }
+
+    fn shell_regions(&mut self, cx: &mut App) -> RegionOverrides {
+        self.entity
+            .update(cx, |screen, cx| screen.shell_regions(cx))
     }
 }

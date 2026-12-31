@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Aprende a crear estilos reutilizables en Greece con StyleRefinement, refine, funciones genéricas sobre Styled, traits de extensión, ThemeContextExt y StateStyle.">
+    <title>Estilos reutilizables - Tutoriales de Greece</title>
+    <link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+    <a class="skip-link" href="#main">Saltar al contenido</a>
+    <header class="site-header">
+        <nav class="nav" aria-label="Documentación">
+            <a class="brand" href="../../">Greece <span>Docs</span></a>
+            <div class="nav-links">
+                <a href="../../">Guía de usuario</a>
+                <a href="../" aria-current="page">Tutoriales</a>
+                <a href="../../maintainers/">Mantenimiento</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </nav>
+    </header>
+
+    <section class="hero">
+        <div class="hero-inner">
+            <p class="eyebrow">Tutorial 3 de 3</p>
+            <h1>Estilos reutilizables</h1>
+            <p class="lede">Compón estilos sin copiar cadenas de métodos. Aprende a combinar valores parciales, funciones genéricas, traits de extensión, tokens del tema y estados de interacción.</p>
+            <div class="hero-actions">
+                <a class="button primary" href="#fundamentos">Empezar</a>
+                <a class="button" href="#ejemplo-completo">Ver el ejemplo completo</a>
+            </div>
+            <span class="version">StyleRefinement &middot; Styled &middot; ThemeContextExt &middot; StateStyle</span>
+        </div>
+    </section>
+
+    <div class="page-shell">
+        <aside class="toc" aria-label="En esta página">
+            <strong>Estilos reutilizables</strong>
+            <nav>
+                <a href="../">&larr; Todos los tutoriales</a>
+                <a href="#fundamentos">Componer estilos</a>
+                <a href="#style-refinement">1. StyleRefinement y refine</a>
+                <a href="#funciones-styled">2. Funciones sobre Styled</a>
+                <a href="#traits-extension">3. Traits de extensión</a>
+                <a href="#estilos-tema">4. Ayudantes con tema</a>
+                <a href="#state-style">5. StateStyle e interacción</a>
+                <a href="#ejemplo-completo">Ejemplo completo</a>
+                <a href="#siguientes-pasos">Siguientes pasos</a>
+            </nav>
+        </aside>
+
+        <main id="main">
+            <nav class="breadcrumbs" aria-label="Migas de pan">
+                <a href="../">Tutoriales</a><span aria-hidden="true">/</span><span aria-current="page">Estilos reutilizables</span>
+            </nav>
+
+            <section class="doc-section" id="fundamentos">
+                <h2>Componer estilos, no repetirlos</h2>
+                <p>Una pantalla suele repetir decisiones: superficies con el mismo borde, tarjetas con el mismo espacio interior y botones con los mismos estados. Greece y GPUI permiten guardar esas decisiones como valores y funciones sin crear un sistema de estilos paralelo.</p>
+                <p>Este tutorial combina cinco herramientas:</p>
+                <ul>
+                    <li><code>StyleRefinement</code> para representar un conjunto parcial de propiedades.</li>
+                    <li><code>refine</code> para superponer esos valores sin borrar los campos no especificados.</li>
+                    <li>Funciones genéricas sobre <code>Styled</code> para reutilizar cadenas de métodos.</li>
+                    <li>Traits de extensión con implementaciones generales para dar nombre a esas cadenas.</li>
+                    <li><code>ThemeContextExt</code> y <code>StateStyle</code> para adaptar los estilos al tema y a la interacción.</li>
+                </ul>
+                <div class="callout neutral">
+                    <p><strong>API disponible.</strong> <code>StyleRefinement</code>, <code>Styled</code> y <code>Refineable</code> se importan desde <code>greece::gpui</code>. <code>StateStyle</code>, <code>ControlState</code>, <code>Theme</code> y <code>ThemeContextExt</code> se importan desde <code>greece</code>. La versión actual no exporta un componente <code>Container</code> de Greece: estos ejemplos usan <code>greece::gpui::div()</code>.</p>
+                </div>
+                <p>Los fragmentos son incrementales. El <a href="#ejemplo-completo">ejemplo completo</a> reúne los imports y las funciones en un solo <code>src/main.rs</code> que puedes compilar.</p>
+            </section>
+
+            <section class="doc-section" id="style-refinement">
+                <h2>1. <code>StyleRefinement</code> y <code>refine</code></h2>
+                <p><code>StyleRefinement::default()</code> empieza sin propiedades. Métodos como <code>bg</code>, <code>text_color</code>, <code>p</code> y <code>rounded</code> establecen solo los campos que mencionan. El tipo implementa <code>Styled</code>, por lo que esos métodos están disponibles al importar el trait.</p>
+                <pre><code>use greece::gpui::{
+    div, IntoElement, ParentElement, Refineable, StyleRefinement, Styled, px, rgb,
+};
+
+fn base_card() -&gt; StyleRefinement {
+    StyleRefinement::default()
+        .bg(rgb(0xFFFFFF))
+        .text_color(rgb(0x1B1B1F))
+        .p(px(16.))
+        .rounded(px(12.))
+}
+
+fn highlighted_card() -&gt; StyleRefinement {
+    let mut style = base_card();
+    let emphasis = StyleRefinement::default()
+        .border(px(1.))
+        .border_color(rgb(0x2F6FEB));
+
+    style.refine(&amp;emphasis);
+    style
+}
+
+fn card() -&gt; impl IntoElement {
+    let mut card = div().child("Resumen");
+    card.style().refine(&amp;highlighted_card());
+    card
+}</code></pre>
+                <p><code>refine</code> modifica el valor de la izquierda. Los campos con valor de <code>emphasis</code> sustituyen a los de <code>style</code>; el fondo, el texto, el padding y el radio que no aparecen en <code>emphasis</code> se conservan. <code>Refineable</code> es el trait que pone <code>refine</code> en scope. Si prefieres consumir el valor en lugar de mutarlo, usa <code>base_card().refined(emphasis)</code>.</p>
+                <p>Los colores literales de este primer ejemplo sirven para aislar la mecánica. En una aplicación real conviene tomarlos del tema, como se muestra en la <a href="#estilos-tema">sección de ayudantes con tema</a>.</p>
+            </section>
+
+            <section class="doc-section" id="funciones-styled">
+                <h2>2. Funciones genéricas sobre <code>Styled</code></h2>
+                <p>Cuando una cadena se repite entre elementos, una función genérica conserva el tipo concreto. El parámetro <code>E: Styled</code> acepta cualquier elemento que implemente ese trait y devuelve el mismo <code>E</code>.</p>
+                <pre><code>use greece::gpui::{
+    div, IntoElement, ParentElement, Refineable, StyleRefinement, Styled, px,
+};
+
+fn with_refinement&lt;E: Styled&gt;(
+    mut element: E,
+    refinement: &amp;StyleRefinement,
+) -&gt; E {
+    element.style().refine(refinement);
+    element
+}
+
+fn padded_panel&lt;E: Styled&gt;(element: E) -&gt; E {
+    element
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .p(px(16.))
+        .rounded(px(8.))
+}
+
+fn composed_panel() -&gt; impl IntoElement {
+    let card = with_refinement(
+        div().child("Resumen"),
+        &amp;highlighted_card(),
+    );
+
+    padded_panel(div()).child(card)
+}</code></pre>
+                <p><code>with_refinement</code> aplica un <code>StyleRefinement</code> a cualquier elemento <code>Styled</code>. <code>padded_panel</code> devuelve <code>Div</code> cuando recibe un <code>Div</code>, así que todavía puedes llamar a <code>child</code>. Devolver <code>impl Styled</code> ocultaría métodos como <code>child</code>, que pertenecen al tipo concreto y no a <code>Styled</code>.</p>
+                <p>Este patrón funciona con elementos GPUI como <code>Div</code>, <code>Stateful&lt;Div&gt;</code> o <code>Img</code>. No convierte builders independientes, como <code>Button</code>, en <code>Styled</code>; esos builders exponen sus propias opciones y, en el caso de los controles de Greece, un método <code>style</code> que acepta <code>StateStyle</code>.</p>
+            </section>
+
+            <section class="doc-section" id="traits-extension">
+                <h2>3. Traits de extensión con implementaciones generales</h2>
+                <p>Una función genérica se llama como <code>padded_panel(element)</code>. Un trait de extensión permite escribir <code>element.card_layout()</code> y mantener una cadena legible. Define el trait en tu aplicación y añade una única implementación general para todo tipo <code>Styled</code>.</p>
+                <pre><code>use greece::gpui::{div, IntoElement, ParentElement, Styled, px};
+
+trait AppLayoutExt: Styled + Sized {
+    fn card_layout(self) -&gt; Self {
+        self.flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(16.))
+            .rounded(px(12.))
+    }
+
+    fn action_row(self) -&gt; Self {
+        self.flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.))
+    }
+}
+
+impl&lt;T: Styled&gt; AppLayoutExt for T {}
+
+fn extension_example() -&gt; impl IntoElement {
+    div()
+        .card_layout()
+        .border(px(1.))
+        .child(
+            div()
+                .action_row()
+                .child("Guardar")
+                .child("Cancelar"),
+        )
+}</code></pre>
+                <p><code>AppLayoutExt</code> es un trait local del ejemplo, no una exportación de Greece. La línea <code>impl&lt;T: Styled&gt; AppLayoutExt for T {}</code> es la implementación general: no necesitas implementarla para <code>Div</code>, <code>Img</code> y cada elemento por separado.</p>
+                <p>El trait debe estar en scope donde uses sus métodos. Si vive en <code>src/styles.rs</code>, impórtalo junto con los demás elementos:</p>
+                <pre><code>mod styles;
+
+use styles::AppLayoutExt;</code></pre>
+                <p>Usa nombres específicos de la aplicación para reducir colisiones con otros traits. Como <code>StyleRefinement</code> también implementa <code>Styled</code>, estos métodos pueden aplicarse tanto a elementos como a valores de estilo.</p>
+            </section>
+
+            <section class="doc-section" id="estilos-tema">
+                <h2>4. Ayudantes que leen el tema con <code>ThemeContextExt</code></h2>
+                <p><code>ThemeContextExt</code> se implementa para <code>gpui::App</code> y ofrece <code>theme()</code> y <code>metrics()</code>. Un helper puede recibir <code>&amp;GpuiApp</code>, leer los tokens activos y devolver un estilo o aplicarlo a un elemento genérico.</p>
+                <pre><code>use greece::gpui::{App as GpuiApp, Refineable, StyleRefinement, Styled, px};
+use greece::{App, Theme, ThemeContextExt};
+
+fn theme_card_style(cx: &amp;GpuiApp) -&gt; StyleRefinement {
+    let theme = cx.theme();
+    let metrics = cx.metrics();
+
+    let mut base = StyleRefinement::default()
+        .bg(theme.surface)
+        .text_color(theme.text_primary)
+        .p(metrics.spacing_px(4))
+        .rounded(px(metrics.radius_lg));
+
+    let outline = StyleRefinement::default()
+        .border(px(metrics.border_width))
+        .border_color(theme.border);
+
+    base.refine(&amp;outline);
+    base
+}
+
+fn themed_panel&lt;E: Styled&gt;(element: E, cx: &amp;GpuiApp) -&gt; E {
+    let theme = cx.theme();
+    let metrics = cx.metrics();
+
+    element
+        .bg(theme.surface)
+        .text_color(theme.text_primary)
+        .p(metrics.spacing_px(4))
+        .rounded(px(metrics.radius_lg))
+}</code></pre>
+                <p>Dentro de <code>Render::render</code>, el parámetro <code>cx: &amp;mut Context&lt;Self&gt;</code> puede pasarse a estos helpers; GPUI lo desreferencia hasta el <code>App</code> subyacente. También puedes llamar directamente a <code>cx.theme()</code> o <code>cx.metrics()</code>.</p>
+                <pre><code>let mut card = div().child("Resumen");
+card.style().refine(&amp;theme_card_style(cx));
+
+let panel = themed_panel(div(), cx).child(card);</code></pre>
+                <p>Lee los tokens al renderizar, no los copies a constantes. Así el mismo código sigue al tema activo. Registra el tema inicial con el builder:</p>
+                <pre><code>App::new("dev.example.styles")
+    .theme(|cx| Theme::dark().register(cx));</code></pre>
+                <p><code>Theme::light()</code>, <code>Theme::dark()</code> y <code>Theme::by_name</code> crean los temas disponibles. Si todavía no hay ninguno registrado, <code>theme()</code> devuelve el tema claro incorporado. <code>metrics.spacing_px(4)</code> convierte el cuarto paso de espacio en píxeles de GPUI; <code>radius_lg</code>, <code>border_width</code> y los colores también salen del tema.</p>
+            </section>
+
+            <section class="doc-section" id="state-style">
+                <h2>5. <code>StateStyle</code> para las capas de interacción</h2>
+                <p><code>StateStyle</code> agrupa cuatro <code>StyleRefinement</code>: <code>default</code>, <code>hover</code>, <code>pressed</code> y <code>disabled</code>. Los controles de Greece aceptan este valor en su método <code>style</code> y lo superponen a la variante visual del componente.</p>
+                <pre><code>use greece::gpui::{App as GpuiApp, StyleRefinement, Styled};
+use greece::{Button, ButtonVariant, StateStyle, ThemeContextExt};
+
+fn action_states(cx: &amp;GpuiApp) -&gt; StateStyle {
+    let theme = cx.theme();
+
+    StateStyle::new()
+        .default(
+            StyleRefinement::default()
+                .bg(theme.accent)
+                .text_color(theme.accent_foreground)
+                .border_color(theme.accent),
+        )
+        .hover(
+            StyleRefinement::default()
+                .bg(theme.accent_hover)
+                .border_color(theme.accent_hover),
+        )
+        .pressed(
+            StyleRefinement::default()
+                .bg(theme.accent_hover)
+                .border_color(theme.accent_hover),
+        )
+        .disabled(
+            StyleRefinement::default()
+                .bg(theme.surface_hover)
+                .text_color(theme.text_disabled)
+                .border_color(theme.border),
+        )
+}
+
+fn save_button(cx: &amp;GpuiApp) -&gt; Button {
+    Button::new("save", "Guardar")
+        .variant(ButtonVariant::Primary)
+        .style(action_states(cx))
+        .on_click(|_, _, _| {})
+}
+
+fn disabled_save_button(cx: &amp;GpuiApp) -&gt; Button {
+    Button::new("save-disabled", "Guardado")
+        .style(action_states(cx))
+        .disabled(true)
+}</code></pre>
+                <p>Las capas se aplican en este orden: default, hover, pressed y disabled. Cada una solo cambia los campos que contiene. Por eso la capa disabled puede cambiar fondo y texto sin repetir el borde, el padding o el radio.</p>
+                <p>Los métodos <code>base</code>, <code>hovered</code> y <code>active</code> son alias de <code>default</code>, <code>hover</code> y <code>pressed</code>. Para combinar dos <code>StateStyle</code>, <code>base.overlay(&amp;overrides)</code> refina cada capa por separado conservando ese orden.</p>
+                <h3>Resolver un estado fuera del control</h3>
+                <p>También puedes obtener el <code>StyleRefinement</code> resultante para pruebas, previsualizaciones o elementos propios:</p>
+                <pre><code>use greece::ControlState;
+
+let states = action_states(cx);
+
+let pressed = states.resolve(false, true, false);
+let disabled = states.for_state(ControlState::Disabled);
+let hover = states.for_state(ControlState::Hover);</code></pre>
+                <p><code>resolve(hovered, pressed, disabled)</code> acepta indicadores independientes. <code>for_state</code> ofrece las combinaciones semánticas de <code>ControlState</code>: <code>Pressed</code> incluye hover y pressed; <code>Disabled</code> aplica default y disabled. En los controles, el estado disabled suprime las interacciones hover y pressed.</p>
+                <div class="callout neutral">
+                    <p><code>Button::style</code> recibe <code>impl Into&lt;StateStyle&gt;</code>. Puedes pasar un <code>StateStyle</code> completo o un único <code>StyleRefinement</code>; en este último caso se convierte en la capa default mediante la implementación de <code>From&lt;StyleRefinement&gt;</code>.</p>
+                </div>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-ui/src/components/style.rs">Código de StateStyle</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-ui/src/theme.rs">Código de ThemeContextExt</a> &middot; <a href="../../#ui-components">Referencia de componentes</a></p>
+            </section>
+
+            <section class="doc-section" id="ejemplo-completo">
+                <h2>Ejemplo completo</h2>
+                <p>Este <code>src/main.rs</code> reúne los patrones con el tema oscuro, una tarjeta, un panel y dos botones. Los helpers de tema se evalúan en cada render y el trait de extensión funciona gracias a su implementación general.</p>
+                <pre><code>use greece::gpui::{
+    App as GpuiApp, AppContext, Context, IntoElement, ParentElement, Refineable, Render,
+    StyleRefinement, Styled, Window, div, px,
+};
+use greece::{App, Button, ButtonVariant, Screen, StateStyle, Theme, ThemeContextExt};
+
+fn with_refinement&lt;E: Styled&gt;(mut element: E, refinement: &amp;StyleRefinement) -&gt; E {
+    element.style().refine(refinement);
+    element
+}
+
+trait AppLayoutExt: Styled + Sized {
+    fn card_layout(self) -&gt; Self {
+        self.flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(16.))
+            .rounded(px(12.))
+    }
+
+    fn action_row(self) -&gt; Self {
+        self.flex().flex_row().items_center().gap(px(8.))
+    }
+}
+
+impl&lt;T: Styled&gt; AppLayoutExt for T {}
+
+fn theme_card_style(cx: &amp;GpuiApp) -&gt; StyleRefinement {
+    let theme = cx.theme();
+    let metrics = cx.metrics();
+
+    let mut base = StyleRefinement::default()
+        .bg(theme.surface)
+        .text_color(theme.text_primary)
+        .p(metrics.spacing_px(4))
+        .rounded(px(metrics.radius_lg));
+
+    let outline = StyleRefinement::default()
+        .border(px(metrics.border_width))
+        .border_color(theme.border);
+
+    base.refine(&amp;outline);
+    base
+}
+
+fn themed_panel&lt;E: Styled&gt;(element: E, cx: &amp;GpuiApp) -&gt; E {
+    let theme = cx.theme();
+    let metrics = cx.metrics();
+
+    element
+        .bg(theme.surface)
+        .text_color(theme.text_primary)
+        .p(metrics.spacing_px(4))
+        .rounded(px(metrics.radius_lg))
+}
+
+fn action_states(cx: &amp;GpuiApp) -&gt; StateStyle {
+    let theme = cx.theme();
+
+    StateStyle::new()
+        .default(
+            StyleRefinement::default()
+                .bg(theme.accent)
+                .text_color(theme.accent_foreground)
+                .border_color(theme.accent),
+        )
+        .hover(
+            StyleRefinement::default()
+                .bg(theme.accent_hover)
+                .border_color(theme.accent_hover),
+        )
+        .pressed(
+            StyleRefinement::default()
+                .bg(theme.accent_hover)
+                .border_color(theme.accent_hover),
+        )
+        .disabled(
+            StyleRefinement::default()
+                .bg(theme.surface_hover)
+                .text_color(theme.text_disabled)
+                .border_color(theme.border),
+        )
+}
+
+fn save_button(cx: &amp;GpuiApp) -&gt; Button {
+    Button::new("save", "Guardar")
+        .variant(ButtonVariant::Primary)
+        .style(action_states(cx))
+        .on_click(|_, _, _| {})
+}
+
+fn disabled_save_button(cx: &amp;GpuiApp) -&gt; Button {
+    Button::new("save-disabled", "Guardado")
+        .style(action_states(cx))
+        .disabled(true)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
+enum AppRoute {
+    Home,
+}
+
+#[derive(Default, greece::macros::Screen)]
+#[screen(route = AppRoute::Home)]
+struct HomeScreen;
+
+impl Screen for HomeScreen {
+    type Route = AppRoute;
+}
+
+impl Render for HomeScreen {
+    fn render(&amp;mut self, _window: &amp;mut Window, cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        let summary = with_refinement(
+            div()
+                .card_layout()
+                .child("Los estilos se componen, no se copian."),
+            &amp;theme_card_style(cx),
+        );
+
+        let actions = div()
+            .action_row()
+            .child(save_button(cx))
+            .child(disabled_save_button(cx));
+
+        themed_panel(div(), cx).child(summary).child(actions)
+    }
+}
+
+fn main() {
+    App::new("dev.example.styles")
+        .title("Estilos reutilizables")
+        .theme(|cx| Theme::dark().register(cx))
+        .initial(AppRoute::Home)
+        .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+        .run();
+}
+</code></pre>
+                <p>Ejecuta el proyecto con <code>cargo run</code>. El botón activo usa las capas hover y pressed; el segundo muestra la capa disabled. Cambia <code>Theme::dark()</code> por <code>Theme::light()</code> para comprobar que las mismas funciones adoptan la otra paleta.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-ui/src/components/button.rs">Código de Button</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece/tests/end_to_end.rs">Ejemplo de integración</a> &middot; <a href="../../#themes">Referencia de temas</a></p>
+            </section>
+
+            <section class="doc-section" id="siguientes-pasos">
+                <h2>Siguientes pasos</h2>
+                <p>Usa <code>StyleRefinement</code> para valores parciales, funciones genéricas para transformaciones reutilizables y un trait local cuando quieras que esas transformaciones formen parte del vocabulario de tu aplicación. Reserva <code>StateStyle</code> para los controles interactivos y mantén los colores y las métricas en el tema.</p>
+                <p>Continúa con la <a href="../../#themes">guía de temas</a> o la <a href="../../#ui-components">referencia de componentes</a>. Si necesitas repasar el montaje de una pantalla, vuelve a <a href="../basic-app/">Basic App</a> o <a href="../shells/">Shells</a>.</p>
+                <nav class="tutorial-pager" aria-label="Navegación de tutoriales">
+                    <a class="tutorial-prev" href="../shells/">&larr; Anterior: Shells</a>
+                    <a class="tutorial-next" href="../../#themes">Siguiente: guía de temas &rarr;</a>
+                </nav>
+            </section>
+        </main>
+    </div>
+
+    <footer class="site-footer">
+        <div class="footer-inner">
+            <p>Tutorial 3 &middot; Estilos reutilizables</p>
+            <div class="footer-links">
+                <a href="../">Tutoriales</a>
+                <a href="../basic-app/">Basic App</a>
+                <a href="../shells/">Anterior: Shells</a>
+                <a href="../../">Guía de usuario</a>
+                <a href="https://github.com/humbesc/grecee">GitHub</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

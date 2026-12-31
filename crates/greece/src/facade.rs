@@ -82,6 +82,12 @@ impl App {
         self
     }
 
+    /// Alias for [`App::shell`].
+    pub fn register_shell<S: Shell>(mut self, shell: S) -> Self {
+        self.inner = self.inner.register_shell(shell);
+        self
+    }
+
     /// Registers a shell created by a factory during startup.
     ///
     /// The factory runs after router and store globals exist, before the window
@@ -96,9 +102,29 @@ impl App {
         self
     }
 
+    /// Alias for [`App::shell_with`].
+    pub fn register_shell_with<S, F>(mut self, factory: F) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
+        self.inner = self.inner.register_shell_with(factory);
+        self
+    }
+
     /// Registers a shell under an explicit id.
     pub fn shell_named<S: Shell>(mut self, id: impl Into<greece_core::ShellId>, shell: S) -> Self {
         self.inner = self.inner.shell_named(id, shell);
+        self
+    }
+
+    /// Alias for [`App::shell_named`].
+    pub fn register_shell_named<S: Shell>(
+        mut self,
+        id: impl Into<greece_core::ShellId>,
+        shell: S,
+    ) -> Self {
+        self.inner = self.inner.register_shell_named(id, shell);
         self
     }
 
@@ -109,6 +135,20 @@ impl App {
         F: FnOnce(&mut GpuiApp) -> S + 'static,
     {
         self.inner = self.inner.shell_named_with(id, factory);
+        self
+    }
+
+    /// Alias for [`App::shell_named_with`].
+    pub fn register_shell_named_with<S, F>(
+        mut self,
+        id: impl Into<greece_core::ShellId>,
+        factory: F,
+    ) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
+        self.inner = self.inner.register_shell_named_with(id, factory);
         self
     }
 

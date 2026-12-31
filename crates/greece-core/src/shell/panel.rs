@@ -62,6 +62,33 @@ impl<V: Render> From<Entity<V>> for Panel {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, IntoElement, TestAppContext, Window, div};
+
+    struct Marker;
+
+    impl Render for Marker {
+        fn render(
+            &mut self,
+            _window: &mut Window,
+            _cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            div()
+        }
+    }
+
+    #[gpui::test]
+    fn default_panel_is_open_at_the_default_size(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let panel = Panel::new(cx.new(|_| Marker));
+            assert_eq!(panel.desired_inline_size(), Panel::DEFAULT_INLINE_SIZE);
+            assert!(panel.is_open());
+        });
+    }
+}
+
 /// Spring parameters for panel open/close transitions.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelSpring {

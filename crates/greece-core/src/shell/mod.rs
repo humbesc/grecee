@@ -2,14 +2,18 @@
 //!
 //! A [`Shell`] is the full-window layout for the active screen. Built-in
 //! shells are [`WorkspaceShell`] (panels around a content area) and
-//! [`FullscreenShell`] (a single content region). Every shell publishes a
+//! [`FullscreenShell`] (a single content region). [`App::run_in`](crate::app::App::run_in)
+//! registers both automatically; an application registers a shell under the
+//! same id only to customize or replace a built-in. Every shell publishes a
 //! [`LayoutContext`] each frame so screens can read the content-area geometry
 //! without knowing which shell is active.
 
 mod fullscreen;
 mod identity;
+mod overrides;
 mod panel;
 mod region;
+mod resizer;
 mod workspace;
 
 #[cfg(test)]
@@ -17,8 +21,10 @@ mod tests;
 
 pub use fullscreen::FullscreenShell;
 pub use identity::{Footing, ShellId, TitleBarOptions};
+pub use overrides::RegionOverrides;
 pub use panel::{Panel, PanelSpring};
-pub use region::{BehaviorMap, Region, RegionBehavior, RegionGeometry, ShellGeometry};
+pub use region::{BehaviorMap, Region, RegionBehavior, RegionEdge, RegionGeometry, ShellGeometry};
+pub use resizer::{MIN_CONTENT_GUTTER, RegionResize, RegionResizer, clamp_inline_size};
 pub use workspace::WorkspaceShell;
 
 use crate::layout::LayoutContext;
@@ -55,6 +61,16 @@ pub trait Shell: Render {
     /// ignores the value.
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut Context<Self>) {
         let _ = (breakpoints, cx);
+    }
+
+    /// Applies the active screen's region overrides.
+    ///
+    /// The default ignores them so custom shells and shells without regions
+    /// stay source-compatible. [`WorkspaceShell`] uses them to replace or hide
+    /// shell-level region defaults for the active screen.
+    /// [`FullscreenShell`] has no regions and ignores overrides.
+    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
+        let _ = (overrides, cx);
     }
 }
 fn router_navigation(cx: &App) -> (bool, bool) {

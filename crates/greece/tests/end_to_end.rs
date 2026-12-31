@@ -339,8 +339,8 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
     cx.update(|cx| home(cx).update(cx, |_, cx| cx.notify()));
     draw(&mut visual);
     let regular = layout(&mut visual);
-    assert_eq!(regular.content_width, px(480.0));
-    assert_eq!(regular.safe_insets.left, px(240.0));
+    assert_eq!(regular.content_width, px(560.0));
+    assert_eq!(regular.safe_insets.left, px(160.0));
     assert_eq!(regular.room, Room::Regular);
     assert_eq!(
         visual.read(|cx| home(cx).read(cx).rendered_room),
@@ -413,4 +413,31 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
     });
 
     let _ = std::fs::remove_dir_all(&ftl_dir);
+}
+
+#[gpui::test]
+fn facade_exposes_shell_registration_aliases(cx: &mut TestAppContext) {
+    let app = greece::App::new("dev.greece.e2e-aliases")
+        .initial(TestRoute::Home)
+        .register_shell(WorkspaceShell::new())
+        .register_shell_with(|_| greece::FullscreenShell::new())
+        .register_shell_named("FacadeNamed", greece::FullscreenShell::new())
+        .register_shell_named_with("FacadeFactoryNamed", |_| WorkspaceShell::new())
+        .route_with::<HomeScreen>(HomeScreen::screen_reg())
+        .route_with::<DetailScreen>(DetailScreen::screen_reg());
+    cx.update(|cx| app.run_in(cx));
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        for id in [
+            ShellId::DEFAULT,
+            ShellId::from_static("Fullscreen"),
+            ShellId::from_static("FacadeNamed"),
+            ShellId::from_static("FacadeFactoryNamed"),
+        ] {
+            assert!(root.has_shell(&id), "missing shell {id:?}");
+        }
+    });
 }

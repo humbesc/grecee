@@ -4,7 +4,7 @@ use crate::io::Io;
 use crate::overlay::{AnyOverlay, Overlays};
 use crate::routing::{self, AnyRoute, RouteKey, Router};
 use crate::screen::ScreenLifecycle;
-use crate::shell::{ShellId, TitleBarOptions};
+use crate::shell::{RegionOverrides, ShellId, TitleBarOptions};
 use crate::store::{self};
 use crate::toast::{self, ToastStack};
 use gpui::{
@@ -36,7 +36,7 @@ const CLIENT_RESIZE_EDGES: [ResizeEdge; 8] = [
 ];
 
 pub(super) fn client_title_bar_visible(decorations: Decorations, options: TitleBarOptions) -> bool {
-    matches!(decorations, Decorations::Client { .. }) && !options.hide
+    matches!(decorations, Decorations::Client { .. }) && !options.hide && !options.controls_only
 }
 
 pub(super) fn client_title_bar_height(options: TitleBarOptions) -> Pixels {
@@ -213,6 +213,41 @@ fn window_button(button: WindowButton) -> impl IntoElement {
         .child(label)
 }
 
+pub(super) fn available_window_buttons(
+    controls: WindowControls,
+) -> impl Iterator<Item = WindowButton> {
+    [
+        WindowButton::Minimize,
+        WindowButton::Maximize,
+        WindowButton::Close,
+    ]
+    .into_iter()
+    .filter(move |button| window_control_available(*button, controls))
+}
+
+fn window_controls_row(controls: WindowControls) -> impl IntoElement {
+    let mut buttons = div().flex().flex_row().flex_none().h_full();
+    for button in available_window_buttons(controls) {
+        buttons = buttons.child(window_button(button));
+    }
+    buttons
+}
+
+fn controls_only_overlay(options: TitleBarOptions, controls: WindowControls) -> impl IntoElement {
+    let width = TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count();
+    div()
+        .debug_selector(|| "greece-controls-only".to_string())
+        .absolute()
+        .top_0()
+        .right_0()
+        .w(width)
+        .h(client_title_bar_height(options))
+        .flex()
+        .flex_row()
+        .items_center()
+        .child(window_controls_row(controls))
+}
+
 fn client_title_bar(
     title: SharedString,
     options: TitleBarOptions,
@@ -249,17 +284,7 @@ fn client_title_bar(
         .child(drag_region);
 
     if !options.integrated_controls {
-        let mut buttons = div().flex().flex_row().flex_none().h_full();
-        for button in [
-            WindowButton::Minimize,
-            WindowButton::Maximize,
-            WindowButton::Close,
-        ] {
-            if window_control_available(button, controls) {
-                buttons = buttons.child(window_button(button));
-            }
-        }
-        bar = bar.child(buttons);
+        bar = bar.child(window_controls_row(controls));
     }
 
     bar
@@ -296,6 +321,8 @@ pub struct Root {
     pub(super) active_shell: ShellId,
     pub(super) screens: HashMap<RouteKey, Option<AnyView>>,
     pub(super) lifecycle: HashMap<RouteKey, Box<dyn ScreenLifecycle>>,
+    /// Region overrides cached when each screen is first created.
+    pub(super) region_overrides: HashMap<RouteKey, RegionOverrides>,
     pub(super) registrations: HashMap<RouteKey, RegisteredScreen>,
     pub(super) screen_types: HashMap<TypeId, RouteKey>,
     pub(super) active_screen: Option<RouteKey>,
@@ -440,11 +467,16 @@ impl Root {
         if let Some(lifecycle) = lifecycle.as_mut() {
             lifecycle.init(cx);
         }
+        let region_overrides = lifecycle
+            .as_mut()
+            .map(|lifecycle| lifecycle.shell_regions(cx))
+            .unwrap_or_default();
 
         self.screens.insert(key, Some(view));
         if let Some(lifecycle) = lifecycle {
             self.lifecycle.insert(key, lifecycle);
         }
+        self.region_overrides.insert(key, region_overrides);
     }
 
     pub(super) fn transition_to(&mut self, key: RouteKey, cx: &mut Context<Self>) {
@@ -472,6 +504,14 @@ impl Root {
                     shell.set_content(view, cx);
                 }
             }
+
+            // Apply the arriving screen's cached overrides. Empty overrides
+            // restore the shell defaults, so stale regions never survive a
+            // transition between screens.
+            let overrides = self.region_overrides.get(&key).cloned().unwrap_or_default();
+            if let Some(shell) = self.shells.get_mut(&target_shell) {
+                shell.set_region_overrides(overrides, cx);
+            }
         }
 
         if screen_changed {
@@ -488,11 +528,13 @@ impl Root {
         let was_active = self.active_screen == Some(key);
         self.screens.remove(&key);
         self.lifecycle.remove(&key);
+        self.region_overrides.remove(&key);
         self.screen_types.retain(|_, registered| *registered != key);
         if was_active {
             self.active_screen = None;
             if let Some(shell) = self.shells.get_mut(&self.active_shell) {
                 shell.clear_content(cx);
+                shell.set_region_overrides(RegionOverrides::new(), cx);
             }
         }
         cx.notify();
@@ -571,6 +613,13 @@ impl Render for Root {
 
         for edge in client_resize_edges(decorations) {
             root = root.child(client_resize_hit_area(edge, decorations, content_top));
+        }
+
+        if title_bar_options.controls_only {
+            root = root.child(controls_only_overlay(
+                title_bar_options,
+                window.window_controls(),
+            ));
         }
 
         root

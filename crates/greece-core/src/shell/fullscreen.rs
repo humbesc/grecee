@@ -7,6 +7,9 @@ use gpui::{AnyView, App, Context, Edges, IntoElement, ParentElement, Render, Sty
 use super::{Footing, Shell, ShellId, TitleBarOptions, router_navigation};
 
 /// A single full-window content region with no surrounding chrome.
+///
+/// The title bar is hidden, but minimize, maximize, and close controls remain
+/// available at the top-right corner for both client and server decorations.
 pub struct FullscreenShell {
     content: Option<AnyView>,
     breakpoints: Breakpoints,
@@ -67,7 +70,7 @@ impl Shell for FullscreenShell {
     }
 
     fn title_bar_options(&self, _cx: &App) -> TitleBarOptions {
-        TitleBarOptions::hidden()
+        TitleBarOptions::controls_only()
     }
 
     fn footing(&self, _window: &Window, _cx: &App) -> Footing {
