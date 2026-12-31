@@ -42,6 +42,7 @@
                 <a href="#component-view">Component view</a>
                 <a href="#public-api">Public API</a>
                 <a href="#region-overrides">Region defaults and overrides</a>
+                <a href="#resizable-regions">Resizable regions</a>
                 <a href="#source-tree">Source-tree map</a>
                 <a href="#runtime-flow">Runtime flow</a>
                 <a href="#layout-room">Layout and Room</a>
@@ -111,10 +112,10 @@
                 <h3>Shell contract and implementations</h3>
                 <p><code>Shell: Render</code> requires <code>title_bar_options</code>, <code>footing</code>, <code>set_content</code>, and <code>layout_context</code>. <code>id</code> defaults to <code>ShellId::DEFAULT</code>, <code>set_breakpoints</code> defaults to a no-op, and <code>set_region_overrides</code> defaults to a no-op so custom shells and shells without regions stay source-compatible. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/mod.rs#L24-L58">Shell trait source</a>.</p>
                 <ul>
-                    <li><code>WorkspaceShell::new()</code>, <code>region</code>, <code>set_region</code>, <code>remove_region</code>, <code>has_region</code>, <code>panel</code>, <code>panel_mut</code>, <code>default_panel</code>, <code>has_default_region</code>, <code>set_panel_open</code>, <code>toggle_panel</code>, <code>behaviors</code>, <code>behavior</code>, <code>behavior_map</code>, <code>breakpoints</code>, <code>spring</code>, <code>spring_config</code>, <code>content</code>, <code>with_title_bar_options</code>, <code>with_footing</code>, <code>behavior_room</code>, and <code>geometry(viewport)</code>.</li>
+                    <li><code>WorkspaceShell::new()</code>, <code>region</code>, <code>set_region</code>, <code>remove_region</code>, <code>has_region</code>, <code>panel</code>, <code>panel_mut</code>, <code>default_panel</code>, <code>has_default_region</code>, <code>set_panel_open</code>, <code>toggle_panel</code>, <code>behaviors</code>, <code>behavior</code>, <code>behavior_map</code>, <code>breakpoints</code>, <code>spring</code>, <code>spring_config</code>, <code>content</code>, <code>with_title_bar_options</code>, <code>with_footing</code>, <code>behavior_room</code>, <code>resized_inline_size(region)</code>, and <code>geometry(viewport)</code>.</li>
                     <li><code>RegionOverrides::new()</code>, <code>set</code>, <code>set_region</code>, <code>hide</code>, <code>hide_region</code>, <code>is_empty</code>, <code>len</code>, and <code>contains</code>. Returned by <code>Screen::shell_regions</code> and applied through <code>Shell::set_region_overrides</code>.</li>
                     <li><code>FullscreenShell::new()</code>, <code>content</code>, and <code>breakpoints</code>. Its id is <code>Fullscreen</code>, its title bar and drag region are hidden, window controls stay at the top-right, footing is zero, and layout uses full viewport width. It has no regions and ignores region overrides.</li>
-                    <li><code>Panel::new(view)</code> defaults to 240 logical pixels and open. Builders are <code>inline_size</code> and <code>open</code>; accessors are <code>view</code>, <code>desired_inline_size</code>, <code>is_open</code>, and <code>set_open</code>. <code>PanelSpring::new(stiffness, damping)</code> defaults to 170 and 26.</li>
+                    <li><code>Panel::new(view)</code> defaults to 240 logical pixels, open, resizable, a 0 minimum, and no maximum. Builders are <code>inline_size</code>, <code>open</code>, <code>resizable(false)</code>, <code>min_inline_size</code>, and <code>max_inline_size</code>; accessors are <code>view</code>, <code>desired_inline_size</code>, <code>is_open</code>, <code>is_resizable</code>, <code>min_inline_size_value</code>, <code>max_inline_size_value</code>, <code>clamp_inline_size</code>, and <code>set_open</code>. <code>PanelSpring::new(stiffness, damping)</code> defaults to 170 and 26.</li>
                 </ul>
                 <p><code>App::run_in</code> registers both built-ins automatically when the user has not registered a shell under their ids. Registering <code>Workspace</code> or <code>Fullscreen</code> through <code>App::shell</code>, <code>shell_with</code>, or <code>shell_named</code> customizes or replaces that built-in; the other built-in remains available.</p>
                 <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/workspace.rs#L44-L177">WorkspaceShell API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/fullscreen.rs">FullscreenShell API</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/panel.rs">Panel API</a>.</p>
@@ -160,22 +161,47 @@
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/overrides.rs">overrides.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/app/root.rs">Root cache and application</a></p>
             </section>
 
+            <section class="doc-section" id="resizable-regions">
+                <h2>Resizable workspace regions</h2>
+                <p><code>WorkspaceShell</code> keeps a <code>resized_sizes</code> map keyed by <code>Region</code>. The map is independent of the effective panel map, so a size chosen in one screen remains in force when another screen replaces or hides that region on the same shell. A hidden region stops contributing layout space, and restoring it restores the stored size. The shell exposes the stored value through <code>resized_inline_size(region)</code>.</p>
+                <ul>
+                    <li>Left and Right handles change width. Top and Bottom handles change height. Center and Floating never receive handles.</li>
+                    <li>Handles are rendered only for effective, open, resizable panels whose behavior is <code>RegionBehavior::Visible</code>. Overlay, Hidden, Collapsed, Center, and Floating regions do not get handles.</li>
+                    <li><code>Panel::resizable</code> defaults to true. <code>min_inline_size</code> defaults to 0 and <code>max_inline_size</code> defaults to <code>None</code>, meaning unbounded, so existing panel sizing is unchanged until a drag occurs.</li>
+                    <li>The drag uses GPUI <code>on_drag</code> and <code>on_drag_move</code>. The shell records the pointer origin on mouse-down, keeps it across redraws, and computes the size from the drag delta. Right and Bottom invert the delta so dragging toward the content grows the region.</li>
+                    <li><code>resolved_inline_size</code> prefers the stored size over <code>Panel::desired_inline_size</code> and clamps it to the panel bounds. Visible geometry, room resolution, safe insets, spring targets, and rendering all use that resolved value. Collapsed regions keep their configured collapsed size.</li>
+                    <li>Handles sit inside the region's existing layout width, so they do not take space from the content area. They are 5px neutral strips with hover feedback, use <code>ResizeLeftRight</code> or <code>ResizeUpDown</code>, and are occluded so panel content does not receive handle drags.</li>
+                </ul>
+                <pre><code>Panel::new(sidebar)
+    .inline_size(px(220.0))
+    .min_inline_size(px(160.0))
+    .max_inline_size(px(360.0));
+
+// Fixed-size panel: no resize handle.
+Panel::new(inspector)
+    .inline_size(px(280.0))
+    .resizable(false);</code></pre>
+                <p>Room resolution uses the target open state and resolved size, not the current spring value. That keeps the room/content-width feedback deterministic while a drag or open/close animation changes the layout.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/workspace.rs">workspace.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/panel.rs">panel.rs</a></p>
+            </section>
+
             <section class="doc-section" id="source-tree">
                 <h2>Source-tree map</h2>
                 <pre class="tree"><code>crates/greece-core/src/
   shell/
     mod.rs         Shell trait, public exports, router_navigation
     workspace.rs   WorkspaceShell, shell defaults and effective regions,
-                   responsive resolution, panel springs,
-                   inline/overlay/floating rendering, LayoutContext publish
+                   responsive resolution, panel springs, resized region sizes,
+                   drag handles, inline/overlay/floating rendering,
+                   LayoutContext publish
     fullscreen.rs  Single-content shell, controls-only chrome, full-width Room
     overrides.rs   RegionOverrides, internal RegionOverride
-    panel.rs       Panel and PanelSpring
+    panel.rs       Panel resize constraints, Panel and PanelSpring
     region.rs      Region, RegionBehavior, BehaviorMap,
                    RegionGeometry, ShellGeometry
     identity.rs    ShellId, TitleBarOptions, Footing
     tests.rs       Rooms, behaviors, panel motion, chrome, layout publication,
-                   region defaults and overrides
+                   region defaults and overrides, drag resizing
   layout.rs        LayoutContext, init, GpuiContextExt for App and Context
   room.rs          Room, Breakpoints, width classification, monotonicity test</code></pre>
                 <p><a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell">Browse shell/</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs">layout.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs">room.rs</a>.</p>
@@ -188,8 +214,9 @@
                     <li>When a screen is first created, Root calls <code>Screen::shell_regions</code> once and caches the result by route. On a screen or shell change, Root applies the arriving screen's cached <code>RegionOverrides</code> to the target shell before rendering. Empty overrides restore the shell defaults.</li>
                     <li>During <code>WorkspaceShell::render</code>, <code>resolve_room</code> starts with the current or viewport-derived room. It iterates the feedback loop: subtract open left/right inline panel sizes, classify the resulting content width, and feed that room back until it reaches a fixed point.</li>
                     <li>Iteration is bounded to the four room variants. If a panel would switch between inline and overlay without a fixed point, the shell detects the cycle and chooses its most compact room. This prevents frame-to-frame oscillation and keeps panels from leaving content squeezed.</li>
-                    <li>Each effective region resolves through <code>BehaviorMap::get(region, room)</code>. Visible uses declared size, Collapsed a reduced size, Overlay zero inline size, and Hidden no layout entry. Regions that are neither shell defaults nor screen overrides are omitted.</li>
+                    <li>Each effective region resolves through <code>BehaviorMap::get(region, room)</code>. Visible uses the resolved inline size, including a stored resize, Collapsed uses its reduced size, Overlay uses zero inline size, and Hidden has no layout entry. Regions that are neither shell defaults nor screen overrides are omitted.</li>
                     <li>The panel spring advances toward the panel's open target using global motion settings. The spring value scales layout size; a frame is requested until all springs rest.</li>
+                    <li>Visible inline regions render a thin drag handle inside their existing region bounds. Dragging updates the shell's region-keyed resized-size map, clamped to the panel's min/max, and invalidates layout. The next frame resolves geometry, room, safe insets, and rendering from the new size.</li>
                     <li><code>geometry_for_room</code> produces region geometry, content width, safe insets, and a room computed from content width. The shell publishes the corresponding <code>LayoutContext</code> with router navigation flags.</li>
                     <li>Render places inline left/center/right regions, top and bottom bands, overlay regions for narrow layouts, and the floating region. Fullscreen follows the simpler path: full viewport width, default insets, and controls-only window chrome.</li>
                 </ol>
@@ -208,7 +235,7 @@
                 <ul>
                     <li><strong>Custom shell:</strong> implement <code>Shell</code> and <code>Render</code>. Publish <code>LayoutContext</code> from render and honor <code>set_breakpoints</code> if the shell is responsive. Register with <code>App::shell</code> or <code>shell_named</code>.</li>
                     <li><strong>Custom region policy:</strong> use <code>BehaviorMap::at</code> or <code>WorkspaceShell::behavior</code> for each region/room pair. Missing entries intentionally fall back to Visible.</li>
-                    <li><strong>Custom panels:</strong> wrap any <code>Render</code> entity in <code>Panel</code>. Configure inline size, open state, behavior, and spring. <code>Region::Center</code> replaces shell content when registered; <code>Floating</code> renders as an inset overlay.</li>
+                    <li><strong>Custom panels:</strong> wrap any <code>Render</code> entity in <code>Panel</code>. Configure inline size, open state, resize bounds, behavior, and spring. Panels are resizable by default; use <code>resizable(false)</code> for fixed-size content. <code>Region::Center</code> replaces shell content when registered; <code>Floating</code> renders as an inset overlay.</li>
                     <li><strong>Window chrome:</strong> return <code>TitleBarOptions</code> and <code>Footing</code> from the shell. Root uses title-bar options when opening the window and footing when placing toasts.</li>
                     <li><strong>Breakpoints:</strong> pass <code>Breakpoints::new(narrow, regular, wide, spacious)</code> to <code>App::breakpoints</code>; values are minimum content widths.</li>
                 </ul>
@@ -219,7 +246,8 @@
                 <ul>
                     <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/tests.rs#L51-L244">Shell tests</a> cover name-based ids, fallback behavior, region/room resolution, published layout for every room, omitted regions, content-width classification, and router flags.</li>
                     <li><code>workspace_panel_switches_to_overlay_at_narrow_width</code>, <code>workspace_room_resolution_does_not_oscillate</code>, and <code>custom_behavior_map_resolves_room_cycles_to_compact_behavior</code> cover the inline-to-overlay transition, repeated resize stability, and cycle resolution with a custom behavior map.</li>
-                    <li><code>panel_open_close_is_driven_by_layout_width</code> and <code>panel_spring_drives_layout_width_not_transform</code> verify layout-driven panel animation. Fullscreen tests verify custom breakpoints, controls-only chrome, and full content width.</li>
+                    <li><code>panel_open_close_is_driven_by_layout_width</code>, <code>panel_spring_drives_layout_width_not_transform</code>, and <code>panel_springs_use_the_resized_region_size</code> verify layout-driven panel animation. Fullscreen tests verify custom breakpoints, controls-only chrome, and full content width.</li>
+                    <li>Resize tests cover Panel defaults and builder overrides, min/max clamping, drag direction, handle visibility rules, zero-size handles, geometry and layout from resized sizes, override persistence, and real GPUI drag gestures on Left, Right, and Top handles.</li>
                     <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs#L80-L160">Room tests</a> cover default/custom boundaries, ordering, and a 128-case monotonicity property.</li>
                     <li><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs#L130-L178">Layout tests</a> check default values and <code>App</code>/entity-context reads.</li>
                 </ul>

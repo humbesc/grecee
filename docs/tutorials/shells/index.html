@@ -45,6 +45,7 @@
                 <a href="#workspace-regions">Workspace regions</a>
                 <a href="#screen-overrides">Default content and screen overrides</a>
                 <a href="#panel">Panel</a>
+                <a href="#resizable-regions">Resizable regions</a>
                 <a href="#region-behavior">RegionBehavior</a>
                 <a href="#rooms-layout">Rooms and LayoutContext</a>
                 <a href="#fullscreen-shell">FullscreenShell</a>
@@ -163,13 +164,33 @@ enum AppRoute {
 
             <section class="doc-section" id="panel">
                 <h2>Panel</h2>
-                <p>A <code>Panel</code> wraps any GPUI entity that implements <code>Render</code>. It also carries the panel's desired inline size and open state:</p>
+                <p>A <code>Panel</code> wraps any GPUI entity that implements <code>Render</code>. It also carries the panel's desired inline size, open state, and resize constraints:</p>
                 <pre><code>let sidebar = cx.new(|_| Sidebar);
 let panel = Panel::new(sidebar)
     .inline_size(px(220.0))
+    .min_inline_size(px(160.0))
+    .max_inline_size(px(360.0))
     .open(true);</code></pre>
-                <p>The default inline size is 240 logical pixels and panels start open. <code>WorkspaceShell::set_panel_open</code> changes the open state, and <code>toggle_panel</code> flips it and returns the new value. Panel open and close transitions animate layout width through a spring, so sibling content reflows.</p>
+                <p>The default inline size is 240 logical pixels, the minimum is 0, the maximum is unbounded, and panels start open and resizable. <code>WorkspaceShell::set_panel_open</code> changes the open state, and <code>toggle_panel</code> flips it and returns the new value. Panel open and close transitions animate layout width through a spring, so sibling content reflows.</p>
+                <p>Use <code>.resizable(false)</code> for a fixed-size panel that should not show a resize handle. Use <code>.min_inline_size(px(...))</code> and <code>.max_inline_size(px(...))</code> to bound dragging; pass <code>None</code> to <code>max_inline_size</code> to remove a previously configured maximum.</p>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/panel.rs">Panel source</a></p>
+            </section>
+
+            <section class="doc-section" id="resizable-regions">
+                <h2>Resizable regions</h2>
+                <p>Effective Left, Right, Top, and Bottom regions show a thin drag handle when their behavior is <code>RegionBehavior::Visible</code>. Left and Right handles resize width; Top and Bottom handles resize height. The handles use horizontal or vertical resize cursors and continue tracking the pointer after it leaves the handle.</p>
+                <p>Only visible inline regions get handles. Overlay, Hidden, Collapsed, Center, and Floating regions do not. A panel can also opt out with <code>.resizable(false)</code>.</p>
+                <pre><code>Panel::new(sidebar)
+    .inline_size(px(220.0))
+    .min_inline_size(px(160.0))
+    .max_inline_size(px(360.0));
+
+// Fixed-size panel: no resize handle.
+Panel::new(inspector)
+    .inline_size(px(280.0))
+    .resizable(false);</code></pre>
+                <p><code>WorkspaceShell</code> stores each resized size by region. Geometry, <code>content_width</code>, <code>safe_insets</code>, <code>LayoutContext</code>, panel springs, and rendering all use the resized size. Sizes stay stable across frames and across screen or region-override changes on the same shell, and are clamped to the panel's minimum and maximum, never below zero.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/workspace.rs">WorkspaceShell resize source</a></p>
             </section>
 
             <section class="doc-section" id="region-behavior">
@@ -234,7 +255,7 @@ let can_go_back = layout.can_go_back;</code></pre>
 
             <section class="doc-section" id="complete-example">
                 <h2>Complete example</h2>
-                <p>This example customizes the automatically registered <code>Workspace</code> shell with a responsive left panel. <code>HomeScreen</code> overrides the shell defaults with its own right-hand inspector, while the player route uses the automatically registered <code>Fullscreen</code> shell. It uses only Greece APIs and creates panel entities inside <code>shell_with</code> and <code>shell_regions</code>.</p>
+                <p>This example customizes the automatically registered <code>Workspace</code> shell with a responsive left panel. <code>HomeScreen</code> overrides the shell defaults with its own right-hand inspector, while the player route uses the automatically registered <code>Fullscreen</code> shell. It uses only Greece APIs and creates panel entities inside <code>shell_with</code> and <code>shell_regions</code>. Both panels have drag bounds, so their visible splitters resize layout without changing the room policy.</p>
                 <pre><code>use greece::gpui::{
     AppContext, Context, IntoElement, ParentElement, Render, Window, div, px,
 };
@@ -277,7 +298,10 @@ impl Screen for HomeScreen {
         let inspector = cx.new(|_| Inspector);
         RegionOverrides::new().set(
             Region::Right,
-            Panel::new(inspector).inline_size(px(260.0)),
+            Panel::new(inspector)
+                .inline_size(px(260.0))
+                .min_inline_size(px(200.0))
+                .max_inline_size(px(420.0)),
         )
     }
 }
@@ -322,7 +346,10 @@ fn main() {
                 .behaviors(behaviors)
                 .region(
                     Region::Left,
-                    Panel::new(sidebar).inline_size(px(220.0)),
+                    Panel::new(sidebar)
+                        .inline_size(px(220.0))
+                        .min_inline_size(px(180.0))
+                        .max_inline_size(px(360.0)),
                 )
         })
         .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())

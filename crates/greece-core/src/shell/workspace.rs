@@ -4,13 +4,17 @@ use crate::layout::LayoutContext;
 use crate::motion::{self, MotionSettings, Sprung};
 use crate::room::{Breakpoints, Room};
 use gpui::{
-    AnyView, App, Context, Edges, IntoElement, ParentElement, Pixels, Render, Size, Styled, Window,
-    div, px,
+    AnyView, App, AppContext, Context, CursorStyle, DragMoveEvent, Edges, Empty,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, Render, Size,
+    StatefulInteractiveElement, Styled, Window, div, px, rgb,
 };
+use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Instant;
 
 use super::overrides::RegionOverride;
+use super::panel::clamp_inline_size;
 use super::{
     BehaviorMap, Footing, Panel, PanelSpring, Region, RegionBehavior, RegionGeometry,
     RegionOverrides, Shell, ShellGeometry, TitleBarOptions, router_navigation,
@@ -18,6 +22,41 @@ use super::{
 
 /// Number of [`Room`] variants. A room must repeat within this many steps.
 const ROOM_VARIANT_COUNT: usize = 4;
+/// Thickness of the draggable edge inside a resizable inline region.
+const RESIZE_HANDLE_SIZE: Pixels = px(5.0);
+
+struct RegionResize {
+    region: Region,
+    start_size: Pixels,
+    origin: Rc<Cell<Point<Pixels>>>,
+}
+
+/// Returns the size produced by dragging an inline region's handle.
+///
+/// Left and Top grow as the pointer moves right/down. Right and Bottom grow as
+/// the pointer moves left/up.
+pub(super) fn resized_size_for_drag(
+    region: Region,
+    start_size: Pixels,
+    delta: Pixels,
+) -> Option<Pixels> {
+    match region {
+        Region::Left | Region::Top => Some(start_size + delta),
+        Region::Right | Region::Bottom => Some(start_size - delta),
+        Region::Center | Region::Floating => None,
+    }
+}
+
+fn region_name(region: Region) -> &'static str {
+    match region {
+        Region::Left => "left",
+        Region::Right => "right",
+        Region::Top => "top",
+        Region::Bottom => "bottom",
+        Region::Center => "center",
+        Region::Floating => "floating",
+    }
+}
 
 /// A split-panel shell with Left, Right, Top, and Bottom regions.
 pub struct WorkspaceShell {
@@ -27,6 +66,12 @@ pub struct WorkspaceShell {
     regions: BTreeMap<Region, Panel>,
     /// Overrides supplied by the active screen.
     overrides: RegionOverrides,
+    /// User-selected inline sizes, keyed by region so they survive screen and
+    /// override changes for the lifetime of this shell.
+    resized_sizes: BTreeMap<Region, Pixels>,
+    /// Pointer position when the current resize drag began. Shared across
+    /// frames so the drag listener reads the same origin after a redraw.
+    resize_origin: Rc<Cell<Point<Pixels>>>,
     behaviors: BehaviorMap,
     content: Option<AnyView>,
     title_bar: TitleBarOptions,
@@ -58,6 +103,8 @@ impl WorkspaceShell {
             defaults: BTreeMap::new(),
             regions: BTreeMap::new(),
             overrides: RegionOverrides::new(),
+            resized_sizes: BTreeMap::new(),
+            resize_origin: Rc::new(Cell::new(Point::default())),
             behaviors,
             content: None,
             title_bar: TitleBarOptions::default(),
@@ -124,6 +171,62 @@ impl WorkspaceShell {
     /// Returns true when shell-level default content exists for `region`.
     pub fn has_default_region(&self, region: Region) -> bool {
         self.defaults.contains_key(&region)
+    }
+
+    /// Returns the user-resized inline size for `region`, if it has been
+    /// dragged during this shell's lifetime.
+    pub fn resized_inline_size(&self, region: Region) -> Option<Pixels> {
+        self.resized_sizes.get(&region).copied()
+    }
+
+    /// Returns true when `region` should show a drag handle at `room`.
+    ///
+    /// Handles belong to effective, open, resizable regions whose current
+    /// behavior is [`RegionBehavior::Visible`]. Overlay, Hidden, Collapsed,
+    /// Center, and Floating regions never get a handle.
+    pub(super) fn resize_handle_visible(&self, region: Region, room: Room) -> bool {
+        let Some(panel) = self.regions.get(&region) else {
+            return false;
+        };
+        if !panel.is_resizable()
+            || !panel.is_open()
+            || !(region.is_horizontal() || region.is_vertical())
+        {
+            return false;
+        }
+        if self.behaviors.get(region, room) != RegionBehavior::Visible {
+            return false;
+        }
+        true
+    }
+
+    /// Applies a dragged size to `region`, clamped to the panel's bounds.
+    ///
+    /// Returns the stored size, or `None` when the region has no effective
+    /// resizable panel.
+    pub(super) fn resize_region(&mut self, region: Region, size: Pixels) -> Option<Pixels> {
+        let panel = self.regions.get(&region)?;
+        if !panel.is_resizable() {
+            return None;
+        }
+        let size = panel.clamp_inline_size(size);
+        self.resized_sizes.insert(region, size);
+        Some(size)
+    }
+
+    /// The inline size used for `region`, including any user resize and the
+    /// effective panel's constraints.
+    fn resolved_inline_size(&self, region: Region, panel: &Panel) -> Pixels {
+        let requested = self
+            .resized_sizes
+            .get(&region)
+            .copied()
+            .unwrap_or_else(|| panel.desired_inline_size());
+        clamp_inline_size(
+            requested,
+            panel.min_inline_size_value(),
+            panel.max_inline_size_value(),
+        )
     }
 
     /// Sets a region's open state.
@@ -285,13 +388,13 @@ impl WorkspaceShell {
         }
     }
 
-    fn behavior_size(behavior: RegionBehavior, panel: &Panel) -> f32 {
+    fn behavior_inline_size(&self, region: Region, room: Room, panel: &Panel) -> Pixels {
+        let behavior = self.behaviors.get(region, room);
         match behavior {
-            RegionBehavior::Visible => panel.desired_inline_size().as_f32(),
-            RegionBehavior::Collapsed(width) => width.as_f32(),
-            RegionBehavior::Overlay | RegionBehavior::Hidden => 0.0,
+            RegionBehavior::Visible => self.resolved_inline_size(region, panel),
+            RegionBehavior::Collapsed(width) => width.max(px(0.0)),
+            RegionBehavior::Overlay | RegionBehavior::Hidden => px(0.0),
         }
-        .max(0.0)
     }
 
     fn open_target(panel: &Panel) -> f32 {
@@ -314,16 +417,16 @@ impl WorkspaceShell {
         let Some(panel) = self.regions.get(&region) else {
             return px(0.0);
         };
-        let behavior = self.behaviors.get(region, self.room);
-        px(Self::behavior_size(behavior, panel) * self.current_open_factor(region))
+        px(self.behavior_inline_size(region, self.room, panel).as_f32()
+            * self.current_open_factor(region))
     }
 
     fn inline_size_for_room(&self, region: Region, room: Room) -> Pixels {
         let Some(panel) = self.regions.get(&region) else {
             return px(0.0);
         };
-        let behavior = self.behaviors.get(region, room);
-        px(Self::behavior_size(behavior, panel) * self.current_open_factor(region))
+        px(self.behavior_inline_size(region, room, panel).as_f32()
+            * self.current_open_factor(region))
     }
 
     fn current_overlay_size(&self, region: Region) -> Pixels {
@@ -332,13 +435,13 @@ impl WorkspaceShell {
         };
         let behavior = self.behaviors.get(region, self.room);
         let extent = match behavior {
-            RegionBehavior::Overlay => panel.desired_inline_size().as_f32(),
+            RegionBehavior::Overlay => self.resolved_inline_size(region, panel),
             RegionBehavior::Visible if region == Region::Floating => {
-                panel.desired_inline_size().as_f32()
+                self.resolved_inline_size(region, panel)
             }
-            _ => 0.0,
+            _ => px(0.0),
         };
-        px(extent.max(0.0) * self.current_open_factor(region))
+        px(extent.as_f32() * self.current_open_factor(region))
     }
 
     fn content_width_for_room(&self, viewport_width: Pixels, room: Room) -> Pixels {
@@ -347,8 +450,8 @@ impl WorkspaceShell {
             let Some(panel) = self.regions.get(&region) else {
                 continue;
             };
-            let behavior = self.behaviors.get(region, room);
-            inset += Self::behavior_size(behavior, panel) * Self::open_target(panel);
+            inset +=
+                self.behavior_inline_size(region, room, panel).as_f32() * Self::open_target(panel);
         }
         px((viewport_width.as_f32() - inset).max(0.0))
     }
@@ -459,7 +562,11 @@ impl WorkspaceShell {
         center
     }
 
-    fn render_inline_region(&self, region: Region) -> Option<impl IntoElement> {
+    fn render_inline_region(
+        &self,
+        region: Region,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
         let panel = self.regions.get(&region)?;
         let behavior = self.behaviors.get(region, self.room);
         if behavior.is_hidden() || behavior.is_overlay() {
@@ -467,17 +574,179 @@ impl WorkspaceShell {
         }
 
         let size = self.current_inline_size(region);
-        if size <= px(0.0) {
+        let show_handle = self.resize_handle_visible(region, self.room);
+        if size <= px(0.0) && !show_handle {
             return None;
         }
 
-        let mut element = div().flex_none().overflow_hidden();
-        element = if region.is_horizontal() {
-            element.w(size).h_full()
+        let handle_size = if show_handle {
+            RESIZE_HANDLE_SIZE
         } else {
-            element.h(size).w_full()
+            px(0.0)
         };
-        Some(element.child(panel.view().clone()))
+        let content_size = (size - handle_size).max(px(0.0));
+        let content = div()
+            .flex_none()
+            .overflow_hidden()
+            .child(panel.view().clone());
+
+        match region {
+            Region::Left => {
+                let mut wrapper = div()
+                    .relative()
+                    .flex()
+                    .flex_row()
+                    .flex_none()
+                    .w(size)
+                    .h_full()
+                    .child(content.w(content_size).h_full());
+                if show_handle {
+                    wrapper = wrapper.child(self.render_resize_handle(region, size, cx));
+                }
+                Some(wrapper)
+            }
+            Region::Right => {
+                let mut wrapper = div()
+                    .relative()
+                    .flex()
+                    .flex_row()
+                    .justify_end()
+                    .flex_none()
+                    .w(size)
+                    .h_full()
+                    .child(content.w(content_size).h_full());
+                if show_handle {
+                    wrapper = wrapper.child(self.render_resize_handle(region, size, cx));
+                }
+                Some(wrapper)
+            }
+            Region::Top => {
+                let mut wrapper = div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w_full()
+                    .h(size)
+                    .child(content.h(content_size).w_full());
+                if show_handle {
+                    wrapper = wrapper.child(self.render_resize_handle(region, size, cx));
+                }
+                Some(wrapper)
+            }
+            Region::Bottom => {
+                let mut wrapper = div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .flex_none()
+                    .w_full()
+                    .h(size)
+                    .child(content.h(content_size).w_full());
+                if show_handle {
+                    wrapper = wrapper.child(self.render_resize_handle(region, size, cx));
+                }
+                Some(wrapper)
+            }
+            Region::Center | Region::Floating => None,
+        }
+    }
+
+    fn render_resize_handle(
+        &self,
+        region: Region,
+        start_size: Pixels,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let name = region_name(region);
+        let horizontal = region.is_horizontal();
+        let cursor = if horizontal {
+            CursorStyle::ResizeLeftRight
+        } else {
+            CursorStyle::ResizeUpDown
+        };
+        let origin = self.resize_origin.clone();
+        let mouse_down_origin = origin.clone();
+        let drag_origin = origin;
+
+        let mut handle = div()
+            .id(format!("greece-region-resize-{name}"))
+            .debug_selector(move || format!("greece-region-resize-{name}"))
+            .absolute()
+            .bg(rgb(0x8b949e).opacity(0.18))
+            .hover(|style| style.bg(rgb(0xadb5bf).opacity(0.5)))
+            .cursor(cursor)
+            .occlude()
+            .on_mouse_down(MouseButton::Left, move |event, _, _| {
+                mouse_down_origin.set(event.position);
+            })
+            .on_drag_move(
+                cx.listener(move |this, event: &DragMoveEvent<RegionResize>, _, cx| {
+                    let drag = event.drag(cx);
+                    if drag.region != region {
+                        return;
+                    }
+                    let origin = drag.origin.get();
+                    let delta = if horizontal {
+                        event.event.position.x - origin.x
+                    } else {
+                        event.event.position.y - origin.y
+                    };
+                    let Some(size) = resized_size_for_drag(region, drag.start_size, delta) else {
+                        return;
+                    };
+                    if this.resize_region(region, size).is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_drag(
+                RegionResize {
+                    region,
+                    start_size,
+                    origin: drag_origin,
+                },
+                |_, _, _, cx| cx.new(|_| Empty),
+            );
+
+        handle = if horizontal {
+            handle.top_0().bottom_0().w(RESIZE_HANDLE_SIZE)
+        } else {
+            handle.left_0().right_0().h(RESIZE_HANDLE_SIZE)
+        };
+
+        match region {
+            Region::Left => {
+                if start_size <= px(0.0) {
+                    handle.left_0()
+                } else {
+                    handle.right_0()
+                }
+            }
+            Region::Right => {
+                if start_size <= px(0.0) {
+                    handle.right_0()
+                } else {
+                    handle.left_0()
+                }
+            }
+            Region::Top => {
+                if start_size <= px(0.0) {
+                    handle.top_0()
+                } else {
+                    handle.bottom_0()
+                }
+            }
+            Region::Bottom => {
+                if start_size <= px(0.0) {
+                    handle.bottom_0()
+                } else {
+                    handle.top_0()
+                }
+            }
+            Region::Center | Region::Floating => handle,
+        }
     }
 
     fn render_overlay_region(&self, region: Region) -> Option<impl IntoElement> {
@@ -539,11 +808,11 @@ impl Render for WorkspaceShell {
         motion::request_frame_if_needed(window, self.animation_pending());
 
         let mut middle = div().flex().flex_row().flex_1().min_w_0();
-        if let Some(left) = self.render_inline_region(Region::Left) {
+        if let Some(left) = self.render_inline_region(Region::Left, cx) {
             middle = middle.child(left);
         }
         middle = middle.child(self.render_center());
-        if let Some(right) = self.render_inline_region(Region::Right) {
+        if let Some(right) = self.render_inline_region(Region::Right, cx) {
             middle = middle.child(right);
         }
         if let Some(left) = self.render_overlay_region(Region::Left) {
@@ -554,11 +823,11 @@ impl Render for WorkspaceShell {
         }
 
         let mut root = div().flex().flex_col().size_full().overflow_hidden();
-        if let Some(top) = self.render_inline_region(Region::Top) {
+        if let Some(top) = self.render_inline_region(Region::Top, cx) {
             root = root.child(top);
         }
         root = root.child(middle);
-        if let Some(bottom) = self.render_inline_region(Region::Bottom) {
+        if let Some(bottom) = self.render_inline_region(Region::Bottom, cx) {
             root = root.child(bottom);
         }
         if let Some(top) = self.render_overlay_region(Region::Top) {
