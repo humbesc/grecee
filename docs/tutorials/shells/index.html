@@ -30,7 +30,7 @@
                 <a class="button primary" href="#what-is-a-shell">Start learning</a>
                 <a class="button" href="#complete-example">See the complete example</a>
             </div>
-            <span class="version">WorkspaceShell &middot; FullscreenShell &middot; Panel &middot; RegionBehavior &middot; LayoutContext</span>
+            <span class="version">WorkspaceShell &middot; FullscreenShell &middot; Panel &middot; RegionOverrides &middot; RegionBehavior &middot; LayoutContext</span>
         </div>
     </section>
 
@@ -43,6 +43,7 @@
                 <a href="#route-to-shell">Route-to-shell selection</a>
                 <a href="#register-shells">Built-in shells and customization</a>
                 <a href="#workspace-regions">Workspace regions</a>
+                <a href="#screen-overrides">Default content and screen overrides</a>
                 <a href="#panel">Panel</a>
                 <a href="#region-behavior">RegionBehavior</a>
                 <a href="#rooms-layout">Rooms and LayoutContext</a>
@@ -108,6 +109,7 @@ enum AppRoute {
     // Register screens, then run.
     .run();</code></pre>
                 <p>The <code>shell_with</code> factory runs during startup, after the router and stores exist and before the window opens. That makes it the right place to create panel entities and subscriptions. You do not need to call <code>gpui_platform</code>.</p>
+                <p><code>register_shell</code>, <code>register_shell_with</code>, <code>register_shell_named</code>, and <code>register_shell_named_with</code> are aliases for the corresponding <code>shell</code> methods.</p>
                 <p>To replace the built-in fullscreen shell instead, register it explicitly with <code>.shell(FullscreenShell::new())</code> or <code>shell_named("Fullscreen", ...)</code>. Because that id is then already registered, the automatic built-in is skipped and your instance is used.</p>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece/src/facade.rs">App builder source</a></p>
             </section>
@@ -127,7 +129,36 @@ enum AppRoute {
                     </table>
                 </div>
                 <p>Register a panel with <code>region</code>, or mutate a shell with <code>set_region</code>. Unregistered regions contribute nothing and do not appear in the layout.</p>
+                <p><code>region</code> declares <strong>shell-level default content</strong>. It is ordinary application code, and the shell keeps it for every screen unless a screen overrides that region. Use <code>default_panel</code> to inspect a default separately from the active screen's effective content.</p>
                 <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/region.rs">Region source</a></p>
+            </section>
+
+            <section class="doc-section" id="screen-overrides">
+                <h2>Default content and per-screen overrides</h2>
+                <p>Shell defaults and screen overrides are separate. The shell owns the default regions; each screen can replace or hide regions for itself without changing what other screens see.</p>
+                <p>Return a <code>RegionOverrides</code> from <code>Screen::shell_regions</code>. The framework calls it once, immediately after <code>Screen::init</code>, when the screen is first created. It caches the result by route, so panel entities created with <code>cx.new</code> are reused when navigation returns to the screen.</p>
+                <pre><code>impl Screen for HomeScreen {
+    type Route = AppRoute;
+
+    fn shell_regions(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;) -&gt; RegionOverrides {
+        let inspector = cx.new(|_| Inspector);
+        RegionOverrides::new()
+            .set(
+                Region::Right,
+                Panel::new(inspector).inline_size(px(280.0)),
+            )
+            .hide(Region::Left)
+    }
+}</code></pre>
+                <ul>
+                    <li><code>RegionOverrides::new()</code> inherits every shell default.</li>
+                    <li><code>set(region, panel)</code> replaces that region for this screen.</li>
+                    <li><code>hide(region)</code> suppresses the shell default for this screen.</li>
+                    <li>A region absent from the overrides keeps inheriting the shell default. If the shell has no default and the screen has no override, the region is absent.</li>
+                </ul>
+                <p>When navigation arrives at a screen, the root applies that screen's cached overrides to the target shell. A screen with no overrides restores the shell defaults. Returning to a screen restores its cached overrides and panel entities.</p>
+                <p><code>FullscreenShell</code> has one content region and no surrounding regions, so it ignores region overrides. A route that switches from <code>Workspace</code> to <code>Fullscreen</code> keeps its screen content but not its workspace panels.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/overrides.rs">RegionOverrides source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/app/root.rs">Root override lifecycle</a></p>
             </section>
 
             <section class="doc-section" id="panel">
@@ -203,12 +234,13 @@ let can_go_back = layout.can_go_back;</code></pre>
 
             <section class="doc-section" id="complete-example">
                 <h2>Complete example</h2>
-                <p>This example customizes the automatically registered <code>Workspace</code> shell with a responsive left panel. The <code>Fullscreen</code> shell is already available for the player route. It uses only Greece APIs and creates the panel entity inside <code>shell_with</code>.</p>
+                <p>This example customizes the automatically registered <code>Workspace</code> shell with a responsive left panel. <code>HomeScreen</code> overrides the shell defaults with its own right-hand inspector, while the player route uses the automatically registered <code>Fullscreen</code> shell. It uses only Greece APIs and creates panel entities inside <code>shell_with</code> and <code>shell_regions</code>.</p>
                 <pre><code>use greece::gpui::{
     AppContext, Context, IntoElement, ParentElement, Render, Window, div, px,
 };
 use greece::{
-    App, BehaviorMap, Panel, Region, RegionBehavior, Room, Screen, WorkspaceShell,
+    App, BehaviorMap, Panel, Region, RegionBehavior, RegionOverrides, Room, Screen,
+    WorkspaceShell,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, greece::Route)]
@@ -226,12 +258,28 @@ impl Render for Sidebar {
     }
 }
 
+struct Inspector;
+
+impl Render for Inspector {
+    fn render(&amp;mut self, _window: &amp;mut Window, _cx: &amp;mut Context&lt;Self&gt;) -&gt; impl IntoElement {
+        div().child("Inspector")
+    }
+}
+
 #[derive(Default, greece::macros::Screen)]
 #[screen(route = AppRoute::Home)]
 struct HomeScreen;
 
 impl Screen for HomeScreen {
     type Route = AppRoute;
+
+    fn shell_regions(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;) -&gt; RegionOverrides {
+        let inspector = cx.new(|_| Inspector);
+        RegionOverrides::new().set(
+            Region::Right,
+            Panel::new(inspector).inline_size(px(260.0)),
+        )
+    }
 }
 
 impl Render for HomeScreen {

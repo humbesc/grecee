@@ -10,6 +10,7 @@
 
 mod fullscreen;
 mod identity;
+mod overrides;
 mod panel;
 mod region;
 mod workspace;
@@ -19,6 +20,7 @@ mod tests;
 
 pub use fullscreen::FullscreenShell;
 pub use identity::{Footing, ShellId, TitleBarOptions};
+pub use overrides::RegionOverrides;
 pub use panel::{Panel, PanelSpring};
 pub use region::{BehaviorMap, Region, RegionBehavior, RegionGeometry, ShellGeometry};
 pub use workspace::WorkspaceShell;
@@ -57,6 +59,16 @@ pub trait Shell: Render {
     /// ignores the value.
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut Context<Self>) {
         let _ = (breakpoints, cx);
+    }
+
+    /// Applies the active screen's region overrides.
+    ///
+    /// The default ignores them so custom shells and shells without regions
+    /// stay source-compatible. [`WorkspaceShell`] uses them to replace or hide
+    /// shell-level region defaults for the active screen.
+    /// [`FullscreenShell`] has no regions and ignores overrides.
+    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
+        let _ = (overrides, cx);
     }
 }
 fn router_navigation(cx: &App) -> (bool, bool) {

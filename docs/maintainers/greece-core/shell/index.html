@@ -41,6 +41,7 @@
                 <a href="#responsibility">Responsibility and dependencies</a>
                 <a href="#component-view">Component view</a>
                 <a href="#public-api">Public API</a>
+                <a href="#region-overrides">Region defaults and overrides</a>
                 <a href="#source-tree">Source-tree map</a>
                 <a href="#runtime-flow">Runtime flow</a>
                 <a href="#layout-room">Layout and Room</a>
@@ -108,10 +109,11 @@
             <section class="doc-section" id="public-api">
                 <h2>Public API</h2>
                 <h3>Shell contract and implementations</h3>
-                <p><code>Shell: Render</code> requires <code>title_bar_options</code>, <code>footing</code>, <code>set_content</code>, and <code>layout_context</code>. <code>id</code> defaults to <code>ShellId::DEFAULT</code>, and <code>set_breakpoints</code> defaults to a no-op. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/mod.rs#L24-L58">Shell trait source</a>.</p>
+                <p><code>Shell: Render</code> requires <code>title_bar_options</code>, <code>footing</code>, <code>set_content</code>, and <code>layout_context</code>. <code>id</code> defaults to <code>ShellId::DEFAULT</code>, <code>set_breakpoints</code> defaults to a no-op, and <code>set_region_overrides</code> defaults to a no-op so custom shells and shells without regions stay source-compatible. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell/mod.rs#L24-L58">Shell trait source</a>.</p>
                 <ul>
-                    <li><code>WorkspaceShell::new()</code>, <code>region</code>, <code>set_region</code>, <code>remove_region</code>, <code>has_region</code>, <code>panel</code>, <code>panel_mut</code>, <code>set_panel_open</code>, <code>toggle_panel</code>, <code>behaviors</code>, <code>behavior</code>, <code>behavior_map</code>, <code>breakpoints</code>, <code>spring</code>, <code>spring_config</code>, <code>content</code>, <code>with_title_bar_options</code>, <code>with_footing</code>, <code>behavior_room</code>, and <code>geometry(viewport)</code>.</li>
-                    <li><code>FullscreenShell::new()</code>, <code>content</code>, and <code>breakpoints</code>. Its id is <code>Fullscreen</code>, its title bar and drag region are hidden, window controls stay at the top-right, footing is zero, and layout uses full viewport width.</li>
+                    <li><code>WorkspaceShell::new()</code>, <code>region</code>, <code>set_region</code>, <code>remove_region</code>, <code>has_region</code>, <code>panel</code>, <code>panel_mut</code>, <code>default_panel</code>, <code>has_default_region</code>, <code>set_panel_open</code>, <code>toggle_panel</code>, <code>behaviors</code>, <code>behavior</code>, <code>behavior_map</code>, <code>breakpoints</code>, <code>spring</code>, <code>spring_config</code>, <code>content</code>, <code>with_title_bar_options</code>, <code>with_footing</code>, <code>behavior_room</code>, and <code>geometry(viewport)</code>.</li>
+                    <li><code>RegionOverrides::new()</code>, <code>set</code>, <code>set_region</code>, <code>hide</code>, <code>hide_region</code>, <code>is_empty</code>, <code>len</code>, and <code>contains</code>. Returned by <code>Screen::shell_regions</code> and applied through <code>Shell::set_region_overrides</code>.</li>
+                    <li><code>FullscreenShell::new()</code>, <code>content</code>, and <code>breakpoints</code>. Its id is <code>Fullscreen</code>, its title bar and drag region are hidden, window controls stay at the top-right, footing is zero, and layout uses full viewport width. It has no regions and ignores region overrides.</li>
                     <li><code>Panel::new(view)</code> defaults to 240 logical pixels and open. Builders are <code>inline_size</code> and <code>open</code>; accessors are <code>view</code>, <code>desired_inline_size</code>, <code>is_open</code>, and <code>set_open</code>. <code>PanelSpring::new(stiffness, damping)</code> defaults to 170 and 26.</li>
                 </ul>
                 <p><code>App::run_in</code> registers both built-ins automatically when the user has not registered a shell under their ids. Registering <code>Workspace</code> or <code>Fullscreen</code> through <code>App::shell</code>, <code>shell_with</code>, or <code>shell_named</code> customizes or replaces that built-in; the other built-in remains available.</p>
@@ -134,19 +136,46 @@
                 <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs#L15-L128">Layout source</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs#L10-L72">Room source</a>.</p>
             </section>
 
+            <section class="doc-section" id="region-overrides">
+                <h2>Region defaults and per-screen overrides</h2>
+                <p><code>WorkspaceShell::region</code> and <code>set_region</code> write shell-level defaults into a map separate from the effective region map. The effective map is what geometry, responsive behavior, panel open state, rendering, and <code>LayoutContext</code> use. This keeps default content visible in application code while allowing each screen to change only its own view.</p>
+                <ul>
+                    <li><code>RegionOverrides::new()</code> means inherit all shell defaults.</li>
+                    <li><code>set(region, panel)</code> replaces a region for one screen; <code>hide(region)</code> suppresses the shell default.</li>
+                    <li>An absent region inherits the shell default. A shell with no default and no override has no region.</li>
+                    <li><code>WorkspaceShell</code> rebuilds effective regions whenever defaults or active overrides change. Defaults remain available through <code>default_panel</code> and are restored when overrides become empty.</li>
+                    <li><code>FullscreenShell</code> has no regions and ignores overrides through the default no-op <code>Shell::set_region_overrides</code>.</li>
+                </ul>
+                <pre><code>impl Screen for HomeScreen {
+    type Route = AppRoute;
+
+    fn shell_regions(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;) -&gt; RegionOverrides {
+        let inspector = cx.new(|_| Inspector);
+        RegionOverrides::new()
+            .set(Region::Right, Panel::new(inspector))
+            .hide(Region::Left)
+    }
+}</code></pre>
+                <p>The root calls <code>Screen::shell_regions</code> once after <code>Screen::init</code> when it creates the screen, caches the value by <code>RouteKey</code>, and applies it on navigation. Returning to a screen re-applies the cached overrides and panel entities. A screen that returns empty overrides restores the shell defaults.</p>
+                <p class="source-note"><a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/shell/overrides.rs">overrides.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/main/crates/greece-core/src/app/root.rs">Root cache and application</a></p>
+            </section>
+
             <section class="doc-section" id="source-tree">
                 <h2>Source-tree map</h2>
                 <pre class="tree"><code>crates/greece-core/src/
   shell/
     mod.rs         Shell trait, public exports, router_navigation
-    workspace.rs   WorkspaceShell, responsive resolution, panel springs,
+    workspace.rs   WorkspaceShell, shell defaults and effective regions,
+                   responsive resolution, panel springs,
                    inline/overlay/floating rendering, LayoutContext publish
     fullscreen.rs  Single-content shell, controls-only chrome, full-width Room
+    overrides.rs   RegionOverrides, internal RegionOverride
     panel.rs       Panel and PanelSpring
     region.rs      Region, RegionBehavior, BehaviorMap,
                    RegionGeometry, ShellGeometry
     identity.rs    ShellId, TitleBarOptions, Footing
-    tests.rs       Rooms, behaviors, panel motion, chrome, layout publication
+    tests.rs       Rooms, behaviors, panel motion, chrome, layout publication,
+                   region defaults and overrides
   layout.rs        LayoutContext, init, GpuiContextExt for App and Context
   room.rs          Room, Breakpoints, width classification, monotonicity test</code></pre>
                 <p><a href="https://github.com/humbesc/grecee/tree/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/shell">Browse shell/</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/layout.rs">layout.rs</a> &middot; <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/room.rs">room.rs</a>.</p>
@@ -156,9 +185,10 @@
                 <h2>Responsive layout runtime flow</h2>
                 <ol>
                     <li>Root calls <code>Shell::set_content</code> when the active screen or shell changes. The shell owns the view; Root does not position individual regions.</li>
+                    <li>When a screen is first created, Root calls <code>Screen::shell_regions</code> once and caches the result by route. On a screen or shell change, Root applies the arriving screen's cached <code>RegionOverrides</code> to the target shell before rendering. Empty overrides restore the shell defaults.</li>
                     <li>During <code>WorkspaceShell::render</code>, <code>resolve_room</code> starts with the current or viewport-derived room. It iterates the feedback loop: subtract open left/right inline panel sizes, classify the resulting content width, and feed that room back until it reaches a fixed point.</li>
                     <li>Iteration is bounded to the four room variants. If a panel would switch between inline and overlay without a fixed point, the shell detects the cycle and chooses its most compact room. This prevents frame-to-frame oscillation and keeps panels from leaving content squeezed.</li>
-                    <li>Each registered region resolves through <code>BehaviorMap::get(region, room)</code>. Visible uses declared size, Collapsed a reduced size, Overlay zero inline size, and Hidden no layout entry. Unregistered regions are omitted.</li>
+                    <li>Each effective region resolves through <code>BehaviorMap::get(region, room)</code>. Visible uses declared size, Collapsed a reduced size, Overlay zero inline size, and Hidden no layout entry. Regions that are neither shell defaults nor screen overrides are omitted.</li>
                     <li>The panel spring advances toward the panel's open target using global motion settings. The spring value scales layout size; a frame is requested until all springs rest.</li>
                     <li><code>geometry_for_room</code> produces region geometry, content width, safe insets, and a room computed from content width. The shell publishes the corresponding <code>LayoutContext</code> with router navigation flags.</li>
                     <li>Render places inline left/center/right regions, top and bottom bands, overlay regions for narrow layouts, and the floating region. Fullscreen follows the simpler path: full viewport width, default insets, and controls-only window chrome.</li>

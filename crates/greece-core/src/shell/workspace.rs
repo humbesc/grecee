@@ -10,9 +10,10 @@ use gpui::{
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use super::overrides::RegionOverride;
 use super::{
-    BehaviorMap, Footing, Panel, PanelSpring, Region, RegionBehavior, RegionGeometry, Shell,
-    ShellGeometry, TitleBarOptions, router_navigation,
+    BehaviorMap, Footing, Panel, PanelSpring, Region, RegionBehavior, RegionGeometry,
+    RegionOverrides, Shell, ShellGeometry, TitleBarOptions, router_navigation,
 };
 
 /// Number of [`Room`] variants. A room must repeat within this many steps.
@@ -20,7 +21,12 @@ const ROOM_VARIANT_COUNT: usize = 4;
 
 /// A split-panel shell with Left, Right, Top, and Bottom regions.
 pub struct WorkspaceShell {
+    /// Shell-level content registered through [`WorkspaceShell::region`].
+    defaults: BTreeMap<Region, Panel>,
+    /// Effective content for the active screen: defaults plus overrides.
     regions: BTreeMap<Region, Panel>,
+    /// Overrides supplied by the active screen.
+    overrides: RegionOverrides,
     behaviors: BehaviorMap,
     content: Option<AnyView>,
     title_bar: TitleBarOptions,
@@ -49,7 +55,9 @@ impl WorkspaceShell {
         behaviors.set(Region::Left, Room::Narrow, RegionBehavior::Overlay);
 
         Self {
+            defaults: BTreeMap::new(),
             regions: BTreeMap::new(),
+            overrides: RegionOverrides::new(),
             behaviors,
             content: None,
             title_bar: TitleBarOptions::default(),
@@ -63,53 +71,103 @@ impl WorkspaceShell {
         }
     }
 
-    /// Registers `panel` for `region`, replacing any previous registration.
+    /// Registers shell-level default `panel` for `region`, replacing any
+    /// previous default.
+    ///
+    /// Defaults are visible application code: the shell stores them and uses
+    /// them for every screen unless that screen's [`RegionOverrides`] replaces
+    /// or hides the region.
     pub fn region(mut self, region: Region, panel: impl Into<Panel>) -> Self {
-        self.regions.insert(region, panel.into());
+        self.set_region(region, panel);
         self
     }
 
-    /// Registers `panel` for `region` without consuming the shell.
+    /// Registers shell-level default `panel` for `region` without consuming
+    /// the shell.
     pub fn set_region(&mut self, region: Region, panel: impl Into<Panel>) {
-        self.regions.insert(region, panel.into());
+        self.defaults.insert(region, panel.into());
+        self.rebuild_effective_regions();
     }
 
-    /// Removes a region registration.
+    /// Removes shell-level default content for `region`.
+    ///
+    /// An active screen override for the same region remains in effect.
     pub fn remove_region(&mut self, region: Region) -> Option<Panel> {
-        self.regions.remove(&region)
+        let removed = self.defaults.remove(&region);
+        self.rebuild_effective_regions();
+        removed
     }
 
-    /// Returns true when `region` has a panel.
+    /// Returns true when `region` has effective content for the active screen.
     pub fn has_region(&self, region: Region) -> bool {
         self.regions.contains_key(&region)
     }
 
-    /// Returns the registered panel.
+    /// Returns the effective panel for the active screen.
     pub fn panel(&self, region: Region) -> Option<&Panel> {
         self.regions.get(&region)
     }
 
-    /// Returns the registered panel mutably.
+    /// Returns the effective panel for the active screen mutably.
+    ///
+    /// Mutations affect only the active screen's effective content. Shell-level
+    /// defaults are available through [`WorkspaceShell::default_panel`].
     pub fn panel_mut(&mut self, region: Region) -> Option<&mut Panel> {
         self.regions.get_mut(&region)
     }
 
+    /// Returns the shell-level default panel, ignoring screen overrides.
+    pub fn default_panel(&self, region: Region) -> Option<&Panel> {
+        self.defaults.get(&region)
+    }
+
+    /// Returns true when shell-level default content exists for `region`.
+    pub fn has_default_region(&self, region: Region) -> bool {
+        self.defaults.contains_key(&region)
+    }
+
     /// Sets a region's open state.
+    ///
+    /// When the region inherits the shell default, the default's open state is
+    /// updated too so it persists across screens. An override panel keeps its
+    /// own state for the active screen only.
     pub fn set_panel_open(&mut self, region: Region, open: bool) {
         if let Some(panel) = self.regions.get_mut(&region) {
             panel.set_open(open);
+        }
+        if !self.overrides.contains(region) {
+            if let Some(panel) = self.defaults.get_mut(&region) {
+                panel.set_open(open);
+            }
         }
     }
 
     /// Toggles a region's open state, returning the new value.
     pub fn toggle_panel(&mut self, region: Region) -> bool {
-        if let Some(panel) = self.regions.get_mut(&region) {
-            let open = !panel.is_open();
-            panel.set_open(open);
-            open
-        } else {
-            false
+        let open = match self.regions.get(&region) {
+            Some(panel) => !panel.is_open(),
+            None => return false,
+        };
+        self.set_panel_open(region, open);
+        open
+    }
+
+    fn rebuild_effective_regions(&mut self) {
+        let mut effective = self.defaults.clone();
+        for region in Region::ALL {
+            match self.overrides.get(region) {
+                Some(RegionOverride::Panel(panel)) => {
+                    effective.insert(region, panel.clone());
+                }
+                Some(RegionOverride::Hidden) => {
+                    effective.remove(&region);
+                }
+                None => {}
+            }
         }
+        self.regions = effective;
+        self.springs
+            .retain(|region, _| self.regions.contains_key(region));
     }
 
     /// Replaces the behavior map.
@@ -544,5 +602,15 @@ impl Shell for WorkspaceShell {
 
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
         self.breakpoints = breakpoints;
+    }
+
+    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
+        self.overrides = overrides;
+        // Springs belong to the previously active screen's effective panels.
+        // Rebuild from the new effective panels so no stale open factor leaks
+        // across a screen or shell change.
+        self.springs.clear();
+        self.rebuild_effective_regions();
+        cx.notify();
     }
 }

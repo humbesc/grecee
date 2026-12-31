@@ -520,3 +520,181 @@ fn fullscreen_shell_hides_title_bar_and_keeps_window_controls(cx: &mut TestAppCo
         assert_eq!(shell.footing(window, cx), Footing::zero());
     });
 }
+
+#[gpui::test]
+fn workspace_defaults_remain_intact_across_overrides(cx: &mut TestAppContext) {
+    let (default_left, default_right, override_left) =
+        cx.update(|cx| (panel(cx), panel(cx), panel(cx).inline_size(px(96.0))));
+
+    let shell = cx.new(|_| {
+        WorkspaceShell::new()
+            .region(Region::Left, default_left.clone())
+            .region(Region::Right, default_right.clone())
+    });
+
+    shell.update(cx, |shell, cx| {
+        shell.set_region_overrides(
+            RegionOverrides::new()
+                .set(Region::Left, override_left.clone())
+                .hide(Region::Right),
+            cx,
+        );
+    });
+
+    cx.update(|cx| {
+        let shell_ref = shell.read(cx);
+        assert_eq!(
+            shell_ref
+                .panel(Region::Left)
+                .expect("left override")
+                .view()
+                .entity_id(),
+            override_left.view().entity_id()
+        );
+        assert!(!shell_ref.has_region(Region::Right));
+        // The hidden and replaced defaults are still stored on the shell.
+        assert_eq!(
+            shell_ref
+                .default_panel(Region::Left)
+                .expect("left default")
+                .view()
+                .entity_id(),
+            default_left.view().entity_id()
+        );
+        assert_eq!(
+            shell_ref
+                .default_panel(Region::Right)
+                .expect("right default")
+                .view()
+                .entity_id(),
+            default_right.view().entity_id()
+        );
+    });
+
+    // Empty overrides restore the shell defaults.
+    shell.update(cx, |shell, cx| {
+        shell.set_region_overrides(RegionOverrides::new(), cx);
+    });
+    cx.update(|cx| {
+        let shell_ref = shell.read(cx);
+        assert_eq!(
+            shell_ref
+                .panel(Region::Left)
+                .expect("left default restored")
+                .view()
+                .entity_id(),
+            default_left.view().entity_id()
+        );
+        assert_eq!(
+            shell_ref
+                .panel(Region::Right)
+                .expect("right default restored")
+                .view()
+                .entity_id(),
+            default_right.view().entity_id()
+        );
+    });
+}
+
+#[gpui::test]
+fn workspace_open_state_targets_effective_regions(cx: &mut TestAppContext) {
+    let (default_left, override_left) = cx.update(|cx| (panel(cx), panel(cx)));
+    let shell = cx.new(|_| WorkspaceShell::new().region(Region::Left, default_left.clone()));
+
+    shell.update(cx, |shell, cx| {
+        shell.set_region_overrides(
+            RegionOverrides::new().set(Region::Left, override_left.clone()),
+            cx,
+        );
+    });
+    shell.update(cx, |shell, _cx| {
+        shell.set_panel_open(Region::Left, false);
+    });
+
+    cx.update(|cx| {
+        let shell_ref = shell.read(cx);
+        assert!(!shell_ref.panel(Region::Left).expect("override").is_open());
+        assert!(
+            shell_ref
+                .default_panel(Region::Left)
+                .expect("default")
+                .is_open(),
+            "mutating an override must not mutate the shell default"
+        );
+    });
+
+    // Without an override, open state remains shell-level state.
+    shell.update(cx, |shell, cx| {
+        shell.set_region_overrides(RegionOverrides::new(), cx);
+    });
+    shell.update(cx, |shell, _cx| {
+        shell.set_panel_open(Region::Left, false);
+    });
+    cx.update(|cx| {
+        assert!(
+            !shell
+                .read(cx)
+                .default_panel(Region::Left)
+                .expect("default")
+                .is_open()
+        );
+    });
+}
+
+#[gpui::test]
+fn workspace_geometry_follows_effective_regions(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let (shell, mut visual) = test_shell(900.0, 240.0, |shell| shell, cx);
+    visual.run_until_parked_with_frame();
+    assert_eq!(read_layout(&mut visual).content_width, px(660.0));
+
+    let override_left = cx.update(|cx| panel(cx).inline_size(px(100.0)));
+    shell.update(&mut visual, |shell, cx| {
+        shell.set_region_overrides(RegionOverrides::new().set(Region::Left, override_left), cx);
+    });
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.content_width, px(800.0));
+    assert_eq!(layout.safe_insets.left, px(100.0));
+
+    shell.update(&mut visual, |shell, cx| {
+        shell.set_region_overrides(RegionOverrides::new().hide(Region::Left), cx);
+    });
+    visual.run_until_parked_with_frame();
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.content_width, px(900.0));
+    assert_eq!(layout.safe_insets.left, px(0.0));
+
+    shell.update(&mut visual, |shell, cx| {
+        shell.set_region_overrides(RegionOverrides::new(), cx);
+    });
+    visual.run_until_parked_with_frame();
+    assert_eq!(read_layout(&mut visual).content_width, px(660.0));
+}
+
+#[gpui::test]
+fn fullscreen_shell_ignores_region_overrides(cx: &mut TestAppContext) {
+    cx.update(routing::init);
+
+    let shell = cx.update(|cx| FullscreenShell::new().content(cx.new(|_| TestPanel)));
+    let window = cx.open_window(Size::new(px(640.0), px(480.0)), |_, _| shell);
+    let shell = window.entity(cx).expect("fullscreen shell");
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked_with_frame();
+
+    let panel = cx.update(|cx| panel(cx).inline_size(px(200.0)));
+    shell.update(&mut visual, |shell, cx| {
+        shell.set_region_overrides(
+            RegionOverrides::new()
+                .set(Region::Left, panel)
+                .hide(Region::Right),
+            cx,
+        );
+    });
+    visual.run_until_parked_with_frame();
+
+    let layout = read_layout(&mut visual);
+    assert_eq!(layout.content_width, px(640.0));
+    assert_eq!(layout.safe_insets, Edges::default());
+}

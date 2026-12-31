@@ -134,6 +134,11 @@ impl App {
         self.shell_with(move |_| shell)
     }
 
+    /// Alias for [`App::shell`].
+    pub fn register_shell<S: Shell>(self, shell: S) -> Self {
+        self.shell(shell)
+    }
+
     /// Registers a shell created by a factory during startup.
     ///
     /// The factory runs inside [`App::run_in`] after the router and registered
@@ -162,12 +167,26 @@ impl App {
         self
     }
 
+    /// Alias for [`App::shell_with`].
+    pub fn register_shell_with<S, F>(self, factory: F) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
+        self.shell_with(factory)
+    }
+
     /// Registers a shell under an explicit id.
     ///
     /// Registering under a built-in id (`Workspace` or `Fullscreen`) replaces
     /// that built-in shell. Other built-ins are still added automatically.
     pub fn shell_named<S: Shell>(self, id: impl Into<ShellId>, shell: S) -> Self {
         self.shell_named_with(id, move |_| shell)
+    }
+
+    /// Alias for [`App::shell_named`].
+    pub fn register_shell_named<S: Shell>(self, id: impl Into<ShellId>, shell: S) -> Self {
+        self.shell_named(id, shell)
     }
 
     /// Registers a factory-created shell under an explicit id.
@@ -191,6 +210,15 @@ impl App {
             }),
         });
         self
+    }
+
+    /// Alias for [`App::shell_named_with`].
+    pub fn register_shell_named_with<S, F>(self, id: impl Into<ShellId>, factory: F) -> Self
+    where
+        S: Shell,
+        F: FnOnce(&mut GpuiApp) -> S + 'static,
+    {
+        self.shell_named_with(id, factory)
     }
 
     /// Registers a screen from `#[derive(Screen)]`.
@@ -425,6 +453,7 @@ impl App {
                 active_shell: ShellId::DEFAULT,
                 screens: screen_keys.into_iter().map(|key| (key, None)).collect(),
                 lifecycle: HashMap::new(),
+                region_overrides: HashMap::new(),
                 registrations,
                 screen_types,
                 active_screen: None,

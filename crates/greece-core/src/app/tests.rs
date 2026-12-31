@@ -7,7 +7,8 @@ use crate::layout::LayoutContext;
 use crate::routing::{self, AnyRoute, Route, RouteKey, RouteRegistration, Router};
 use crate::screen::{Screen, ScreenReg};
 use crate::shell::{
-    Footing, FullscreenShell, Panel, Region, Shell, ShellId, TitleBarOptions, WorkspaceShell,
+    Footing, FullscreenShell, Panel, Region, RegionOverrides, Shell, ShellId, TitleBarOptions,
+    WorkspaceShell,
 };
 use gpui::{
     AnyView, AppContext, Context, Decorations, Entity, IntoElement, Modifiers, MouseButton, Render,
@@ -1268,4 +1269,351 @@ fn missing_screen_assertion_names_the_variant() {
         message.contains("TestRoute::Detail"),
         "unexpected panic: {message}"
     );
+}
+
+#[derive(Default)]
+struct OverrideHomeScreen {
+    shell_regions_calls: usize,
+    override_panel: Option<Entity<MarkerPanel>>,
+}
+
+impl OverrideHomeScreen {
+    fn reg() -> ScreenReg {
+        ScreenReg {
+            key: Route::route_key(&TestRoute::Home),
+            shell: ShellId::DEFAULT,
+            factory: Box::new(|cx| AnyView::from(cx.new(|_| Self::default()))),
+            eager: false,
+        }
+    }
+}
+
+impl Screen for OverrideHomeScreen {
+    type Route = TestRoute;
+
+    fn shell_regions(&mut self, cx: &mut Context<Self>) -> RegionOverrides {
+        self.shell_regions_calls += 1;
+        let panel = cx.new(|_| MarkerPanel);
+        self.override_panel = Some(panel.clone());
+        RegionOverrides::new()
+            .set(Region::Left, Panel::new(panel).inline_size(px(100.0)))
+            .hide(Region::Right)
+    }
+}
+
+impl Render for OverrideHomeScreen {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+fn workspace_entity(cx: &gpui::App) -> Entity<WorkspaceShell> {
+    Root::global(cx)
+        .read(cx)
+        .shells
+        .get(&ShellId::DEFAULT)
+        .expect("workspace shell")
+        .as_any()
+        .downcast_ref::<Entity<WorkspaceShell>>()
+        .expect("workspace shell entity")
+        .clone()
+}
+
+#[gpui::test]
+fn screen_region_overrides_are_cached_and_restored_on_navigation(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.screen-regions")
+        .initial(TestRoute::Home)
+        .shell_with(|cx| {
+            let left = cx.new(|_| MarkerPanel);
+            let right = cx.new(|_| MarkerPanel);
+            WorkspaceShell::new()
+                .region(Region::Left, Panel::new(left).inline_size(px(240.0)))
+                .region(Region::Right, Panel::new(right).inline_size(px(100.0)))
+        })
+        .route_with::<OverrideHomeScreen>(OverrideHomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    render_frame(&mut visual);
+
+    let (default_left, default_right) = cx.update(|cx| {
+        let shell = workspace_entity(cx);
+        let shell = shell.read(cx);
+        (
+            shell
+                .default_panel(Region::Left)
+                .expect("left default")
+                .view()
+                .entity_id(),
+            shell
+                .default_panel(Region::Right)
+                .expect("right default")
+                .view()
+                .entity_id(),
+        )
+    });
+
+    let override_panel = cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        let home = root
+            .screen_entity::<OverrideHomeScreen>(key(TestRoute::Home))
+            .expect("home screen");
+        let home = home.read(cx);
+        assert_eq!(home.shell_regions_calls, 1);
+        let override_panel = home.override_panel.clone().expect("override panel");
+
+        let shell = workspace_entity(cx);
+        let shell = shell.read(cx);
+        assert_eq!(
+            shell
+                .panel(Region::Left)
+                .expect("left override")
+                .view()
+                .entity_id(),
+            override_panel.entity_id()
+        );
+        assert!(!shell.has_region(Region::Right));
+        assert_eq!(
+            shell
+                .default_panel(Region::Left)
+                .expect("left default")
+                .view()
+                .entity_id(),
+            default_left
+        );
+        assert_eq!(
+            shell
+                .default_panel(Region::Right)
+                .expect("right default")
+                .view()
+                .entity_id(),
+            default_right
+        );
+        override_panel
+    });
+
+    let viewport = visual.update(|window, _| window.viewport_size());
+    let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
+    assert_eq!(layout.content_width, viewport.width - px(100.0));
+    assert_eq!(layout.safe_insets.left, px(100.0));
+    assert_eq!(layout.safe_insets.right, px(0.0));
+
+    // A screen without overrides inherits the shell defaults.
+    cx.update(|cx| routing::navigate(TestRoute::Detail, cx));
+    render_frame(&mut visual);
+    cx.update(|cx| {
+        let shell = workspace_entity(cx);
+        let shell = shell.read(cx);
+        assert_eq!(
+            shell
+                .panel(Region::Left)
+                .expect("left default")
+                .view()
+                .entity_id(),
+            default_left
+        );
+        assert_eq!(
+            shell
+                .panel(Region::Right)
+                .expect("right default")
+                .view()
+                .entity_id(),
+            default_right
+        );
+        let layout = cx.global::<LayoutContext>();
+        assert_eq!(layout.content_width, viewport.width - px(340.0));
+    });
+
+    // Returning restores the cached override and its original panel entity.
+    cx.update(|cx| routing::back(cx));
+    render_frame(&mut visual);
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        let home = root
+            .screen_entity::<OverrideHomeScreen>(key(TestRoute::Home))
+            .expect("home screen");
+        let home = home.read(cx);
+        assert_eq!(
+            home.shell_regions_calls, 1,
+            "shell_regions must run once per created screen"
+        );
+
+        let shell = workspace_entity(cx);
+        let shell = shell.read(cx);
+        assert_eq!(
+            shell
+                .panel(Region::Left)
+                .expect("left override restored")
+                .view()
+                .entity_id(),
+            override_panel.entity_id()
+        );
+        assert!(!shell.has_region(Region::Right));
+    });
+}
+
+struct RecordingShell {
+    id: ShellId,
+    apply_calls: usize,
+    overrides: RegionOverrides,
+}
+
+impl RecordingShell {
+    fn new(id: &'static str) -> Self {
+        Self {
+            id: ShellId::from_static(id),
+            apply_calls: 0,
+            overrides: RegionOverrides::new(),
+        }
+    }
+}
+
+impl Render for RecordingShell {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl Shell for RecordingShell {
+    fn id(&self) -> ShellId {
+        self.id.clone()
+    }
+
+    fn title_bar_options(&self, _cx: &gpui::App) -> TitleBarOptions {
+        TitleBarOptions::default()
+    }
+
+    fn footing(&self, _window: &Window, _cx: &gpui::App) -> Footing {
+        Footing::zero()
+    }
+
+    fn set_content(&mut self, _view: AnyView, _cx: &mut Context<Self>) {}
+
+    fn layout_context(&self, _window: &Window, _cx: &gpui::App) -> LayoutContext {
+        LayoutContext::default()
+    }
+
+    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
+        self.apply_calls += 1;
+        self.overrides = overrides;
+        cx.notify();
+    }
+}
+
+#[derive(Default)]
+struct RecordingScreen;
+
+impl RecordingScreen {
+    fn reg() -> ScreenReg {
+        ScreenReg {
+            key: Route::route_key(&TestRoute::Settings),
+            shell: ShellId::from_static("Recording"),
+            factory: Box::new(|cx| AnyView::from(cx.new(|_| Self))),
+            eager: false,
+        }
+    }
+}
+
+impl Screen for RecordingScreen {
+    type Route = TestRoute;
+
+    fn shell_regions(&mut self, cx: &mut Context<Self>) -> RegionOverrides {
+        let panel = cx.new(|_| MarkerPanel);
+        RegionOverrides::new()
+            .set(Region::Right, panel)
+            .hide(Region::Top)
+    }
+}
+
+impl Render for RecordingScreen {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+fn recording_shell(cx: &gpui::App) -> Entity<RecordingShell> {
+    Root::global(cx)
+        .read(cx)
+        .shells
+        .get(&ShellId::from_static("Recording"))
+        .expect("recording shell")
+        .as_any()
+        .downcast_ref::<Entity<RecordingShell>>()
+        .expect("recording shell entity")
+        .clone()
+}
+
+#[gpui::test]
+fn shell_changes_apply_arriving_screen_overrides(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.screen-shell-overrides")
+        .initial(TestRoute::Home)
+        .register_shell(RecordingShell::new("Recording"))
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route_with::<RecordingScreen>(RecordingScreen::reg());
+    boot(cx, app);
+
+    cx.update(|cx| routing::navigate(TestRoute::Settings, cx));
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        assert_eq!(
+            root.read(cx).active_shell(),
+            ShellId::from_static("Recording")
+        );
+        let shell = recording_shell(cx);
+        let shell = shell.read(cx);
+        assert_eq!(shell.apply_calls, 1);
+        assert_eq!(shell.overrides.len(), 2);
+        assert!(shell.overrides.contains(Region::Right));
+        assert!(shell.overrides.contains(Region::Top));
+    });
+
+    // Leaving the shell does not push the previous screen's overrides into it.
+    cx.update(|cx| routing::navigate(TestRoute::Home, cx));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| recording_shell(cx).read(cx).apply_calls), 1);
+
+    // Returning re-applies the cached overrides to the newly active shell.
+    cx.update(|cx| routing::navigate(TestRoute::Settings, cx));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let shell = recording_shell(cx);
+        let shell = shell.read(cx);
+        assert_eq!(shell.apply_calls, 2);
+        assert_eq!(shell.overrides.len(), 2);
+    });
+}
+
+#[gpui::test]
+fn shell_registration_aliases_match_shell_methods(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.shell-aliases")
+        .initial(TestRoute::Home)
+        .register_shell(WorkspaceShell::new())
+        .register_shell_with(|_| FullscreenShell::new())
+        .register_shell_named("NamedAlias", CustomShell)
+        .register_shell_named_with("NamedFactoryAlias", |_| CustomShell)
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    cx.update(|cx| {
+        let root = Root::global(cx);
+        let root = root.read(cx);
+        for id in [
+            ShellId::DEFAULT,
+            ShellId::from_static("Fullscreen"),
+            ShellId::from_static("NamedAlias"),
+            ShellId::from_static("NamedFactoryAlias"),
+        ] {
+            assert!(root.has_shell(&id), "missing shell {id:?}");
+        }
+    });
 }

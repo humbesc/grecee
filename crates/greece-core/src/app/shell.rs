@@ -4,7 +4,7 @@ use crate::io::Io;
 use crate::layout::LayoutContext;
 use crate::overlay::Overlays;
 use crate::room::Breakpoints;
-use crate::shell::{Footing, Shell, ShellId, TitleBarOptions};
+use crate::shell::{Footing, RegionOverrides, Shell, ShellId, TitleBarOptions};
 use crate::toast::ToastStack;
 use gpui::{
     AnyView, App as GpuiApp, AppContext, Context, Entity, IntoElement, Render, Window, div,
@@ -32,6 +32,12 @@ pub trait AnyShell: 'static {
     fn clear_content(&mut self, cx: &mut GpuiApp);
     /// Applies responsive breakpoints.
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut GpuiApp);
+    /// Applies the active screen's region overrides.
+    ///
+    /// The default is a no-op so shells without regions stay source-compatible.
+    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut GpuiApp) {
+        let _ = (overrides, cx);
+    }
     /// Chrome options for the window title bar.
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions;
     /// Reserved band at the foot of the shell.
@@ -82,6 +88,11 @@ impl<S: Shell> AnyShell for ShellHandle<S> {
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut GpuiApp) {
         self.entity
             .update(cx, |shell, cx| shell.set_breakpoints(breakpoints, cx));
+    }
+
+    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut GpuiApp) {
+        self.entity
+            .update(cx, |shell, cx| shell.set_region_overrides(overrides, cx));
     }
 
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions {

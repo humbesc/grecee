@@ -110,7 +110,7 @@
             <section class="doc-section" id="public-api">
                 <h2>Public API</h2>
                 <h3>Builder</h3>
-                <p><code>App::new(bundle_id)</code> starts an empty builder. Configuration methods are <code>title</code>, <code>min_size</code>, <code>initial</code>, <code>breakpoints</code>, <code>theme</code>, and <code>ftl_dir</code>. Registration methods are <code>shell</code>, <code>shell_with</code>, <code>shell_named</code>, <code>shell_named_with</code>, <code>route</code>, <code>route_with</code>, <code>route_type</code>, <code>dialog</code>, and <code>store</code>. The <code>shell_with</code> and <code>shell_named_with</code> factories run after router and store globals exist and before the window opens, so they can create and subscribe panel entities without direct <code>gpui_platform</code> use. Run with <code>run</code>, <code>run_with</code>, or testable <code>run_in</code>.</p>
+                <p><code>App::new(bundle_id)</code> starts an empty builder. Configuration methods are <code>title</code>, <code>min_size</code>, <code>initial</code>, <code>breakpoints</code>, <code>theme</code>, and <code>ftl_dir</code>. Registration methods are <code>shell</code>, <code>shell_with</code>, <code>shell_named</code>, <code>shell_named_with</code>, <code>route</code>, <code>route_with</code>, <code>route_type</code>, <code>dialog</code>, and <code>store</code>. The aliases <code>register_shell</code>, <code>register_shell_with</code>, <code>register_shell_named</code>, and <code>register_shell_named_with</code> delegate to the corresponding shell methods and exist on both <code>greece_core::App</code> and <code>greece::App</code>. The <code>shell_with</code> and <code>shell_named_with</code> factories run after router and store globals exist and before the window opens, so they can create and subscribe panel entities without direct <code>gpui_platform</code> use. Run with <code>run</code>, <code>run_with</code>, or testable <code>run_in</code>.</p>
                 <p class="signature">App::new(bundle_id) -&gt; App<br>App::route_with&lt;S: Screen&gt;(reg: ScreenReg) -&gt; App<br>App::run_in(self, cx: &amp;mut GpuiApp)</p>
                 <p><a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/mod.rs#L66-L275">App fields, builders, and run methods</a>. Defaults include a 480 by 400 minimum window, 960 by 640 initial window bounds, and title <code>Greece</code>. <code>Workspace</code> and <code>Fullscreen</code> are registered automatically when the user has not already registered a shell under those ids.</p>
                 <h3 id="root">Root and handles</h3>
@@ -124,7 +124,7 @@
                 <ul>
                     <li><code>AppConfig { ftl_dir }</code>, <code>DEFAULT_MIN_SIZE</code>, <code>FtlDirLoader</code>, <code>set_ftl_dir_loader</code>, <code>clear_ftl_dir_loader</code>, and <code>load_ftl_dir</code>. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/config.rs#L8-L68">Source</a>.</li>
                     <li>Actions <code>NavigateBack</code> and <code>NavigateForward</code> use GPUI's action namespace; <code>Reload</code> uses Greece's. <code>register_navigation_actions</code> installs global handlers. <code>cmd-r</code> and <code>ctrl-r</code> bind to Reload. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/actions.rs">Source</a>.</li>
-                    <li><code>AnyShell</code> is Root's object-safe shell interface; <code>ShellHandle&lt;S&gt;</code> adapts a typed shell entity. <code>EmptyScreen</code> clears content. Aliases are <code>OverlayStack = Overlays</code>, <code>ToastLayer = ToastStack</code>, and <code>IoHandle = Io</code>. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/shell.rs">Source</a>.</li>
+                    <li><code>AnyShell</code> is Root's object-safe shell interface; <code>ShellHandle&lt;S&gt;</code> adapts a typed shell entity. <code>AnyShell::set_region_overrides</code> defaults to a no-op and <code>ShellHandle</code> forwards the active screen's overrides to the typed shell. <code>EmptyScreen</code> clears content. Aliases are <code>OverlayStack = Overlays</code>, <code>ToastLayer = ToastStack</code>, and <code>IoHandle = Io</code>. <a href="https://github.com/humbesc/grecee/blob/d50df47615b48d9afa30c476da3e7d2790ed947d/crates/greece-core/src/app/shell.rs">Source</a>.</li>
                 </ul>
             </section>
 
@@ -165,11 +165,11 @@
                 <h2>Navigation and lifecycle flow</h2>
                 <ol>
                     <li>A global navigation function updates <code>Router</code>. A real route change emits <code>NavigationEvent::Moved</code>.</li>
-                    <li>Root reads the current <code>RouteKey</code> and calls <code>ensure_screen</code>. A missing view invokes the registration factory once, then calls typed <code>Screen::init</code> when a <code>route_with</code> lifecycle bridge exists.</li>
+                    <li>Root reads the current <code>RouteKey</code> and calls <code>ensure_screen</code>. A missing view invokes the registration factory once, then calls typed <code>Screen::init</code> and <code>Screen::shell_regions</code> when a <code>route_with</code> lifecycle bridge exists. The overrides are cached by route key; screens registered with plain <code>route</code> cache empty overrides.</li>
                     <li><code>target_shell</code> uses the screen's <code>ShellId</code>, falls back to the default shell, then to the first registered shell.</li>
-                    <li>When the screen changes, the previous lifecycle receives <code>set_inactive</code>. A screen or shell change sets the shell's content. The new lifecycle receives <code>set_active</code>, and Root notifies GPUI.</li>
+                    <li>When the screen changes, the previous lifecycle receives <code>set_inactive</code>. A screen or shell change sets the shell's content and applies the arriving screen's cached <code>RegionOverrides</code> to the target shell. Empty overrides restore shell defaults, so regions cannot leak between screens. The new lifecycle receives <code>set_active</code>, and Root notifies GPUI.</li>
                     <li>Root render offsets the active shell below a client-side title bar when needed, mounts open dialogs in layer order above the shell, and renders the toast stack above them with the shell-aware bottom offset. Server decorations do not get a duplicate title bar. A controls-only overlay renders above client resize handles at the top-right.</li>
-                    <li><code>destroy_screen</code> uses the screen type's route key. Active destruction navigates back or to the initial route before removing the view and lifecycle. A later navigation recreates it.</li>
+                    <li><code>destroy_screen</code> uses the screen type's route key. Active destruction navigates back or to the initial route before removing the view, lifecycle, and cached overrides. A later navigation recreates it.</li>
                 </ol>
                 <p><code>App::route</code> creates a registration without a typed lifecycle bridge. Use <code>App::route_with::&lt;S&gt;</code> when Root should call <code>init</code>, <code>set_active</code>, <code>set_inactive</code>, <code>loading</code>, and <code>refresh</code>.</p>
             </section>
@@ -178,11 +178,36 @@
                 <h2>Extension points</h2>
                 <ul>
                     <li>Register custom <code>Shell</code> values by their <code>id()</code> or an explicit <code>ShellId</code>. Use <code>shell_with</code> or <code>shell_named_with</code> when the shell needs panel entities or subscriptions created from the GPUI context. <code>AnyShell</code> is the object-safe adapter Root consumes.</li>
+                    <li>Declare shell-level default regions with <code>WorkspaceShell::region</code>, then override them per screen from <code>Screen::shell_regions</code>. Defaults live on the shell; overrides are cached per route and applied only while that screen is active. <code>FullscreenShell</code> has no regions and ignores overrides.</li>
                     <li>Register a dialog factory returning any <code>IntoDialog</code>: an <code>Entity&lt;V&gt;</code> where <code>V: Overlay</code>, an erased overlay, or an always-on <code>AnyView</code>.</li>
                     <li>Install a Fluent loader before <code>run_in</code>. The facade supplies the UI loader; core-only embedders can implement the same <code>Fn(&amp;Path) -&gt; Result&lt;(), String&gt;</code> contract.</li>
                     <li>Use the theme initializer for any GPUI global setup that must happen before screens. Stores are initialized after the theme closure but before shells and Root.</li>
                     <li>Call <code>run_with</code> with a caller-provided GPUI application or <code>run_in</code> from an embedding/test context. The one-bootstrap guard remains in force.</li>
                 </ul>
+                <pre><code>// Shell-level default: visible for every screen unless overridden.
+App::new("dev.example.regions")
+    .initial(AppRoute::Home)
+    .shell_with(|cx| {
+        let sidebar = cx.new(|_| Sidebar);
+        WorkspaceShell::new().region(
+            Region::Left,
+            Panel::new(sidebar).inline_size(px(220.0)),
+        )
+    })
+    .route_with::&lt;HomeScreen&gt;(HomeScreen::screen_reg())
+    .run();
+
+// Per-screen override: created once and cached by the root.
+impl Screen for HomeScreen {
+    type Route = AppRoute;
+
+    fn shell_regions(&amp;mut self, cx: &amp;mut Context&lt;Self&gt;) -&gt; RegionOverrides {
+        let inspector = cx.new(|_| Inspector);
+        RegionOverrides::new()
+            .set(Region::Right, Panel::new(inspector))
+            .hide(Region::Left)
+    }
+}</code></pre>
             </section>
 
             <section class="doc-section" id="tests">
