@@ -8,10 +8,10 @@ use crate::shell::{ShellId, TitleBarOptions};
 use crate::store::{self};
 use crate::toast::{self, ToastStack};
 use gpui::{
-    AnyView, App as GpuiApp, Context, Decorations, Entity, EntityId, Global, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Pixels, Render, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, WindowButton, WindowControlArea,
-    WindowControls, div, px, rgb,
+    AnyView, App as GpuiApp, Context, CursorStyle, Decorations, Entity, EntityId, Global,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, ResizeEdge,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, WindowButton,
+    WindowControlArea, WindowControls, div, px, rgb,
 };
 use std::any::TypeId;
 use std::collections::HashMap;
@@ -21,6 +21,19 @@ use super::{AnyShell, InitialRoute, RegisteredScreen};
 /// Fallback height for Greece's client-side title bar.
 pub(super) const DEFAULT_CLIENT_TITLE_BAR_HEIGHT: Pixels = px(32.0);
 const TITLE_BAR_CONTROL_WIDTH: Pixels = px(42.0);
+const RESIZE_EDGE_SIZE: Pixels = px(6.0);
+const RESIZE_CORNER_SIZE: Pixels = px(12.0);
+
+const CLIENT_RESIZE_EDGES: [ResizeEdge; 8] = [
+    ResizeEdge::Top,
+    ResizeEdge::TopRight,
+    ResizeEdge::Right,
+    ResizeEdge::BottomRight,
+    ResizeEdge::Bottom,
+    ResizeEdge::BottomLeft,
+    ResizeEdge::Left,
+    ResizeEdge::TopLeft,
+];
 
 pub(super) fn client_title_bar_visible(decorations: Decorations, options: TitleBarOptions) -> bool {
     matches!(decorations, Decorations::Client { .. }) && !options.hide
@@ -31,6 +44,131 @@ pub(super) fn client_title_bar_height(options: TitleBarOptions) -> Pixels {
         .height
         .unwrap_or(DEFAULT_CLIENT_TITLE_BAR_HEIGHT)
         .max(px(0.0))
+}
+
+pub(super) fn client_resize_edges(decorations: Decorations) -> impl Iterator<Item = ResizeEdge> {
+    CLIENT_RESIZE_EDGES
+        .into_iter()
+        .filter(move |edge| resize_edge_enabled(decorations, *edge))
+}
+
+fn resize_edge_enabled(decorations: Decorations, edge: ResizeEdge) -> bool {
+    let Decorations::Client { tiling } = decorations else {
+        return false;
+    };
+
+    match edge {
+        ResizeEdge::Top => !tiling.top,
+        ResizeEdge::TopRight => !tiling.top && !tiling.right,
+        ResizeEdge::Right => !tiling.right,
+        ResizeEdge::BottomRight => !tiling.bottom && !tiling.right,
+        ResizeEdge::Bottom => !tiling.bottom,
+        ResizeEdge::BottomLeft => !tiling.bottom && !tiling.left,
+        ResizeEdge::Left => !tiling.left,
+        ResizeEdge::TopLeft => !tiling.top && !tiling.left,
+    }
+}
+
+fn resize_cursor(edge: ResizeEdge) -> CursorStyle {
+    match edge {
+        ResizeEdge::Top | ResizeEdge::Bottom => CursorStyle::ResizeUpDown,
+        ResizeEdge::Left | ResizeEdge::Right => CursorStyle::ResizeLeftRight,
+        ResizeEdge::TopLeft | ResizeEdge::BottomRight => CursorStyle::ResizeUpLeftDownRight,
+        ResizeEdge::TopRight | ResizeEdge::BottomLeft => CursorStyle::ResizeUpRightDownLeft,
+    }
+}
+
+fn resize_edge_name(edge: ResizeEdge) -> &'static str {
+    match edge {
+        ResizeEdge::Top => "top",
+        ResizeEdge::TopRight => "top-right",
+        ResizeEdge::Right => "right",
+        ResizeEdge::BottomRight => "bottom-right",
+        ResizeEdge::Bottom => "bottom",
+        ResizeEdge::BottomLeft => "bottom-left",
+        ResizeEdge::Left => "left",
+        ResizeEdge::TopLeft => "top-left",
+    }
+}
+
+fn resize_corner_inset(decorations: Decorations, corner: ResizeEdge) -> Pixels {
+    if resize_edge_enabled(decorations, corner) {
+        RESIZE_CORNER_SIZE
+    } else {
+        px(0.0)
+    }
+}
+
+fn client_resize_hit_area(
+    edge: ResizeEdge,
+    decorations: Decorations,
+    title_bar_height: Pixels,
+) -> impl IntoElement {
+    let top_left = resize_corner_inset(decorations, ResizeEdge::TopLeft);
+    let top_right = resize_corner_inset(decorations, ResizeEdge::TopRight);
+    let bottom_left = resize_corner_inset(decorations, ResizeEdge::BottomLeft);
+    let bottom_right = resize_corner_inset(decorations, ResizeEdge::BottomRight);
+    let name = resize_edge_name(edge);
+
+    let mut area = div()
+        .id(SharedString::from(format!("greece-resize-{name}")))
+        .debug_selector(|| format!("greece-resize-{name}"))
+        .absolute()
+        .cursor(resize_cursor(edge))
+        .occlude()
+        .on_mouse_move(|_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.start_window_resize(edge);
+        });
+
+    match edge {
+        ResizeEdge::TopLeft => {
+            area = area.top(title_bar_height).left_0().size(RESIZE_CORNER_SIZE);
+        }
+        ResizeEdge::Top => {
+            area = area
+                .top(title_bar_height)
+                .left(top_left)
+                .right(top_right)
+                .h(RESIZE_EDGE_SIZE);
+        }
+        ResizeEdge::TopRight => {
+            area = area
+                .top(title_bar_height)
+                .right_0()
+                .size(RESIZE_CORNER_SIZE);
+        }
+        ResizeEdge::Right => {
+            area = area
+                .right_0()
+                .top(title_bar_height + top_right)
+                .bottom(bottom_right)
+                .w(RESIZE_EDGE_SIZE);
+        }
+        ResizeEdge::BottomRight => {
+            area = area.bottom_0().right_0().size(RESIZE_CORNER_SIZE);
+        }
+        ResizeEdge::Bottom => {
+            area = area
+                .bottom_0()
+                .left(bottom_left)
+                .right(bottom_right)
+                .h(RESIZE_EDGE_SIZE);
+        }
+        ResizeEdge::BottomLeft => {
+            area = area.bottom_0().left_0().size(RESIZE_CORNER_SIZE);
+        }
+        ResizeEdge::Left => {
+            area = area
+                .left_0()
+                .top(title_bar_height + top_left)
+                .bottom(bottom_left)
+                .w(RESIZE_EDGE_SIZE);
+        }
+    }
+
+    area
 }
 
 pub(super) fn window_control_available(button: WindowButton, controls: WindowControls) -> bool {
@@ -368,8 +506,8 @@ impl Root {
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title_bar_options = self.title_bar_options(cx);
-        let show_client_title_bar =
-            client_title_bar_visible(window.window_decorations(), title_bar_options);
+        let decorations = window.window_decorations();
+        let show_client_title_bar = client_title_bar_visible(decorations, title_bar_options);
         let content_top = if show_client_title_bar {
             client_title_bar_height(title_bar_options)
         } else {
@@ -430,6 +568,11 @@ impl Render for Root {
                 .pb(toast::toast_bottom_offset(footing))
                 .child(self.toasts.clone()),
         );
+
+        for edge in client_resize_edges(decorations) {
+            root = root.child(client_resize_hit_area(edge, decorations, content_top));
+        }
+
         root
     }
 }

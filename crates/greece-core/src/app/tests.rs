@@ -1,6 +1,6 @@
 use super::root::{
-    DEFAULT_CLIENT_TITLE_BAR_HEIGHT, client_title_bar_height, client_title_bar_visible,
-    window_control_available,
+    DEFAULT_CLIENT_TITLE_BAR_HEIGHT, client_resize_edges, client_title_bar_height,
+    client_title_bar_visible, window_control_available,
 };
 use super::*;
 use crate::routing::{self, AnyRoute, Route, RouteKey, RouteRegistration, Router};
@@ -8,8 +8,8 @@ use crate::screen::{Screen, ScreenReg};
 use crate::shell::{FullscreenShell, Panel, Region, ShellId, TitleBarOptions, WorkspaceShell};
 use gpui::{
     AnyView, AppContext, Context, Decorations, Entity, IntoElement, Modifiers, MouseButton, Render,
-    Subscription, TestAppContext, Tiling, VisualTestContext, Window, WindowButton, WindowControls,
-    div, px, size,
+    ResizeEdge, Subscription, TestAppContext, Tiling, VisualTestContext, Window, WindowButton,
+    WindowControls, div, px, size,
 };
 use std::any::Any;
 use std::collections::HashSet;
@@ -613,6 +613,129 @@ fn client_title_bar_renders_controls_and_offsets_shell(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn client_resize_regions_clear_title_bar_and_track_tiling(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.client-resize")
+        .title("Client Chrome")
+        .initial(TestRoute::Home)
+        .shell(
+            WorkspaceShell::new()
+                .with_title_bar_options(TitleBarOptions::default().with_height(px(44.0))),
+        )
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let platform = visual.platform_window();
+    render_frame(&mut visual);
+
+    for name in [
+        "greece-resize-top",
+        "greece-resize-top-right",
+        "greece-resize-right",
+        "greece-resize-bottom-right",
+        "greece-resize-bottom",
+        "greece-resize-bottom-left",
+        "greece-resize-left",
+        "greece-resize-top-left",
+    ] {
+        assert!(
+            visual.debug_bounds(name).is_none(),
+            "server decorations must not add {name}"
+        );
+    }
+
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling::default(),
+    });
+    render_frame(&mut visual);
+
+    let title_bar = visual
+        .debug_bounds("greece-titlebar")
+        .expect("client title bar");
+    assert_eq!(title_bar.bottom(), px(44.0));
+
+    let top_left = visual
+        .debug_bounds("greece-resize-top-left")
+        .expect("top-left resize corner");
+    assert_eq!(top_left.origin.x, px(0.0));
+    assert_eq!(top_left.origin.y, title_bar.bottom());
+    assert_eq!(top_left.size, size(px(12.0), px(12.0)));
+
+    let top = visual
+        .debug_bounds("greece-resize-top")
+        .expect("top resize edge");
+    assert_eq!(top.origin.x, px(12.0));
+    assert_eq!(top.origin.y, title_bar.bottom());
+    assert_eq!(top.size.height, px(6.0));
+
+    let top_right = visual
+        .debug_bounds("greece-resize-top-right")
+        .expect("top-right resize corner");
+    assert_eq!(top_right.origin.y, title_bar.bottom());
+    let close = visual
+        .debug_bounds("greece-titlebar-close")
+        .expect("close button");
+    assert!(
+        top_right.origin.y >= close.bottom(),
+        "resize corner must not overlap title bar controls"
+    );
+
+    let viewport = visual.update(|window, _| window.viewport_size());
+    assert_eq!(
+        top_right.origin.x + top_right.size.width,
+        viewport.width,
+        "top-right corner stays on the window edge"
+    );
+
+    let left = visual
+        .debug_bounds("greece-resize-left")
+        .expect("left resize edge");
+    assert_eq!(left.origin.y, top_left.bottom());
+
+    let bottom = visual
+        .debug_bounds("greece-resize-bottom")
+        .expect("bottom resize edge");
+    assert_eq!(bottom.origin.x, px(12.0));
+    assert_eq!(bottom.bottom(), viewport.height);
+
+    let bottom_right = visual
+        .debug_bounds("greece-resize-bottom-right")
+        .expect("bottom-right resize corner");
+    assert_eq!(bottom_right.right(), viewport.width);
+    assert_eq!(bottom_right.bottom(), viewport.height);
+
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling {
+            top: true,
+            ..Tiling::default()
+        },
+    });
+    render_frame(&mut visual);
+
+    for name in [
+        "greece-resize-top",
+        "greece-resize-top-left",
+        "greece-resize-top-right",
+    ] {
+        assert!(
+            visual.debug_bounds(name).is_none(),
+            "tiled top edge must not add {name}"
+        );
+    }
+    let left = visual
+        .debug_bounds("greece-resize-left")
+        .expect("left resize edge remains");
+    assert_eq!(left.origin.y, title_bar.bottom());
+    assert!(
+        visual.debug_bounds("greece-resize-bottom").is_some(),
+        "untiled bottom edge keeps its resize hit area"
+    );
+}
+
+#[gpui::test]
 fn client_title_bar_close_button_closes_window(cx: &mut TestAppContext) {
     let app = App::new("dev.greece.client-titlebar-close")
         .title("Client Chrome")
@@ -721,6 +844,70 @@ fn client_title_bar_visibility_and_height_follow_shell_options() {
         client_title_bar_height(options.with_height(px(40.0))),
         px(40.0)
     );
+}
+
+#[test]
+fn client_resize_edges_follow_decorations_and_tiling() {
+    let client = Decorations::Client {
+        tiling: Tiling::default(),
+    };
+
+    assert_eq!(
+        client_resize_edges(Decorations::Server).collect::<Vec<_>>(),
+        Vec::<ResizeEdge>::new()
+    );
+    assert_eq!(
+        client_resize_edges(client).collect::<Vec<_>>(),
+        vec![
+            ResizeEdge::Top,
+            ResizeEdge::TopRight,
+            ResizeEdge::Right,
+            ResizeEdge::BottomRight,
+            ResizeEdge::Bottom,
+            ResizeEdge::BottomLeft,
+            ResizeEdge::Left,
+            ResizeEdge::TopLeft,
+        ]
+    );
+
+    let top_tiled = Decorations::Client {
+        tiling: Tiling {
+            top: true,
+            ..Tiling::default()
+        },
+    };
+    assert_eq!(
+        client_resize_edges(top_tiled).collect::<Vec<_>>(),
+        vec![
+            ResizeEdge::Right,
+            ResizeEdge::BottomRight,
+            ResizeEdge::Bottom,
+            ResizeEdge::BottomLeft,
+            ResizeEdge::Left,
+        ]
+    );
+
+    let left_tiled = Decorations::Client {
+        tiling: Tiling {
+            left: true,
+            ..Tiling::default()
+        },
+    };
+    assert_eq!(
+        client_resize_edges(left_tiled).collect::<Vec<_>>(),
+        vec![
+            ResizeEdge::Top,
+            ResizeEdge::TopRight,
+            ResizeEdge::Right,
+            ResizeEdge::BottomRight,
+            ResizeEdge::Bottom,
+        ]
+    );
+
+    let fully_tiled = Decorations::Client {
+        tiling: Tiling::tiled(),
+    };
+    assert!(client_resize_edges(fully_tiled).next().is_none());
 }
 
 #[test]
