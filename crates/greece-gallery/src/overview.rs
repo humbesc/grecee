@@ -1,10 +1,10 @@
 //! The status board: every catalogue entry with its status, and a search box.
 
 use greece::gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div, px,
+    Context, IntoElement, ParentElement, Render, SharedString,
+    Styled, Window, div, px,
 };
-use greece::{Msg, TextInput, ThemeContextExt as _};
+use greece::{Msg, ScrollArea, TextInput, ThemeContextExt as _};
 
 use crate::catalog::{self, Status};
 
@@ -75,16 +75,11 @@ impl Render for Overview {
                 }))
         };
 
-        div()
-            .id("gallery-overview")
-            .size_full()
-            .overflow_y_scroll()
+        let content = div()
             .flex()
             .flex_col()
             .gap(px(metrics.spacing_3))
             .p(px(metrics.spacing_4))
-            .bg(theme.background)
-            .text_color(theme.text_primary)
             .child(
                 div()
                     .text_size(px(metrics.font_size_title))
@@ -100,6 +95,11 @@ impl Render for Overview {
             )
             .child(search)
             .child(header)
-            .child(body)
+            .child(body);
+        ScrollArea::new("gallery-overview")
+            .size_full()
+            .bg(theme.background)
+            .text_color(theme.text_primary)
+            .child(content)
     }
 }
