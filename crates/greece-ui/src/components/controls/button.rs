@@ -4,7 +4,7 @@
 //! state flags, look overrides) into one accessible, themed element.
 //! `IconButton` and `SplitButton` are built from it.
 //!
-//! Layer: `control` (plan 7.3). Frosted buttons use the `glass` layer.
+//! Layer: `control` (plan 7.3), level `Pressable`. Frosted buttons use the `glass` layer.
 //! States: default, hover, pressed, focus-visible, disabled, selected, toggled.
 //! There is no animated part, so nothing reads the motion preference.
 //!
@@ -20,28 +20,26 @@
 //! Button::bare("open").label(Msg::key("app-open")).trailing("icons/chevron.svg");
 //! ```
 
-use std::rc::Rc;
-use std::sync::Arc;
-
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Hsla, Pixels, SharedString, Stateful,
-    Toggled, Window, div, px,
+    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Hsla, Pixels, Role, SharedString,
+    Stateful, Toggled, Window, div, px,
 };
 
-pub use super::button_style::{ButtonShape, ButtonSize, ButtonVariant};
+pub use super::button_style::{ButtonShape, ButtonVariant};
 use super::button_style::{Flags, Look, clear, layer, resolve_style};
-use crate::components::style::{StateStyle, apply_state_style};
+use crate::Block;
+use crate::blocks::{
+    Border, Control, ControlData, Frame, Layer, PressData, Pressable, Radius, Size, Spacing,
+};
+use crate::components::style::StateStyle;
 use crate::components::{Icon, IconSource, Tooltip};
-use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::surface::Glass;
 use crate::theme::{Theme, ThemeContextExt as _};
 
 /// Share of the icon size used for the status dot.
 const STATUS_DOT_SHARE: f32 = 0.5;
-
-type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// Content slots, in the order they are laid out.
 #[derive(Default)]
@@ -66,23 +64,17 @@ fn widest<'a>(labels: impl IntoIterator<Item = &'a SharedString>) -> Option<&'a 
 }
 
 /// A button with a stable identity, accessible role, and theme-driven styling.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Pressable)]
 pub struct Button {
-    id: ElementId,
+    base: PressData,
     content: Content,
     look: Look,
     flags: Flags,
     variant: ButtonVariant,
-    size: ButtonSize,
     shape: ButtonShape,
     extent: Option<Pixels>,
-    disabled: bool,
-    tooltip: Option<Msg>,
     reserve: Vec<Msg>,
-    focus_handle: Option<FocusHandle>,
-    aria_label: Option<Msg>,
-    style: StateStyle,
-    on_click: Option<Handler>,
 }
 
 impl Button {
@@ -94,22 +86,20 @@ impl Button {
 
     /// Creates a button with no content yet.
     pub fn bare(id: impl Into<ElementId>) -> Self {
+        let mut control = ControlData::new(id, Role::Button);
+        control.frame.layer = Layer::Control;
+        control.frame.gap = Some(Spacing::S2);
+        // The ring is drawn in `render` on the button's own border (see there).
+        control.ring = false;
         Self {
-            id: id.into(),
+            base: PressData::new(control),
             content: Content::default(),
             look: Look::default(),
             flags: Flags::default(),
             variant: ButtonVariant::default(),
-            size: ButtonSize::default(),
             shape: ButtonShape::default(),
             extent: None,
-            disabled: false,
-            tooltip: None,
             reserve: Vec::new(),
-            focus_handle: None,
-            aria_label: None,
-            style: StateStyle::new(),
-            on_click: None,
         }
     }
 
@@ -161,12 +151,6 @@ impl Button {
         self
     }
 
-    /// Sets the size.
-    pub fn size(mut self, size: ButtonSize) -> Self {
-        self.size = size;
-        self
-    }
-
     /// Sets the shape.
     pub fn shape(mut self, shape: ButtonShape) -> Self {
         self.shape = shape;
@@ -188,12 +172,6 @@ impl Button {
     /// Makes the button a toggle and sets whether it is on.
     pub fn toggled(mut self, on: bool) -> Self {
         self.flags.toggled = Some(on);
-        self
-    }
-
-    /// Announces whether the thing the button controls is open.
-    pub fn expanded(mut self, open: bool) -> Self {
-        self.flags.expanded = Some(open);
         self
     }
 
@@ -233,28 +211,10 @@ impl Button {
         self
     }
 
-    /// Sets a tooltip. An icon-only button also takes its accessible name
-    /// from it when it has no other label.
-    pub fn tooltip(mut self, message: impl Into<Msg>) -> Self {
-        self.tooltip = Some(message.into());
-        self
-    }
-
     /// Keeps the width of the widest of these labels (and the current one)
     /// so the button does not resize when its label changes.
     pub fn reserve(mut self, labels: impl IntoIterator<Item = impl Into<Msg>>) -> Self {
         self.reserve = labels.into_iter().map(Into::into).collect();
-        self
-    }
-
-    props!();
-
-    /// Registers a click handler.
-    pub fn on_click(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_click = Some(Rc::new(handler));
         self
     }
 
@@ -265,15 +225,57 @@ impl Button {
     }
 
     /// The accessible name: the caller's, else the label, else the tooltip.
-    fn accessible_name(&self) -> SharedString {
-        let name = self
-            .aria_label
-            .as_ref()
-            .or(self.content.label.as_ref())
-            .or(self.tooltip.as_ref())
-            .map(Msg::resolve);
-        debug_assert!(name.is_some(), "button `{}` has no spoken name", self.id);
-        name.unwrap_or_default()
+    fn accessible_name(&self) -> Option<Msg> {
+        let control = &self.base.control;
+        control
+            .name
+            .clone()
+            .or_else(|| self.content.label.clone())
+            .or_else(|| self.base.tooltip.clone())
+    }
+
+    // shortcut: inherent forwarders of the level traits, so callers that do not
+    // import `blocks::prelude` still compile. Remove in phase 7 (design 8.1 #1).
+
+    /// Sets whether the button is disabled.
+    pub fn disabled(self, disabled: bool) -> Self {
+        Control::disabled(self, disabled)
+    }
+
+    /// Sets the accessible name. A `&'static str` is a message key.
+    pub fn aria_label(self, label: impl Into<Msg>) -> Self {
+        Control::aria_label(self, label)
+    }
+
+    /// Tracks a caller-owned focus handle.
+    pub fn focus_handle(self, focus_handle: &FocusHandle) -> Self {
+        Control::focus_handle(self, focus_handle)
+    }
+
+    /// Adds semantic state styling on top of the active theme.
+    pub fn style(self, style: impl Into<StateStyle>) -> Self {
+        Control::style(self, style)
+    }
+
+    /// Sets the size.
+    pub fn size(self, size: Size) -> Self {
+        Frame::size(self, size)
+    }
+
+    /// Sets a tooltip. An icon-only button also takes its accessible name
+    /// from it when it has no other label.
+    pub fn tooltip(self, message: impl Into<Msg>) -> Self {
+        Pressable::tooltip(self, message)
+    }
+
+    /// Announces whether the thing the button controls is open.
+    pub fn expanded(self, open: bool) -> Self {
+        Pressable::expanded(self, open)
+    }
+
+    /// Registers a click handler.
+    pub fn on_click(self, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        Pressable::on_click(self, handler)
     }
 }
 
@@ -300,29 +302,22 @@ fn label_cell(label: SharedString, ghost: Option<SharedString>, row: bool) -> An
 }
 
 impl Button {
-    /// The root box: direction, gap, radius, border, type size and padding for
-    /// the size, shape and icon-only rules.
-    fn frame(&self, theme: &Theme) -> Div {
+    /// The root box: direction, type size and padding for the size, shape
+    /// and icon-only rules. Radius, border and gap come from the frame level.
+    fn root_box(&self, theme: &Theme) -> Div {
         let metrics = &theme.metrics;
+        let size = self.base.control.frame.size;
         let (row, barred) = (
             self.shape == ButtonShape::Row,
             self.shape == ButtonShape::Barred,
         );
-        let height = px(self.size.height(theme));
+        let height = px(size.height(theme));
         let icon_only = self.content.label.is_none() && self.content.detail.is_none();
-        let radius = if row || barred {
-            metrics.radius_sm
-        } else {
-            metrics.radius_md
-        };
         let base = div()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(metrics.spacing_2))
-            .rounded(px(radius))
-            .border(px(metrics.border_width))
-            .text_size(px(self.size.font(theme)))
+            .text_size(px(size.font(theme)))
             .cursor_pointer()
             .min_h(height);
         match self.extent {
@@ -336,27 +331,38 @@ impl Button {
                 .px(px(if barred {
                     metrics.spacing_2
                 } else {
-                    self.size.pad_x(theme)
+                    size.pad_x(theme)
                 }))
                 .py(px(metrics.spacing_1)),
         }
     }
 
     /// The four layers for this button, after shape and look rules.
-    fn layers(&self, theme: &Theme) -> StateStyle {
-        let mut style = resolve_style(self.variant, &self.look, &self.flags, theme);
+    fn layers(&self, theme: &Theme, cx: &App) -> StateStyle {
+        // The Control layer paints a fill; variants without one stay clear.
+        let mut style = StateStyle::new()
+            .default(layer().bg(clear()))
+            .overlay(&resolve_style(self.variant, &self.look, &self.flags, theme));
         if self.shape != ButtonShape::Standard {
             style = style.overlay(&StateStyle::new().default(layer().border_color(clear())));
         }
         if self.look.backgroundless {
             style = style.overlay(&StateStyle::new().default(layer().bg(clear())));
         }
-        style.overlay(&self.style)
+        style = style.overlay(&self.base.control.states);
+        if self.look.frosted {
+            // After the caller's layers, so the glass fill replaces the resting
+            // fill. Disabled too, as before.
+            let glass =
+                StateStyle::new().layers(layer().glass(cx), layer(), layer(), layer().glass(cx));
+            style = style.overlay(&glass);
+        }
+        style
     }
 
     /// Text and icon colors: disabled, the caller's, the tint, or the variant's.
     fn colors(&self, theme: &Theme) -> (Hsla, Hsla) {
-        if self.disabled {
+        if self.base.control.disabled {
             return (theme.text_disabled, theme.text_disabled);
         }
         let text = self
@@ -370,19 +376,20 @@ impl Button {
         (text, icon)
     }
 
-    /// Adds the accessibility state attributes and the click handler.
+    /// Adds the accessibility state attributes, the expanded state and the
+    /// click handler.
     fn wire(&mut self, mut element: Stateful<Div>) -> Stateful<Div> {
         if let Some(on) = self.flags.toggled {
             element = element.aria_toggled(if on { Toggled::True } else { Toggled::False });
         }
-        if let Some(open) = self.flags.expanded {
+        if let Some(open) = self.base.expanded {
             element = element.aria_expanded(open);
         }
         if self.flags.selected {
             element = element.aria_selected(true);
         }
-        if !self.disabled
-            && let Some(on_click) = self.on_click.take()
+        if !self.base.control.disabled
+            && let Some(on_click) = self.base.on_click.take()
         {
             element = element.on_click(move |event, window, cx| on_click(event, window, cx));
         }
@@ -390,17 +397,19 @@ impl Button {
     }
 
     /// Lays the content slots out in order inside `element`.
-    fn fill_content(&mut self, element: Stateful<Div>, theme: &Theme) -> Stateful<Div> {
+    fn fill_content(&mut self, element: Div, theme: &Theme) -> Div {
         let metrics = &theme.metrics;
+        let size = self.base.control.frame.size;
+        let disabled = self.base.control.disabled;
         let (_, icon_color) = self.colors(theme);
-        let icon_size = px(self.size.icon(theme));
+        let icon_size = px(size.icon(theme));
         let content = std::mem::take(&mut self.content);
         let label = content.label.as_ref().map(Msg::resolve);
         let ghost = label.as_ref().and_then(|current| {
             let reserved: Vec<SharedString> = self.reserve.iter().map(Msg::resolve).collect();
             widest(reserved.iter().chain(std::iter::once(current))).cloned()
         });
-        let secondary = if self.disabled {
+        let secondary = if disabled {
             theme.text_disabled
         } else {
             theme.text_secondary
@@ -408,7 +417,7 @@ impl Button {
         let dot = self.flags.status.map(|color| {
             div()
                 .flex_none()
-                .size(px(self.size.icon(theme) * STATUS_DOT_SHARE))
+                .size(px(size.icon(theme) * STATUS_DOT_SHARE))
                 .rounded(px(metrics.radius_full))
                 .bg(color)
         });
@@ -439,35 +448,39 @@ impl Button {
 }
 
 impl RenderOnce for Button {
-    fn render(mut self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let focus = theme.focus_ring;
-        let style = self.layers(theme);
-        let mut element = interactive(
-            self.frame(theme),
-            Interaction {
-                id: self.id.clone(),
-                role: gpui::Role::Button,
-                label: self.accessible_name(),
-                disabled: self.disabled,
-                focus: self.focus_handle.take(),
-                focusable: true,
-            },
-        )
-        .focus_visible(move |s| s.border_color(focus));
-        element = apply_state_style(element, &style, self.disabled);
-        if self.look.frosted {
-            // After the state style, so the glass fill replaces the resting fill.
-            element = element.glass(cx);
-        }
-        let element = self.wire(element);
-        let element = self.fill_content(element, theme);
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (root, ring) = {
+            let theme = cx.theme();
+            if self.shape != ButtonShape::Standard {
+                self.base.control.frame.shape.radius = Radius::Sm;
+            }
+            self.base.control.frame.shape.border = Border::Hairline;
+            self.base.control.states = self.layers(theme, cx);
+            let root = self.root_box(theme);
+            (self.fill_content(root, theme), theme.focus_ring)
+        };
+        self.base.control.name = self.accessible_name();
+        debug_assert!(
+            self.base.control.name.is_some(),
+            "button `{}` has no spoken name",
+            self.base.control.id
+        );
 
-        let Some(text) = self.tooltip.as_ref().map(Msg::resolve) else {
+        // shortcut: not `PressData::root`. `FocusRing::apply` widens the border
+        // to `focus_ring_width`, which would thicken every visible button
+        // border (1px today). The ring is the same token on the button's own
+        // border. Use `root` once FocusRing keeps the shape's border width.
+        let element = self
+            .base
+            .control
+            .wire(root, window, cx)
+            .focus_visible(move |s| s.border_color(ring));
+        let element = self.wire(element);
+
+        let Some(text) = self.base.tooltip.as_ref().map(Msg::resolve) else {
             return element.into_any_element();
         };
-        let tip = ElementId::NamedChild(Arc::new(self.id), "tip".into());
-        let wrapped = Tooltip::with_id(tip, text).child(element);
+        let wrapped = Tooltip::with_id(self.base.control.child_id("tip"), text).child(element);
         if self.shape == ButtonShape::Row {
             div().w_full().child(wrapped).into_any_element()
         } else {
@@ -480,9 +493,6 @@ impl RenderOnce for Button {
 pub fn button(id: impl Into<ElementId>, label: impl Into<Msg>) -> Button {
     Button::new(id, label)
 }
-
-#[allow(dead_code)]
-fn _stateful_type_hint(_element: Stateful<gpui::Div>) {}
 
 #[cfg(test)]
 mod tests {

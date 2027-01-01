@@ -24,7 +24,8 @@ use gpui::{
     App, ClickEvent, ElementId, FocusHandle, Pixels, Role, StyleRefinement, Window, div, px,
 };
 
-use super::button::{Button, ButtonSize, ButtonVariant};
+use super::button::{Button, ButtonVariant};
+use crate::blocks::Size;
 use crate::components::{IconSource, StateStyle};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -44,7 +45,7 @@ pub struct SplitButton {
     menu_icon: Option<IconSource>,
     menu_label: Msg,
     variant: ButtonVariant,
-    size: ButtonSize,
+    size: Size,
     disabled: bool,
     expanded: bool,
     focus_handle: Option<FocusHandle>,
@@ -63,7 +64,7 @@ impl SplitButton {
             menu_icon: None,
             menu_label: Msg::key("greece-split-button-menu"),
             variant: ButtonVariant::default(),
-            size: ButtonSize::default(),
+            size: Size::default(),
             disabled: false,
             expanded: false,
             focus_handle: None,
@@ -98,7 +99,7 @@ impl SplitButton {
     }
 
     /// Sets the size of both halves.
-    pub fn size(mut self, size: ButtonSize) -> Self {
+    pub fn size(mut self, size: Size) -> Self {
         self.size = size;
         self
     }
