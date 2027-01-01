@@ -19,6 +19,7 @@
 //!
 //! Frame-aware variants of every animation call `window.request_animation_frame()` while the value is still moving.
 
+mod ambient;
 mod cascade;
 mod channel;
 mod clock;
@@ -37,6 +38,7 @@ mod springs;
 #[cfg(test)]
 mod tests;
 
+pub use ambient::{ambient_phase, phase_at, redraw_interval};
 pub use cascade::Cascade;
 pub use channel::Channel;
 pub use clock::FrameClock;
