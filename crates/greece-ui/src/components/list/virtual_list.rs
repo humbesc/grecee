@@ -26,7 +26,6 @@ use gpui::{
     Pixels, SharedString, Window, div, list, px,
 };
 
-use unic_langid::CharacterDirection;
 
 use crate::a11y::{list_container, list_item};
 use crate::blocks::visual::FocusRing;
@@ -127,14 +126,6 @@ enum ScrollTarget {
     By(Pixels),
     Start,
     End,
-}
-
-/// The text direction of the first requested locale.
-fn locale_dir() -> TextDir {
-    match crate::i18n::locale_chain().first() {
-        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
-        _ => TextDir::Ltr,
-    }
 }
 
 /// The list key for a GPUI key name and modifiers. The space bar is not a list key here.
@@ -246,7 +237,7 @@ impl RenderOnce for VirtualList {
                 if let Some(key) = list_key(
                     &event.keystroke.key,
                     event.keystroke.modifiers,
-                    locale_dir(),
+                    TextDir::locale(),
                 ) {
                     state.apply(key);
                     cx.stop_propagation();

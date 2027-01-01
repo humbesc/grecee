@@ -12,7 +12,6 @@ use gpui::{
     App, ClickEvent, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px,
     transparent_black,
 };
-use unic_langid::CharacterDirection;
 
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
@@ -39,14 +38,6 @@ impl GroupFold {
     }
 }
 
-/// The text direction of the first requested locale.
-fn locale_dir() -> TextDir {
-    match crate::i18n::locale_chain().first() {
-        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
-        _ => TextDir::Ltr,
-    }
-}
-
 /// Up, Down, Home and End move focus between the bar's entries (headings and
 /// items), one tab stop for the whole set.
 pub(super) fn roving_keys(
@@ -62,7 +53,7 @@ pub(super) fn roving_keys(
             return;
         };
         let enabled = vec![true; handles.len()];
-        if let Some(target) = roving.on_key(event, Some(pos), &enabled, locale_dir())
+        if let Some(target) = roving.on_key(event, Some(pos), &enabled, TextDir::locale())
             && let Some(handle) = handles.get(target)
         {
             window.focus(handle, cx);

@@ -35,7 +35,6 @@ use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, KeyDownEvent, Role, SharedString,
     Stateful, StyleRefinement, Window, div, px, transparent_black,
 };
-use unic_langid::CharacterDirection;
 
 use crate::blocks::behavior::TabStop;
 use crate::blocks::prelude::*;
@@ -44,14 +43,6 @@ use crate::components::structure::child_id;
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
-
-/// The text direction of the first requested locale.
-fn locale_dir() -> TextDir {
-    match crate::i18n::locale_chain().first() {
-        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
-        _ => TextDir::Ltr,
-    }
-}
 
 /// The tabs drawn in the strip when `chosen` must stay visible.
 fn visible(count: usize, chosen: usize, max: Option<usize>) -> std::ops::Range<usize> {
@@ -325,7 +316,7 @@ impl RenderOnce for TabBar {
                 let enabled: Vec<bool> =
                     disabled[start..start + handles.len()].iter().map(|d| !d).collect();
                 let Some(target) = roving
-                    .on_key(event, Some(pos), &enabled, locale_dir())
+                    .on_key(event, Some(pos), &enabled, TextDir::locale())
                     .filter(|&t| t != pos)
                     .map(|t| start + t)
                 else {

@@ -22,7 +22,6 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px};
-use unic_langid::CharacterDirection;
 
 use super::child_id;
 use crate::blocks::behavior::TabStop;
@@ -33,14 +32,6 @@ use crate::theme::ThemeContextExt as _;
 
 /// Dots drawn when the caller does not set a maximum.
 const DEFAULT_MAX_VISIBLE: usize = 7;
-
-/// The text direction of the first requested locale.
-fn locale_dir() -> TextDir {
-    match crate::i18n::locale_chain().first() {
-        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
-        _ => TextDir::Ltr,
-    }
-}
 
 /// A row of page dots.
 #[derive(IntoElement)]
@@ -145,7 +136,7 @@ impl RenderOnce for PageDots {
                     return;
                 }
                 let enabled = vec![true; count];
-                let Some(target) = roving.on_key(event, Some(start + slot), &enabled, locale_dir())
+                let Some(target) = roving.on_key(event, Some(start + slot), &enabled, TextDir::locale())
                 else {
                     return;
                 };

@@ -173,15 +173,12 @@ impl RenderOnce for OtpInput {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
-        let own_focus = window.use_keyed_state((self.base.control.id.clone(), "focus"), cx, |_, cx| {
-            cx.focus_handle()
-        });
+        self.base.control.own_focus = true;
         let focus = self
             .base
             .control
-            .focus
-            .clone()
-            .unwrap_or_else(|| own_focus.read(cx).clone());
+            .focus_handle(window, cx)
+            .expect("own_focus is set");
         let focused = focus.is_focused(window) && !self.base.control.disabled;
         let name = self
             .base
