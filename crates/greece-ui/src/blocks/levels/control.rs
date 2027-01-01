@@ -9,11 +9,13 @@ use gpui::{
 };
 
 use super::frame::{Frame, FrameData};
+use crate::blocks::motion::{Animator, Transitions};
+use crate::blocks::state::{Scope, Slot};
 use crate::blocks::visual::FocusRing;
-use crate::components::{StateStyle, apply_state_style};
+use crate::components::{StateStyle, apply_animated_state_style, apply_state_style};
 use crate::interactive::{Interaction, interactive, with_hover};
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt;
+use crate::theme::{Intent, Motion, ThemeContextExt};
 
 /// `Fn(hovered, window, app)`. Same shape as the callback Menu already uses.
 pub type HoverCb = Rc<dyn Fn(bool, &mut Window, &mut App)>;
@@ -74,6 +76,11 @@ pub struct ControlData {
     /// Re-render the owning view on every hover change. An animating
     /// component sets it; without it a hover change costs no frame.
     pub hover_repaint: bool,
+    /// Which intents animate. `none()` by default: nothing moves until a level
+    /// or caller opts in.
+    /// shortcut: lives here, not in `FrameData` (design 2.3), because `frame.rs`
+    /// belongs to another agent; move it up when that file is free.
+    pub transitions: Transitions,
 }
 
 impl AsMut<FrameData> for ControlData {
@@ -105,6 +112,7 @@ impl ControlData {
             hover: Vec::new(),
             hover_mode: HoverMode::default(),
             hover_repaint: false,
+            transitions: Transitions::none(),
         }
     }
 
@@ -135,13 +143,33 @@ impl ControlData {
         if self.ring {
             element = FocusRing::apply(element, theme);
         }
-        element = apply_state_style(element, &self.states, self.disabled);
+        // Hover animation (design 6.5): only for an enabled control whose set has Hover.
+        let hover = (self.transitions.has(Intent::Hover) && !self.disabled).then(|| {
+            let scope = Scope::new(&self.id);
+            let flag = scope.slot(Slot::Part("hovered"), window, cx, |_, _| false);
+            let rest = if *flag.read(cx) { 1.0 } else { 0.0 };
+            let animator = Animator::get(&scope, &self.transitions, |_| rest, window, cx)
+                .filter(|a| a.read(cx).drives(Intent::Hover));
+            (flag, animator)
+        });
+        let amount = hover.as_ref().and_then(|(_, animator)| {
+            let animator = animator.as_ref()?;
+            Some(animator.update(cx, |a, cx| {
+                a.tick(window, cx);
+                a.amount(Intent::Hover)
+            }))
+        });
+        element = match amount {
+            Some(amount) => apply_animated_state_style(element, &self.states, self.disabled, amount),
+            None => apply_state_style(element, &self.states, self.disabled),
+        };
 
         let subscribers = std::mem::take(&mut self.hover);
-        if subscribers.is_empty() && !self.hover_repaint {
+        if subscribers.is_empty() && !self.hover_repaint && hover.is_none() {
             return element;
         }
-        let repaint = self.hover_repaint;
+        let animating = amount.is_some();
+        let repaint = self.hover_repaint || animating;
         let mode = match self.hover_mode {
             HoverMode::Pointer => HoverListenerMode::InputModalityAware,
             HoverMode::Always => HoverListenerMode::InputModalityIndependent,
@@ -149,6 +177,12 @@ impl ControlData {
         // The handler runs outside a draw phase: no `request_animation_frame`
         // and no `current_view` here, only `notify` on the view captured above.
         with_hover(element, mode, move |hovered, window, cx| {
+            if let Some((flag, animator)) = &hover {
+                flag.update(cx, |h, _| *h = hovered);
+                if let Some(animator) = animator {
+                    animator.update(cx, |a, _| a.set(Intent::Hover, if hovered { 1.0 } else { 0.0 }));
+                }
+            }
             for subscriber in &subscribers {
                 subscriber(hovered, window, cx);
             }
@@ -211,6 +245,18 @@ pub trait Control: Frame {
     /// gpui listener that calls all of them.
     fn on_hover(mut self, cb: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
         self.control_mut().hover.push(Rc::new(cb));
+        self
+    }
+
+    /// Changes the motion of one intent (design 6.6). `Motion::Off` turns it off.
+    fn transition(mut self, intent: Intent, motion: Motion) -> Self {
+        self.control_mut().transitions.set(intent, motion);
+        self
+    }
+
+    /// Turns every intent of this control off.
+    fn still(mut self) -> Self {
+        self.control_mut().transitions.still();
         self
     }
 
