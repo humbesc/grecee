@@ -11,17 +11,38 @@
 //! the layout moves.
 //!
 //! [`Entrance`] and [`Exit`] are small opacity/scale/translate effects for
-//! views appearing and disappearing. Frame-aware variants of every animation
+//! views appearing and disappearing.
+//!
+//! Interaction helpers (caller-owned state, advanced by `dt` seconds from a
+//! [`FrameClock`]): [`HoverFade`], [`PressScale`], [`Presence`], [`Flight`],
+//! [`Cascade`] and [`Springs`], with the [`easing`](self) curves they share. Frame-aware variants of every animation
 //! call `window.request_animation_frame()` while the value is still moving.
 
+mod cascade;
+mod clock;
+mod easing;
 mod effects;
+mod flight;
+mod hover;
+mod presence;
+mod press;
+mod ramp;
 mod settings;
 mod smooth;
 mod spring;
+mod springs;
 
 #[cfg(test)]
 mod tests;
 
+pub use cascade::Cascade;
+pub use clock::FrameClock;
+pub use easing::{CubicBezier, ease_in_out_cubic, ease_out_cubic, ease_out_expo, smoothstep};
+pub use flight::{Flight, FlightRect};
+pub use hover::HoverFade;
+pub use presence::{Presence, PresencePhase};
+pub use press::{PressScale, PressStrength};
+pub use springs::{Settling, Springs};
 pub use effects::{Entrance, Exit, crossfade_opacity};
 pub use settings::{
     DEFAULT_EFFECT_DURATION, MotionPace, MotionSettings, ReduceMotion, set_motion_pace,
