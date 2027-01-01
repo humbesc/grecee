@@ -168,3 +168,53 @@ fn popup_reopens_with_a_fresh_menu() {
         draw(&mut vcx);
     }
 }
+
+// Phase 3: Tooltip on the Overlay level.
+
+use greece_ui::Tooltip;
+
+struct Tipping {
+    opened: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
+impl Render for Tipping {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let opened = self.opened.clone();
+        Tooltip::with_id("tip-hover", Msg::literal("Again tip"))
+            .delay(std::time::Duration::ZERO)
+            .on_open_change(move |open, _| {
+                if open {
+                    opened.set(opened.get() + 1);
+                }
+            })
+            .child(div().size(px(100.0)).child("Hover"))
+    }
+}
+
+#[test]
+fn tooltip_reopens_on_every_hover() {
+    let opened = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut cx = TestAppContext::single();
+    let seen = opened.clone();
+    let (_, vcx) = cx.add_window_view(move |_, _| Tipping { opened: seen });
+    let mut vcx = vcx.clone();
+    draw(&mut vcx);
+    for n in 1..=2 {
+        vcx.simulate_mouse_move(point(px(10.0), px(10.0)), None, Modifiers::default());
+        draw(&mut vcx);
+        assert_eq!(opened.get(), n, "hover {n} opens the tooltip");
+        vcx.simulate_mouse_move(point(px(300.0), px(300.0)), None, Modifiers::default());
+        draw(&mut vcx);
+    }
+}
+
+#[test]
+fn tooltip_open_true_equals_the_keyed_default() {
+    let build = |controlled: bool| {
+        let mut cx = TestAppContext::single();
+        let mut t = Tooltip::with_id("same-tip", Msg::literal("Same")).child(div().child("T"));
+        t = if controlled { t.open(true) } else { t.default_open(true) };
+        greece_ui::a11y_tree_for_element(t, &mut cx).summary()
+    };
+    assert_eq!(build(true), build(false));
+}
