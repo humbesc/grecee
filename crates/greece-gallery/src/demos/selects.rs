@@ -6,6 +6,7 @@
 //! and a note naming the keys that work. The library strings live in
 //! `select.ftl`, which the shared i18n does not embed yet (see the report).
 
+use greece::blocks::Control as _;
 use greece::gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
 use greece::ui::blocks::Control as _;
 use greece::{Dropdown, MenuButton, Msg, OptionCard, Room, ThemeContextExt as _};
