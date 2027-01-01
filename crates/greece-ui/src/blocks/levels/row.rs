@@ -80,6 +80,9 @@ impl RowData {
     /// The label is the accessible name unless one was set.
     pub fn root(&mut self, window: &mut Window, cx: &mut App) -> AnyElement {
         let control = &mut self.press.control;
+        if self.tint && !control.disabled {
+            RowTint::apply(&mut control.states, cx.theme(), self.active);
+        }
         if control.name.is_none() {
             control.name = self.press.tooltip.clone().or_else(|| Some(self.label.clone()));
         }
@@ -88,13 +91,13 @@ impl RowData {
         if self.cells.is_none() {
             base = base.gap(px(gap)).px(px(gap));
         }
-        let (tint, active, disabled) = (self.tint, self.active, self.press.control.disabled);
+        let (tint, disabled) = (self.tint, self.press.control.disabled);
         let (mark, position) = (&self.mark, self.position);
         let (leading, trailing, cells) = (self.leading.take(), self.trailing.take(), self.cells.take());
         let label = self.label.resolve();
-        self.press.root_with(base, window, cx, |mut element, cx| {
+        self.press.root_with(base, window, cx, |mut element, _cx| {
             if tint && !disabled {
-                element = RowTint::apply(element.cursor_pointer(), cx.theme(), active);
+                element = element.cursor_pointer();
             }
             if let Some(mark) = mark {
                 element = mark.wire(element);

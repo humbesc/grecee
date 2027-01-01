@@ -40,6 +40,15 @@ pub struct StateStyle {
 }
 
 impl StateStyle {
+    /// Layers `default` and `hover` refinements over the existing ones, so a
+    /// block can add fills without a second gpui `.hover()` on the element.
+    pub(crate) fn layer(&mut self, default: Option<&StyleRefinement>, hover: &StyleRefinement) {
+        if let Some(default) = default {
+            self.default.refine(default);
+        }
+        self.hover.refine(hover);
+    }
+
     /// Creates an empty state style.
     pub fn new() -> Self {
         Self {
