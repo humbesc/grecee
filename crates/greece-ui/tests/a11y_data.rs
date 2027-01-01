@@ -93,7 +93,7 @@ fn data_row_node(order: Vec<usize>, stable: bool) -> gpui::accesskit::NodeId {
 
 #[test]
 fn row_id_override_keeps_row_identity_when_the_order_changes() {
-    let (a, b) = (vec![0, 1, 2], vec![2, 1, 0]);
+    let (a, b) = (vec![0, 1, 2], vec![2, 0, 1]);
     assert_eq!(data_row_node(a.clone(), true), data_row_node(b.clone(), true));
     // The default (row index) loses identity under sorting.
     assert_ne!(data_row_node(a, false), data_row_node(b, false));
