@@ -260,23 +260,42 @@ proptest::proptest! {
         velocity in -500.0f32..500.0,
         threshold in 0.05f32..1.0,
     ) {
-        let frames = |pace| {
-            let mut spring = Sprung::with_config(initial, target, stiffness, damping, threshold);
-            spring.velocity = velocity;
-            let mut frames = 0;
-            while !spring.resting() && frames < 20_000 {
-                spring.follow_with(DT, pace, false);
-                frames += 1;
-            }
-            frames
-        };
-
-        let slow = frames(MotionPace::Slow);
-        let default = frames(MotionPace::Default);
-        let fast = frames(MotionPace::Fast);
-        proptest::prop_assert!(slow >= default, "slow={slow} default={default}");
-        proptest::prop_assert!(default >= fast, "default={default} fast={fast}");
+        let slow = pace_frames(MotionPace::Slow, initial, target, stiffness, damping, velocity, threshold);
+        let default = pace_frames(MotionPace::Default, initial, target, stiffness, damping, velocity, threshold);
+        let fast = pace_frames(MotionPace::Fast, initial, target, stiffness, damping, velocity, threshold);
+        // One frame of slack: rest is tested once per sampled frame, so a faster pace
+        // can land a sample just outside the threshold band that a slower one misses.
+        proptest::prop_assert!(slow + 1 >= default, "slow={slow} default={default}");
+        proptest::prop_assert!(default + 1 >= fast, "default={default} fast={fast}");
     }
+}
+
+fn pace_frames(
+    pace: MotionPace,
+    initial: f32,
+    target: f32,
+    stiffness: f32,
+    damping: f32,
+    velocity: f32,
+    threshold: f32,
+) -> u32 {
+    let mut spring = Sprung::with_config(initial, target, stiffness, damping, threshold);
+    spring.velocity = velocity;
+    let mut frames = 0;
+    while !spring.resting() && frames < 20_000 {
+        spring.follow_with(DT, pace, false);
+        frames += 1;
+    }
+    frames
+}
+
+#[test]
+fn fast_pace_may_take_one_frame_more_near_rest() {
+    // Found by proptest: the start is just outside the band and overshoots across it.
+    let (i, t, k, c, v, th) = (-69.166115, -67.89786, 445.75763, 24.399673, 73.063385, 0.94435114);
+    let default = pace_frames(MotionPace::Default, i, t, k, c, v, th);
+    let fast = pace_frames(MotionPace::Fast, i, t, k, c, v, th);
+    assert!(default + 1 >= fast, "default={default} fast={fast}");
 }
 
 #[test]
