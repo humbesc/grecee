@@ -5,9 +5,9 @@
 //! stage, a live readout for the controlled ones, and a note on the keys.
 
 use greece::gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+use greece::ui::blocks::Size;
 use greece::{
-    Button, ButtonShape, ButtonSize, ButtonVariant, IconButton, Kbd, Msg, SplitButton,
-    ThemeContextExt as _,
+    Button, ButtonShape, ButtonVariant, IconButton, Kbd, Msg, SplitButton, ThemeContextExt as _,
 };
 
 use crate::catalog::{Entry, Group, Status};
@@ -90,7 +90,7 @@ fn button(window: &mut Window, cx: &mut App) -> AnyElement {
     let sizes = StateRow::new()
         .state(
             "gallery-buttons-small",
-            Button::bare("b-s").label(label()).size(ButtonSize::Small),
+            Button::bare("b-s").label(label()).size(Size::Sm),
         )
         .state(
             "gallery-buttons-default",
@@ -98,7 +98,7 @@ fn button(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-buttons-large",
-            Button::bare("b-l").label(label()).size(ButtonSize::Large),
+            Button::bare("b-l").label(label()).size(Size::Lg),
         );
     let content = StateRow::new()
         .state(
@@ -229,11 +229,11 @@ fn icon_button(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-buttons-large",
-            IconButton::new("ib-4", icon, "Star").control_size(ButtonSize::Large),
+            IconButton::new("ib-4", icon, "Star").control_size(Size::Lg),
         )
         .state(
             "gallery-buttons-small",
-            IconButton::new("ib-5", icon, "Star").control_size(ButtonSize::Small),
+            IconButton::new("ib-5", icon, "Star").control_size(Size::Sm),
         );
     DemoFrame::new("IconButton", DONE)
         .child(states)
