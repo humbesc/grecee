@@ -12,7 +12,7 @@ use gpui::{InteractiveElement as _,
 use super::frame::{Frame, FrameData};
 use gpui::IsEmpty as _;
 use crate::blocks::motion::Animator;
-use crate::blocks::state::{Scope, Slot};
+use crate::blocks::state::Scope;
 use crate::blocks::visual::FocusRing;
 use crate::components::{StateStyle, apply_animated_state_style, apply_state_style};
 use crate::interactive::{Interaction, interactive, with_hover};
@@ -22,10 +22,9 @@ use crate::theme::{Intent, ThemeContextExt};
 /// `Fn(hovered, window, app)`. Same shape as the callback Menu already uses.
 pub type HoverCb = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
-/// Press or release: the flag, the Press target, then a re-render of the owner
+/// Press or release: the Press target, then a re-render of the owner
 /// (its render advances the channel and asks for frames, never this handler).
-fn set_pressed(flag: &Entity<bool>, animator: &Entity<Animator>, down: bool, owner: EntityId, cx: &mut App) {
-    flag.update(cx, |p, _| *p = down);
+fn set_pressed(animator: &Entity<Animator>, down: bool, owner: EntityId, cx: &mut App) {
     animator.update(cx, |a, _| a.set(Intent::Press, if down { 1.0 } else { 0.0 }));
     cx.notify(owner);
 }
@@ -153,56 +152,39 @@ impl ControlData {
         let transitions = &self.frame.transitions;
         let hover_on = transitions.has(Intent::Hover) && !self.disabled && !self.states.hover.is_empty();
         let press_on = transitions.has(Intent::Press) && !self.disabled && !self.states.pressed.is_empty();
-        let motion = (hover_on || press_on).then(|| {
-            let scope = Scope::new(&self.id);
-            let hovered = scope.slot(Slot::Part("hovered"), window, cx, |_, _| false);
-            let pressed = scope.slot(Slot::Press, window, cx, |_, _| false);
-            let (is_hovered, is_pressed) = (*hovered.read(cx), *pressed.read(cx));
-            let rest = move |intent| match intent {
-                Intent::Hover if is_hovered => 1.0,
-                Intent::Press if is_pressed => 1.0,
-                _ => 0.0,
-            };
-            let animator = Animator::get(&scope, transitions, rest, window, cx);
-            (hovered, pressed, animator)
-        });
-        let amounts = motion.as_ref().and_then(|(_, _, animator)| {
-            let animator = animator.as_ref()?;
-            Some(animator.update(cx, |a, cx| {
+        // One keyed entity (the animator) per animating control; the handlers
+        // set its targets, so a resting control costs one lookup per render.
+        let animator = if hover_on || press_on {
+            Animator::get(&Scope::new(&self.id), transitions, |_| 0.0, window, cx)
+        } else {
+            None
+        };
+        let (hover_amount, press_amount) = match &animator {
+            Some(animator) => animator.update(cx, |a, cx| {
                 a.tick(window, cx);
                 (
                     (hover_on && a.drives(Intent::Hover)).then(|| a.amount(Intent::Hover)),
                     (press_on && a.drives(Intent::Press)).then(|| a.amount(Intent::Press)),
                 )
-            }))
-        });
-        let (hover_amount, press_amount) = amounts.unwrap_or((None, None));
+            }),
+            None => (None, None),
+        };
         element = if hover_amount.is_some() || press_amount.is_some() {
             apply_animated_state_style(element, &self.states, self.disabled, hover_amount, press_amount)
         } else {
             apply_state_style(element, &self.states, self.disabled)
         };
-        let animated = motion.as_ref().and_then(|(hovered, pressed, animator)| {
-            let animator = animator.clone()?;
-            Some((hovered.clone(), pressed.clone(), animator, hover_amount.is_some(), press_amount.is_some()))
-        });
-        if let Some((_, pressed, animator, _, true)) = animated.clone() {
-            let (down_pressed, down_animator) = (pressed.clone(), animator.clone());
+        if let (Some(animator), true) = (&animator, press_amount.is_some()) {
+            let (down, up, out) = (animator.clone(), animator.clone(), animator.clone());
             element = element
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                    set_pressed(&down_pressed, &down_animator, true, owner, cx);
-                })
-                .on_mouse_up(MouseButton::Left, {
-                    let (pressed, animator) = (pressed.clone(), animator.clone());
-                    move |_, _, cx| set_pressed(&pressed, &animator, false, owner, cx)
-                })
-                .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                    set_pressed(&pressed, &animator, false, owner, cx);
-                });
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| set_pressed(&down, true, owner, cx))
+                .on_mouse_up(MouseButton::Left, move |_, _, cx| set_pressed(&up, false, owner, cx))
+                .on_mouse_up_out(MouseButton::Left, move |_, _, cx| set_pressed(&out, false, owner, cx));
         }
 
         let subscribers = std::mem::take(&mut self.hover);
-        let hover_animated = animated.as_ref().is_some_and(|a| a.4);
+        let hover_animator = animator.filter(|_| hover_amount.is_some());
+        let hover_animated = hover_animator.is_some();
         if subscribers.is_empty() && !self.hover_repaint && !hover_animated {
             return element;
         }
@@ -214,8 +196,7 @@ impl ControlData {
         // The handler runs outside a draw phase: no `request_animation_frame`
         // and no `current_view` here, only `notify` on the view captured above.
         with_hover(element, mode, move |hovered, window, cx| {
-            if let Some((flag, _, animator, true, _)) = &animated {
-                flag.update(cx, |h, _| *h = hovered);
+            if let Some(animator) = &hover_animator {
                 animator.update(cx, |a, _| a.set(Intent::Hover, if hovered { 1.0 } else { 0.0 }));
             }
             for subscriber in &subscribers {

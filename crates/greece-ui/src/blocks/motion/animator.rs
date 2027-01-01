@@ -53,29 +53,29 @@ impl Animator {
             return None;
         }
         let settings = MotionSettings::from_app(cx);
-        let motions: Vec<_> = transitions
-            .iter()
-            .filter_map(|t| {
-                let motion = transitions.resolve(t.intent, &cx.theme().motion, &settings)?;
-                let clamp = !t.props.iter().any(|p| p.may_overshoot());
-                Some((t.intent, motion, clamp))
-            })
-            .collect();
-        if motions.is_empty() {
+        let theme = &cx.theme().motion;
+        // One pass, no allocation: resting controls pay this on every render.
+        if !transitions.iter().any(|t| transitions.resolve(t.intent, theme, &settings).is_some()) {
             return None;
         }
         let entity = scope.slot(Slot::Motion, window, cx, |_, _| Animator::new());
+        let theme = cx.theme().motion.clone();
         entity.update(cx, |a, _| {
-            for (intent, motion, clamp) in motions {
-                let slot = &mut a.channels[index(intent)];
+            for t in transitions.iter() {
+                let Some(motion) = transitions.resolve(t.intent, &theme, &settings) else { continue };
+                let slot = &mut a.channels[index(t.intent)];
                 match slot {
                     Some(ch) if ch.motion() == motion => {}
                     Some(ch) => {
+                        let clamp = !t.props.iter().any(|p| p.may_overshoot());
                         let mut next = Channel::new(motion, ch.value(), clamp);
                         next.set_target(ch.target());
                         *ch = next;
                     }
-                    None => *slot = Some(Channel::new(motion, rest(intent), clamp)),
+                    None => {
+                        let clamp = !t.props.iter().any(|p| p.may_overshoot());
+                        *slot = Some(Channel::new(motion, rest(t.intent), clamp));
+                    }
                 }
             }
         });
