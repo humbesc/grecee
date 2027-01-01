@@ -6,10 +6,9 @@
 
 use super::region::Region;
 use gpui::{
-    App, AppContext, DragMoveEvent, Empty, Hsla, InteractiveElement, IntoElement, MouseButton,
+    App, AppContext, DragMoveEvent, Empty, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window, div, px,
 };
-use greece_ui::Theme;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -452,12 +451,11 @@ impl RegionResizer {
             );
 
         if let Some(style) = style {
-            let (line, hover, line_width) = (style.line, style.hover, style.line_width);
+            let (line, line_width) = (style.line, style.line_width);
             handle = handle
                 .flex()
                 .flex_row()
                 .justify_center()
-                .hover(move |s| s.bg(hover))
                 .child(div().w(line_width).h_full().bg(line));
         }
         handle = handle.top_0().bottom_0().w(Self::HANDLE_SIZE);
@@ -488,32 +486,10 @@ impl RegionResizer {
     }
 }
 
-/// Colors and thickness of a resize handle.
-///
-/// The handle keeps its full hit area ([`RegionResizer::HANDLE_SIZE`]) but
-/// draws only a thin centered line at rest, like a regular border, and fills
-/// the hit area with `hover` while hovered.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ResizeHandleStyle {
-    /// Color of the line drawn at rest.
-    pub line: Hsla,
-    /// Fill of the hit area while hovered or dragged.
-    pub hover: Hsla,
-    /// Thickness of the resting line.
-    pub line_width: Pixels,
-}
-
-impl ResizeHandleStyle {
-    /// Builds the style from a theme's `resize_handle`, `resize_handle_hover`
-    /// and `metrics.border_width`.
-    pub fn from_theme(theme: &Theme) -> Self {
-        Self {
-            line: theme.resize_handle,
-            hover: theme.resize_handle_hover,
-            line_width: px(theme.metrics.border_width),
-        }
-    }
-}
+/// Colors and thickness of a resize handle. Defined in `greece-ui` so its
+/// components (such as `SidePanel`) share the look; re-exported here at its
+/// old path.
+pub use greece_ui::surface::ResizeHandleStyle;
 
 struct RegionResizeDrag {
     region: Region,

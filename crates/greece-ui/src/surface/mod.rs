@@ -1,4 +1,5 @@
-//! Surface helpers: glass, frosted layers, themed subtrees and occluders.
+//! Surface helpers: glass, frosted layers, themed subtrees, occluders and
+//! the resize handle look.
 //!
 //! Responsibility: the one place that decides how a layer is painted, so no
 //! component branches on blur itself.
@@ -9,11 +10,13 @@ use crate::theme::ThemeContextExt as _;
 
 mod glass;
 mod occluder;
+mod resize_handle;
 mod smooth;
 mod themed;
 
 pub use glass::Glass;
 pub use occluder::Occluder;
+pub use resize_handle::ResizeHandleStyle;
 pub use smooth::Smooth;
 pub use themed::Themed;
 

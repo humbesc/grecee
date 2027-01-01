@@ -6,9 +6,9 @@
 //! drag, and report the width they ask for. The width stays with the caller
 //! (controlled), so the caller decides whether to apply or save it.
 //!
-//! Layer: `surface` (sidebar fill). States: default, grip hover, grip
-//! focus-visible. The grip lies on the edge facing the content. With
-//! [`SidePanel::clear_scrollbar`] the content keeps a gutter next to the grip,
+//! Layer: `surface` (sidebar fill). States: default, grip focus-visible
+//! (hover only shows the resize cursor). The grip lies on the edge facing
+//! the content. With [`SidePanel::clear_scrollbar`] the content keeps a gutter next to the grip,
 //! so a scrollbar at that edge is not under the pointer target of the grip.
 //!
 //! Keyboard: Tab focuses the grip. Left and Right arrows change the width by
@@ -32,6 +32,7 @@ use gpui::{
 
 use super::child_id;
 use crate::msg::Msg;
+use crate::surface::ResizeHandleStyle;
 use crate::theme::{Theme, ThemeContextExt as _};
 
 /// Which window edge the panel sits against.
@@ -182,7 +183,7 @@ impl RenderOnce for SidePanel {
         body = body.children(self.children);
 
         let mut grip = grip_element(&self.id, side, theme);
-        let mut root = frame(&self.id, side, self.width, label, theme);
+        let mut root = frame(&self.id, self.width, label, theme);
         if let Some(on_resize) = self.on_resize {
             let step = metrics.spacing_4;
             let keys = on_resize.clone();
@@ -194,8 +195,19 @@ impl RenderOnce for SidePanel {
     }
 }
 
-/// The resize grip on the edge facing the content.
+/// The resize grip on the edge facing the content. Drawn with
+/// [`ResizeHandleStyle`], like the shell's region handles: a transparent hit
+/// area with a thin line. Hover only changes the pointer to a resize cursor;
+/// keyboard focus fills the hit area so the focused grip can be seen. The
+/// line sits on the panel's edge and is the panel's only border on that side.
 fn grip_element(id: &ElementId, side: PanelSide, theme: &Theme) -> Stateful<Div> {
+    let metrics = &theme.metrics;
+    let style = ResizeHandleStyle::from_theme(theme);
+    let line = div()
+        .flex_none()
+        .w(style.line_width)
+        .h_full()
+        .bg(style.line);
     let grip = div()
         .id(child_id(id, "grip"))
         .accessibility_id(child_id(id, "grip").to_string())
@@ -206,26 +218,28 @@ fn grip_element(id: &ElementId, side: PanelSide, theme: &Theme) -> Stateful<Div>
         .absolute()
         .top_0()
         .bottom_0()
-        .w(px(theme.metrics.scrollbar_hit_width))
+        .w(px(metrics.scrollbar_hit_width))
+        .flex()
+        .flex_row()
         .cursor_col_resize()
-        .bg(theme.resize_handle)
-        .hover(|s| s.bg(theme.resize_handle_hover))
-        .focus_visible(|s| s.bg(theme.border_focused));
+        .occlude()
+        .focus_visible(|s| s.bg(theme.border_focused))
+        .child(line);
     match side {
-        PanelSide::Left => grip.right_0(),
-        PanelSide::Right => grip.left_0(),
+        // The line stays on the outer edge of the hit area, where the border was.
+        PanelSide::Left => grip.right_0().justify_end(),
+        PanelSide::Right => grip.left_0().justify_start(),
     }
 }
 
-/// The panel landmark with its fill and edge border.
+/// The panel landmark with its fill. Its edge line comes from the grip.
 fn frame(
     id: &ElementId,
-    side: PanelSide,
     width: Pixels,
     label: SharedString,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let root = div()
+    div()
         .id(id.clone())
         .accessibility_id(id.to_string())
         .role(Role::Complementary)
@@ -235,12 +249,9 @@ fn frame(
         .h_full()
         .w(width)
         .bg(theme.sidebar)
-        .text_color(theme.text_primary);
-    match side {
-        PanelSide::Left => root.border_r(px(theme.metrics.border_width)),
-        PanelSide::Right => root.border_l(px(theme.metrics.border_width)),
-    }
-    .border_color(theme.sidebar_border)
+        .text_color(theme.text_primary)
+    // No border on the content side: the grip's line draws it (see
+    // `grip_element`), so the edge shows one line, not a line and a bar.
 }
 
 /// Lets the grip start a drag and step the width with the arrow keys.
