@@ -72,7 +72,8 @@ fn selects_are_announced_with_state() {
     assert!(node("locked").is_disabled());
     assert_eq!(node("soft").toggled(), Some(Toggled::True));
     assert_eq!(node("sharp").toggled(), Some(Toggled::False));
-    assert_eq!(node("soft").position_in_set(), Some(1));
+    // AccessKit counts positions from 0.
+    assert_eq!(node("soft").position_in_set(), Some(0));
     assert_eq!(node("soft").size_of_set(), Some(2));
     assert_eq!(node("soft").description(), Some("Round corners"));
     assert!(node("off").is_disabled());
