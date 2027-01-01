@@ -1707,7 +1707,7 @@ fn default_workspace_nav_uses_metadata_and_app_width(cx: &mut TestAppContext) {
     assert_eq!(layout.app_width, AppWidth::Narrow);
     assert_eq!(layout.safe_insets.left, px(64.0));
     assert_eq!(layout.content_width, px(336.0));
-    assert_eq!(layout.room, Room::Narrow);
+    assert_eq!(layout.room, Room::Tiny);
 }
 
 #[gpui::test]
