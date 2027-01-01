@@ -35,7 +35,7 @@ use gpui::{
     App, Bounds, ElementId, Entity, FocusHandle, Pixels, Point, Role, SharedString, Window, div, px,
 };
 
-use crate::blocks::behavior::Delay;
+use crate::blocks::behavior::{Axis, Delay, Edge, Roving, RovingMode};
 use crate::blocks::{Scope, Slot as StateSlot};
 use crate::components::IconSource;
 use crate::msg::Msg;
@@ -451,6 +451,15 @@ impl RenderOnce for Menu {
             state: state.clone(),
             slots: slots.clone(),
             pickable: slots.iter().map(|s| s.pickable).collect(),
+            roving: Roving {
+                id: self.id.clone(),
+                len: slots.len(),
+                axis: Axis::Vertical,
+                mode: RovingMode::ActiveDescendant,
+                edge: Edge::Wrap,
+                follow: false,
+                typeahead: true,
+            },
             close: self.on_close.clone(),
             back: self.on_back.clone(),
         };

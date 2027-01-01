@@ -10,13 +10,14 @@ use gpui::{App, Entity, KeyDownEvent, Window};
 
 use super::nav::typeahead;
 use super::{Callback, MenuState, Slot, pick};
-use crate::blocks::behavior::{Axis, Edge, KeyIntent, Stepper, TextDir};
+use crate::blocks::behavior::{Axis, KeyIntent, Roving, TextDir};
 
 /// Everything the key handler needs; cloned into the `on_key_down` closure.
 pub(super) struct KeyCtx {
     pub(super) state: Entity<MenuState>,
     pub(super) slots: Rc<Vec<Slot>>,
     pub(super) pickable: Vec<bool>,
+    pub(super) roving: Roving,
     pub(super) close: Option<Callback>,
     pub(super) back: Option<Callback>,
 }
@@ -53,29 +54,26 @@ impl KeyCtx {
             let s = self.state.read(cx);
             (s.active, s.open_sub)
         };
-        let stepper = Stepper { enabled: &self.pickable, edge: Edge::Wrap, page: 1 };
-        let mods = event.keystroke.modifiers;
-        let intent = KeyIntent::from_key(key, mods, Axis::Vertical, TextDir::Ltr);
+        let dir = TextDir::locale();
+        // Right opens a submenu and Left goes back; the locale direction swaps them.
+        let side = KeyIntent::from_key(key, event.keystroke.modifiers, Axis::Horizontal, dir);
         match key {
             "down" | "up" | "home" | "end" => {
-                let intent = intent.filter(|i| {
-                    matches!(i, KeyIntent::Next | KeyIntent::Prev | KeyIntent::First | KeyIntent::Last)
-                });
-                let to = intent.and_then(|i| stepper.apply(active, i));
+                let to = self.roving.on_key(event, active, &self.pickable, dir);
                 self.move_to(to, cx);
             }
-            "right" => {
+            "left" | "right" if side == Some(KeyIntent::Next) => {
                 if let Some(ix) = active.filter(|&i| self.slots[i].has_submenu) {
                     self.pick(ix, window, cx);
                 }
             }
-            "left" | "escape" if open_sub.is_some() => {
+            "left" | "right" | "escape" if open_sub.is_some() => {
                 self.state.update(cx, |s, cx| {
                     s.open_sub = None;
                     cx.notify();
                 });
             }
-            "left" => {
+            "left" | "right" if side == Some(KeyIntent::Prev) => {
                 if let Some(back) = &self.back {
                     back(window, cx);
                 }

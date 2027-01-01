@@ -7,10 +7,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{App, Bounds, Entity, Pixels, Role, Toggled, Window, canvas, div, px, relative};
+use gpui::{App, Bounds, Entity, Pixels, Role, StyleRefinement, Window, canvas, div, px, relative};
 
 use super::{Callback, Menu, MenuItem, MenuState, Slot, after, check_leave, leave_delay, pick};
-use crate::blocks::{ControlData, Layer, levels::TabStop};
+use crate::blocks::levels::TabStop;
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
 use crate::components::Icon;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -79,7 +81,7 @@ fn gutter(item: &MenuItem, color: gpui::Hsla, theme: &Theme) -> gpui::Div {
         })
 }
 
-/// The row itself: look, ARIA state, hover and click.
+/// The row itself: a `Row` level with the menu's own cells, ARIA state, hover and click.
 fn row_body(
     ctx: &RowCtx,
     item: &MenuItem,
@@ -103,51 +105,54 @@ fn row_body(
     control.tab_stop = TabStop::Skip;
     control.ring = false;
     control.frame.layer = Layer::Clear;
+    control.frame.shape = Shape::new(Radius::Sm, Border::None);
     wire_hover(&mut control, ctx, item.disabled, leave_delay(theme));
-    let base = div()
+    // The menu paints its own active fill (`row_hover` on the active row), so the
+    // Row tint stays off (`tint = false`) and the look is unchanged.
+    let mut look = StyleRefinement::default()
         .relative()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(metrics.spacing_2))
         .h(px(metrics.row_height_sm))
         .px(px(metrics.spacing_2))
-        .when(ctx.active && !item.disabled, |this| {
-            this.bg(theme.row_hover)
-        })
-        .child(record_bounds(ctx))
-        .child(gutter(item, color, theme))
-        .child(div().flex_1().truncate().child(label));
-    // `wire` paints the frame (radius, text color); the row's own look goes on top.
-    let mut row = control
-        .wire(base, window, cx)
-        .rounded(px(metrics.radius_sm))
-        .text_color(color)
-        .aria_position_in_set(ctx.position.0)
-        .aria_size_of_set(ctx.position.1);
-    if let Some(checked) = item.checked {
-        row = row.aria_toggled(if checked {
-            Toggled::True
-        } else {
-            Toggled::False
-        });
+        .gap(px(metrics.spacing_2))
+        .text_color(color);
+    if ctx.active && !item.disabled {
+        look = look.bg(theme.row_hover);
     }
-    if item.has_submenu() {
-        row = row.aria_expanded(ctx.sub_open);
-    }
+    control.states = StateStyle::new().default(look);
+    let mut cells = vec![
+        record_bounds(ctx).into_any_element(),
+        gutter(item, color, theme).into_any_element(),
+        div().flex_1().truncate().child(label.clone()).into_any_element(),
+    ];
     if let Some(shortcut) = &item.shortcut {
-        row = row.child(
+        cells.push(
             div()
                 .flex_none()
                 .text_size(px(metrics.font_size_sm))
                 .text_color(theme.text_secondary)
-                .child(shortcut.resolve()),
+                .child(shortcut.resolve())
+                .into_any_element(),
         );
     }
     if item.has_submenu() {
-        row = row.child(div().flex_none().child(SUBMENU_MARK));
+        cells.push(div().flex_none().child(SUBMENU_MARK).into_any_element());
     }
-    click_to_pick(row, ctx)
+    let mut data = RowData::new(control, Msg::literal(label));
+    data.tint = false;
+    data.cells = Some(cells);
+    data.position = Some(ctx.position);
+    data.mark = item
+        .checked
+        .map(|on| ChosenMark::for_role(Tri::from(on), role));
+    if item.has_submenu() {
+        data.press.expanded = Some(ctx.sub_open);
+    }
+    let (state, slots, close, ix) = (ctx.state.clone(), ctx.slots.clone(), ctx.on_close.clone(), ctx.ix);
+    data.press.on_click = Some(Rc::new(move |_, window, cx| {
+        pick(&state, &slots, ix, &close, window, cx);
+        window.refresh();
+    }));
+    data.root(window, cx)
 }
 
 /// An invisible layer that records where the row is painted, for pointer tracking.
@@ -215,15 +220,6 @@ fn wire_hover(control: &mut ControlData, ctx: &RowCtx, disabled: bool, delay: Du
             });
         }
     }));
-}
-
-/// Click picks the row.
-fn click_to_pick(row: gpui::Stateful<gpui::Div>, ctx: &RowCtx) -> gpui::Stateful<gpui::Div> {
-    let (state, slots, close, ix) = (ctx.state.clone(), ctx.slots.clone(), ctx.on_close.clone(), ctx.ix);
-    row.on_click(move |_, window, cx| {
-        pick(&state, &slots, ix, &close, window, cx);
-        window.refresh();
-    })
 }
 
 /// After `delay`, closes row `ix`'s submenu when neither the row nor the
