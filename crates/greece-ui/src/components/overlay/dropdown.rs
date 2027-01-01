@@ -195,7 +195,19 @@ impl Dropdown {
 /// Whether the list is open, and where focus returns to. Lives in a keyed entity.
 struct SelectState {
     open: bool,
+    /// Counts openings. The popover outlives `open` while it fades out, so the
+    /// menu id carries this to give each opening a fresh menu that takes focus.
+    opens: u32,
     focus: FocusHandle,
+}
+
+impl SelectState {
+    fn show(&mut self) {
+        if !self.open {
+            self.opens += 1;
+        }
+        self.open = true;
+    }
 }
 
 /// The text the trigger shows: the chosen label, else `None` for the placeholder.
@@ -230,10 +242,10 @@ impl Dropdown {
             .overlay(&self.style)
     }
 
-    fn menu(&self, selected: Option<usize>, name: SharedString, close: Rc<CloseFn>) -> Menu {
+    fn menu(&self, opens: u32, selected: Option<usize>, name: SharedString, close: Rc<CloseFn>) -> Menu {
         let mut menu = Menu::new(ElementId::NamedChild(
             Arc::new(self.id.clone()),
-            "menu".into(),
+            format!("menu-{opens}").into(),
         ))
         .aria_label(Msg::literal(name))
         .autofocus(true)
@@ -266,11 +278,12 @@ impl RenderOnce for Dropdown {
         let state: Entity<SelectState> =
             window.use_keyed_state((self.id.clone(), "select-state"), cx, |_, cx| SelectState {
                 open: false,
+                opens: 0,
                 focus: cx.focus_handle().tab_stop(true),
             });
-        let (open, own_focus) = {
+        let (open, opens, own_focus) = {
             let s = state.read(cx);
-            (s.open && !self.disabled, s.focus.clone())
+            (s.open && !self.disabled, s.opens, s.focus.clone())
         };
         let focus = self.focus_handle.clone().unwrap_or(own_focus);
         let name = self.spoken_name();
@@ -283,7 +296,7 @@ impl RenderOnce for Dropdown {
                 window.refresh();
             })
         };
-        let menu = self.menu(self.selected, name.clone(), close);
+        let menu = self.menu(opens, self.selected, name.clone(), close);
         let trigger = self.trigger(&state, focus, open, name.clone(), cx);
 
         let dismiss = state.clone();
@@ -442,12 +455,18 @@ fn open_on_input<T: InteractiveElement + StatefulInteractiveElement>(
     let (click_state, key_state) = (state.clone(), state.clone());
     trigger
         .on_click(move |_, window, cx| {
-            click_state.update(cx, |s, _| s.open = !s.open);
+            click_state.update(cx, |s, _| {
+                if s.open {
+                    s.open = false;
+                } else {
+                    s.show();
+                }
+            });
             window.refresh();
         })
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             if opens_list(&event.keystroke.key) {
-                key_state.update(cx, |s, _| s.open = true);
+                key_state.update(cx, |s, _| s.show());
                 cx.stop_propagation();
                 window.refresh();
             }
