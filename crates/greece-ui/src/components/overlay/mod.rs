@@ -11,9 +11,9 @@ mod tooltip;
 
 pub use dropdown::Dropdown;
 pub use focus_trap::FocusTrap;
-pub use menu::{Menu, MenuItem};
+pub use menu::{Menu, MenuEntry, MenuItem};
 pub use menu_button::MenuButton;
 pub use modal::Modal;
-pub use popover::{Popover, Popovers};
+pub use popover::{Placement, Popover, Popovers};
 pub use popup::Popup;
-pub use tooltip::{Tooltip, tooltip};
+pub use tooltip::{Tipped, Tooltip, tooltip};

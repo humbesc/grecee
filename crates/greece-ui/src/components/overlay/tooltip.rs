@@ -1,37 +1,57 @@
-//! Tooltip primitive.
+//! A short label that appears when the pointer rests on a trigger.
 //!
-//! The trigger uses GPUI's native tooltip lifecycle. The tooltip surface is a
-//! small renderable view so it can read the same theme and metrics globals as
-//! the rest of the component tree.
+//! Responsibility: attach a themed label to a trigger and name it for
+//! assistive technology. The hover lifecycle is GPUI's native one: the label
+//! shows after a delay (`metrics.motion.tooltip_delay_ms`, or
+//! [`Tooltip::delay`]) once the pointer rests, and hides when it leaves, so it
+//! does not flicker while the pointer crosses the trigger.
+//!
+//! Layer: `popover`. Text is a [`Msg`], resolved when the label is drawn.
+//!
+//! Keyboard: a tooltip is not focusable. The trigger keeps its own keys; the
+//! text is exposed as the tooltip node for assistive technology.
+//!
+//! ```ignore
+//! Tooltip::new("tooltip-save").child(IconButton::new("save", "icons/save.svg", "Save"))
+//! // or, on any element:
+//! Button::new("b", "Go").tipped("tip-id", "tooltip-go")
+//! ```
 
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, ElementId, IntoElement, Render, Role, SharedString, Window, div, px,
+    AnyElement, App, Context, ElementId, IntoElement, Render, Role, Window, div, px,
 };
 
+use crate::msg::Msg;
+use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;
 
+/// Widest a tooltip grows, in multiples of the medium control height.
+const MAX_WIDTH_CONTROLS: f32 = 8.0;
+
+/// Draws the label on the popover layer.
+fn bubble(content: &Msg, cx: &App) -> gpui::Div {
+    let theme = cx.theme();
+    let metrics = &theme.metrics;
+    div()
+        .max_w(px(metrics.control_height_md * MAX_WIDTH_CONTROLS))
+        .px(px(metrics.spacing_2))
+        .py(px(metrics.spacing_1))
+        .rounded(px(metrics.radius_sm))
+        .popover_surface(cx)
+        .text_size(px(metrics.font_size_sm))
+        .child(content.resolve())
+}
+
 struct TooltipSurface {
-    content: SharedString,
+    content: Msg,
 }
 
 impl Render for TooltipSurface {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let metrics = &theme.metrics;
-        div()
-            .max_w(px(metrics.control_height_md * 8.0))
-            .px(px(metrics.spacing_2))
-            .py(px(metrics.spacing_1))
-            .rounded(px(metrics.radius_sm))
-            .border(px(metrics.border_width))
-            .border_color(theme.border)
-            .bg(theme.surface)
-            .text_color(theme.text_primary)
-            .text_size(px(metrics.font_size_sm))
-            .child(self.content.clone())
+        bubble(&self.content, cx)
     }
 }
 
@@ -43,16 +63,16 @@ impl Render for TooltipSurface {
 #[derive(IntoElement)]
 pub struct Tooltip {
     id: ElementId,
-    content: SharedString,
+    content: Msg,
     trigger: Option<AnyElement>,
     open: bool,
     delay: Option<Duration>,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
 }
 
 impl Tooltip {
     /// Creates a tooltip with the given content.
-    pub fn new(content: impl Into<SharedString>) -> Self {
+    pub fn new(content: impl Into<Msg>) -> Self {
         Self {
             id: "greece-tooltip".into(),
             content: content.into(),
@@ -64,7 +84,7 @@ impl Tooltip {
     }
 
     /// Creates a tooltip with an explicit stable id.
-    pub fn with_id(id: impl Into<ElementId>, content: impl Into<SharedString>) -> Self {
+    pub fn with_id(id: impl Into<ElementId>, content: impl Into<Msg>) -> Self {
         Self {
             id: id.into(),
             ..Self::new(content)
@@ -94,14 +114,15 @@ impl Tooltip {
         self
     }
 
-    /// Sets the hover delay before the tooltip appears.
+    /// Sets the hover delay before the tooltip appears. The default is
+    /// `metrics.motion.tooltip_delay_ms`.
     pub fn delay(mut self, delay: Duration) -> Self {
         self.delay = Some(delay);
         self
     }
 
     /// Overrides the accessible name. Defaults to the tooltip content.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<Msg>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -110,54 +131,52 @@ impl Tooltip {
 impl RenderOnce for Tooltip {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let metrics = &theme.metrics;
-        let aria_label = self.aria_label.unwrap_or_else(|| self.content.clone());
+        let spacing = px(theme.metrics.spacing_1);
+        let delay = self
+            .delay
+            .unwrap_or_else(|| Duration::from_millis(theme.metrics.motion.tooltip_delay_ms.into()));
+        let label = self.aria_label.as_ref().unwrap_or(&self.content).resolve();
         let accessibility_id = self.id.to_string();
-        let content = self.content.clone();
-        let bubble = || {
-            div()
-                .px(px(metrics.spacing_2))
-                .py(px(metrics.spacing_1))
-                .rounded(px(metrics.radius_sm))
-                .border(px(metrics.border_width))
-                .border_color(theme.border)
-                .bg(theme.surface)
-                .text_color(theme.text_primary)
-                .text_size(px(metrics.font_size_sm))
-                .child(content.clone())
-        };
+        let inline = self.open.then(|| bubble(&self.content, cx));
 
         let mut element = div()
             .id(self.id)
             .accessibility_id(accessibility_id)
             .role(Role::Tooltip)
-            .aria_label(aria_label)
+            .aria_label(label)
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(metrics.spacing_1))
-                    .when_some(self.trigger, |this, trigger| this.child(trigger))
-                    .when(self.open, |this| this.child(bubble())),
+                    .gap(spacing)
+                    .children(self.trigger)
+                    .children(inline),
             );
 
         if !self.open {
             let content = self.content;
-            element = element.tooltip(move |_, cx| {
-                let content = content.clone();
-                let view = cx.new(|_| TooltipSurface { content });
-                view.into()
-            });
-            if let Some(delay) = self.delay {
-                element = element.tooltip_show_delay(delay);
-            }
+            element = element
+                .tooltip(move |_, cx| {
+                    let content = content.clone();
+                    cx.new(|_| TooltipSurface { content }).into()
+                })
+                .tooltip_show_delay(delay);
         }
-
         element
     }
 }
 
 /// Convenience constructor for a [`Tooltip`].
-pub fn tooltip(content: impl Into<SharedString>) -> Tooltip {
+pub fn tooltip(content: impl Into<Msg>) -> Tooltip {
     Tooltip::new(content)
 }
+
+/// Gives any element a tooltip: `element.tipped("id", "message-key")`.
+pub trait Tipped: IntoElement + Sized {
+    /// Wraps `self` as the trigger of a tooltip with a stable id.
+    fn tipped(self, id: impl Into<ElementId>, tip: impl Into<Msg>) -> Tooltip {
+        Tooltip::with_id(id, tip).child(self)
+    }
+}
+
+impl<T: IntoElement> Tipped for T {}
