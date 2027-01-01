@@ -1,6 +1,7 @@
 //! Buttons, toggles, sliders and text entry.
 
 mod button;
+mod button_style;
 mod checkbox;
 mod form;
 mod icon_button;
@@ -14,7 +15,7 @@ mod switch;
 mod text_input;
 mod toggle;
 
-pub use button::{Button, ButtonVariant, button};
+pub use button::{Button, ButtonShape, ButtonSize, ButtonVariant, button};
 pub use checkbox::{Checkbox, checkbox};
 pub use form::{Field, Form};
 pub use icon_button::{IconButton, icon_button};

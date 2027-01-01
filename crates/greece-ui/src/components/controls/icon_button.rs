@@ -1,87 +1,117 @@
-//! Icon-only accessible button primitive.
-
-use std::rc::Rc;
+//! Icon-only accessible button.
+//!
+//! Responsibility: a thin, source-compatible wrapper that builds a ghost
+//! [`Button`] with one icon and a required accessible name. All drawing and
+//! state styling live in `button.rs`.
+//!
+//! Keyboard: as [`Button`].
+//!
+//! ```ignore
+//! IconButton::new("nav-home", "icons/home.svg", "Home").on_click(|_, _, _| {});
+//! ```
 
 use gpui::prelude::*;
-use gpui::{
-    ClickEvent, ElementId, FocusHandle, Hsla, Role, SharedString, Stateful, StyleRefinement,
-    Window, div, px,
-};
+use gpui::{ClickEvent, ElementId, FocusHandle, Hsla, Pixels, SharedString, Window};
 
-use crate::interactive::{Interaction, interactive};
-use crate::theme::ThemeContextExt as _;
-
-use crate::components::style::{StateStyle, apply_state_style};
-use crate::components::{Icon, IconSource};
+use super::button::{Button, ButtonSize, ButtonVariant};
+use crate::components::{IconSource, StateStyle};
+use crate::msg::Msg;
 
 /// A button whose visible content is one icon and whose accessible name is
 /// supplied by the caller.
 #[derive(IntoElement)]
 pub struct IconButton {
-    id: ElementId,
-    icon: IconSource,
-    aria_label: SharedString,
-    size: Option<gpui::Pixels>,
-    color: Option<Hsla>,
-    disabled: bool,
-    focus_handle: Option<FocusHandle>,
-    style: StateStyle,
-    on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui::App)>>,
+    button: Button,
 }
 
 impl IconButton {
     /// Creates an icon button with a stable id, icon, and accessible label.
+    /// The label is literal text. Add [`IconButton::tooltip`] to show it on hover.
     pub fn new(
         id: impl Into<ElementId>,
         icon: impl Into<IconSource>,
         aria_label: impl Into<SharedString>,
     ) -> Self {
+        let label: SharedString = aria_label.into();
         Self {
-            id: id.into(),
-            icon: icon.into(),
-            aria_label: aria_label.into(),
-            size: None,
-            color: None,
-            disabled: false,
-            focus_handle: None,
-            style: StateStyle::new(),
-            on_click: None,
+            button: Button::bare(id)
+                .variant(ButtonVariant::Ghost)
+                .icon(icon)
+                .aria_label(label),
         }
     }
 
-    /// Sets the button and icon size.
-    pub fn size(mut self, size: gpui::Pixels) -> Self {
-        self.size = Some(size);
+    /// Creates an icon button whose name and tooltip are a message.
+    pub fn msg(
+        id: impl Into<ElementId>,
+        icon: impl Into<IconSource>,
+        label: impl Into<Msg>,
+    ) -> Self {
+        Self {
+            button: Button::bare(id)
+                .variant(ButtonVariant::Ghost)
+                .icon(icon)
+                .tooltip(label),
+        }
+    }
+
+    /// Sets the button side. The icon keeps its own size.
+    pub fn size(mut self, size: Pixels) -> Self {
+        self.button = self.button.extent(size);
+        self
+    }
+
+    /// Sets the control size.
+    pub fn control_size(mut self, size: ButtonSize) -> Self {
+        self.button = self.button.size(size);
+        self
+    }
+
+    /// Sets the visual variant. The default is ghost.
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.button = self.button.variant(variant);
         self
     }
 
     /// Sets a custom icon color.
     pub fn color(mut self, color: Hsla) -> Self {
-        self.color = Some(color);
+        self.button = self.button.text_color(color);
+        self
+    }
+
+    /// Marks the button as on or off.
+    pub fn toggled(mut self, on: bool) -> Self {
+        self.button = self.button.toggled(on);
+        self
+    }
+
+    /// Shows a tooltip on hover.
+    pub fn tooltip(mut self, message: impl Into<Msg>) -> Self {
+        self.button = self.button.tooltip(message);
         self
     }
 
     /// Sets the disabled state.
     pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+        self.button = self.button.disabled(disabled);
         self
     }
 
     /// Tracks a caller-owned focus handle.
     pub fn focus_handle(mut self, focus_handle: &FocusHandle) -> Self {
-        self.focus_handle = Some(focus_handle.clone());
+        self.button = self.button.focus_handle(focus_handle);
         self
     }
 
     /// Overrides the accessible name.
     pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.aria_label = label.into();
+        self.button = self.button.aria_label(label);
         self
     }
 
     /// Adds semantic state styling on top of the active theme.
     pub fn style(mut self, style: impl Into<StateStyle>) -> Self {
-        self.style = style.into();
+        self.button = self.button.style(style);
         self
     }
 
@@ -90,60 +120,14 @@ impl IconButton {
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
     ) -> Self {
-        self.on_click = Some(Rc::new(handler));
+        self.button = self.button.on_click(handler);
         self
     }
 }
 
 impl RenderOnce for IconButton {
-    fn render(self, _window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
-        let theme = cx.theme();
-        let metrics = &theme.metrics;
-        let size = self.size.unwrap_or_else(|| px(metrics.control_height_md));
-        let icon_size = px(metrics.font_size_lg);
-        let color = self.color.unwrap_or(theme.text_primary);
-        let base = StateStyle::new()
-            .default(
-                StyleRefinement::default()
-                    .rounded(px(metrics.radius_md))
-                    .border(px(metrics.border_width))
-                    .border_color(theme.surface.alpha(0.0)),
-            )
-            .hover(StyleRefinement::default().bg(theme.surface_hover))
-            .pressed(StyleRefinement::default().bg(theme.surface_active))
-            .disabled(
-                StyleRefinement::default()
-                    .text_color(theme.text_disabled)
-                    .border_color(theme.surface.alpha(0.0)),
-            );
-        let state_style = base.overlay(&self.style);
-
-        let mut element = interactive(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(size)
-                .cursor_pointer(),
-            Interaction {
-                id: self.id,
-                role: Role::Button,
-                label: self.aria_label,
-                disabled: self.disabled,
-                focus: self.focus_handle,
-                focusable: true,
-            },
-        );
-        element = apply_state_style(element, &state_style, self.disabled);
-        if !self.disabled
-            && let Some(on_click) = self.on_click
-        {
-            element = element.on_click(move |event, window, cx| {
-                on_click(event, window, cx);
-            });
-        }
-        element.child(Icon::new(self.icon).size(icon_size).color(color))
+    fn render(self, _window: &mut Window, _cx: &mut gpui::App) -> impl IntoElement {
+        self.button
     }
 }
 
@@ -155,6 +139,3 @@ pub fn icon_button(
 ) -> IconButton {
     IconButton::new(id, icon, aria_label)
 }
-
-#[allow(dead_code)]
-fn _stateful_type_hint(_element: Stateful<gpui::Div>) {}
