@@ -364,7 +364,7 @@ fn body(
     multiline: bool,
 ) -> gpui::Div {
     let caret_at = focused.then_some(selection.head);
-    let mut column = div().flex().flex_col().flex_1().min_w(px(0.0)).overflow_hidden();
+    let mut column = div().flex().flex_col().flex_1().min_w_0().overflow_hidden();
     if value.is_empty() {
         let hint = placeholder.unwrap_or_default();
         return column.child(
