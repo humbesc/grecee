@@ -120,14 +120,21 @@ impl ContentSwitch {
         let sign = f32::from(self.direction.unwrap_or(1).signum());
         let (out_shift, in_shift) = shifts(swap, sign, amount);
         let place = |el: gpui::Div, (dx, dy): (f32, f32)| el.left(px(dx)).top(px(dy));
-        // shortcut: the outgoing panel is not marked aria-hidden (gpui has no such setter);
-        // the blocker covers it for the short swap. Upgrade when the a11y tree can hide a subtree.
+        // shortcut: gpui has no aria-hidden setter, so the outgoing panel is marked disabled
+        // and the blocker covers it for the short swap. Upgrade when gpui can hide a subtree
+        // from the accessibility tree.
         div()
-            .id(ElementId::from((self.id, "swap")))
+            .id(ElementId::from((self.id.clone(), "swap")))
             .relative()
             .child(place(div().relative().opacity(amount).child(incoming), in_shift))
             .child(place(
-                div().absolute().top_0().left_0().size_full().opacity(1.0 - amount).child(outgoing),
+                div().absolute().top_0().left_0().size_full().opacity(1.0 - amount).child(
+                    div()
+                        .id(ElementId::from((self.id.clone(), "outgoing")))
+                        .aria_disabled(true)
+                        .size_full()
+                        .child(outgoing),
+                ),
                 out_shift,
             ))
             .child(div().absolute().top_0().left_0().size_full().occlude())

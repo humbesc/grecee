@@ -22,6 +22,7 @@
 //!     .child(content)
 //! ```
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -30,7 +31,8 @@ use gpui::{
     Stateful, Window, div, px,
 };
 
-use super::child_id;
+use super::{child_id, layout_spring};
+use crate::blocks::{Scope, Slot};
 use crate::msg::Msg;
 use crate::blocks::visual::{GripAxis, GripEdge, ResizeGrip};
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -157,7 +159,23 @@ impl ParentElement for SidePanel {
 }
 
 impl RenderOnce for SidePanel {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Width spring (design 6.9): only for a width the caller sets, not one the user drags.
+        let reported = Scope::new(&self.id).slot(Slot::Part("reported"), window, cx, |_, _| {
+            Rc::new(Cell::new(f32::NAN))
+        });
+        let reported = reported.read(cx).clone();
+        let target = self.width.as_f32();
+        let user_made = (reported.get() - target).abs() < 0.5;
+        let drawn = layout_spring::width(&self.id, target, user_made, window, cx);
+        let width = drawn.map_or(self.width, px);
+        if let Some(inner) = self.on_resize.take() {
+            let reported = reported.clone();
+            self.on_resize = Some(Rc::new(move |next, window, cx| {
+                reported.set(next.as_f32());
+                inner(next, window, cx);
+            }));
+        }
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let (min, max) = (
@@ -183,7 +201,7 @@ impl RenderOnce for SidePanel {
         body = body.children(self.children);
 
         let mut grip = grip_element(&self.id, side, theme);
-        let mut root = frame(&self.id, self.width, label, theme);
+        let mut root = frame(&self.id, width, label, theme);
         if let Some(on_resize) = self.on_resize {
             let step = metrics.spacing_4;
             let keys = on_resize.clone();

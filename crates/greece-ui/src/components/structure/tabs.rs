@@ -43,6 +43,7 @@ use gpui::{
 };
 
 use crate::blocks::behavior::TabStop;
+use crate::blocks::motion::ContentSwitch;
 use crate::blocks::prelude::*;
 use crate::components::overlay::{Menu, MenuItem, Placement, Popover, Popovers};
 use crate::components::structure::child_id;
@@ -454,6 +455,7 @@ impl Tabs {
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let tabs_id = self.bar.id.clone();
         let chosen = self.labels.get(self.bar.selected).cloned();
         let mut root = div()
             .flex()
@@ -461,7 +463,17 @@ impl RenderOnce for Tabs {
             .gap(px(cx.theme().metrics.spacing_2))
             .child(self.bar);
         if let (Some(build), Some((key, chosen))) = (self.content, chosen) {
-            let panel = build(&key, window, cx);
+            // Each panel root is keyed by (tabs id, key), so two panels alive together differ.
+            let scoped = {
+                let tabs_id = tabs_id.clone();
+                move |key: &TabKey, window: &mut Window, cx: &mut App| {
+                    div()
+                        .id((tabs_id.clone(), key.clone()))
+                        .child(build(key, window, cx))
+                        .into_any_element()
+                }
+            };
+            let panel = ContentSwitch::new((tabs_id, "panel"), key).render(&scoped, window, cx);
             root = root.child(
                 div()
                     .id("greece-tab-panel")
