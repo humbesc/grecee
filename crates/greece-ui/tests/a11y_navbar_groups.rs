@@ -68,6 +68,14 @@ fn setup(
     (events, visual)
 }
 
+/// Tab past the scroll area onto the first heading.
+fn focus_heading(visual: &mut VisualTestContext) {
+    for _ in 0..2 {
+        visual.update(|window, cx| window.focus_next(cx));
+        settle(visual);
+    }
+}
+
 #[test]
 fn headings_are_not_buttons_by_default() {
     let mut cx = TestAppContext::single();
@@ -89,8 +97,7 @@ fn heading_reports_expanded_and_toggles_with_enter_and_space() {
         .expect("heading");
     assert_eq!(node.is_expanded(), Some(true));
     assert!(heading.contains_role_and_label(gpui::Role::Button, "Home"));
-    visual.update(|window, cx| window.focus_next(cx));
-    settle(&mut visual);
+    focus_heading(&mut visual);
     visual.simulate_keystrokes("enter");
     visual.simulate_keystrokes("space");
     settle(&mut visual);
@@ -110,8 +117,7 @@ fn folded_group_hides_its_items_and_reports_collapsed() {
     );
     assert!(t.find_by_author_id("greece-nav-item-0").is_none());
     assert!(t.find_by_author_id("greece-nav-item-1").is_some());
-    visual.update(|window, cx| window.focus_next(cx));
-    settle(&mut visual);
+    focus_heading(&mut visual);
     visual.simulate_keystrokes("enter");
     assert_eq!(
         *events.borrow(),
