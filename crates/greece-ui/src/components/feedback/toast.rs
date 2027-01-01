@@ -22,7 +22,8 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{App, ClickEvent, ElementId, Role, Window, div, px};
 
-use super::kind::{FeedbackKind, status_mark};
+use super::kind::FeedbackKind;
+use crate::blocks::{Note, StatusMark};
 use crate::components::{Button, ButtonVariant, IconSource};
 use crate::blocks::{Border, ControlData, Layer, Radius, Shape};
 use crate::msg::Msg;
@@ -150,20 +151,14 @@ impl RenderOnce for ToastCard {
             .rounded(px(metrics.radius_md))
             .popover_surface(cx)
             .text_size(px(metrics.font_size_md))
-            .child(status_mark(self.kind, self.icon.as_ref(), &theme))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .children(self.title.map(|title| {
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(title.resolve())
-                    }))
-                    .child(self.message.resolve()),
-            )
+            .child(match self.icon {
+                Some(icon) => StatusMark::new(self.kind).icon(icon),
+                None => StatusMark::new(self.kind),
+            })
+            .child(div().flex_1().min_w_0().child(match self.title {
+                Some(title) => Note::new(self.message).title(title),
+                None => Note::new(self.message),
+            }))
             .children(action)
             .children(dismiss)
     }

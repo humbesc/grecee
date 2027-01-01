@@ -4,10 +4,8 @@
 //! spoken prefix and status mark, so toast, notice and badge do not each
 //! repeat the same `match`.
 
-use gpui::prelude::*;
-use gpui::{Div, Hsla, Role, SharedString, div, img, px, svg};
+use gpui::{Hsla, Role, SharedString};
 
-use crate::components::IconSource;
 use crate::msg::Msg;
 use crate::theme::Theme;
 
@@ -59,33 +57,6 @@ impl FeedbackKind {
         Msg::key(self.key())
             .arg("message", text.resolve().to_string())
             .resolve()
-    }
-}
-
-/// A small round mark in the kind's color, or the caller's icon tinted with it.
-///
-/// Decorative: it has no role, the text next to it carries the meaning.
-pub(crate) fn status_mark(kind: FeedbackKind, icon: Option<&IconSource>, theme: &Theme) -> Div {
-    let metrics = &theme.metrics;
-    let size = px(metrics.icon_size_sm);
-    let color = kind.color(theme);
-    let frame = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(size);
-    match icon {
-        Some(IconSource::SvgPath(path)) => {
-            frame.child(svg().path(path.clone()).size(size).text_color(color))
-        }
-        Some(IconSource::Image(source)) => frame.child(img(source.clone()).size(size)),
-        None => frame.child(
-            div()
-                .size(px(metrics.spacing_2))
-                .rounded(px(metrics.radius_full))
-                .bg(color),
-        ),
     }
 }
 
