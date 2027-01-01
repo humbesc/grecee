@@ -34,6 +34,7 @@ pub type Input = TextInput;
 mod tests {
     use super::*;
     use gpui::{ObjectFit, Orientation, ParentElement, Styled, px};
+    use crate::blocks::Control as _;
 
     #[test]
     fn builder_methods_chain_for_all_optional_fields() {

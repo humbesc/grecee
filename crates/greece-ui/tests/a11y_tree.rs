@@ -4,6 +4,7 @@ use gpui::{
     AppContext as _, Context, FocusHandle, ImageFrame, ImageSource, IntoElement, Render, Role,
     Subscription, TestAppContext, Window, div, prelude::*,
 };
+use greece_ui::blocks::Control as _;
 use greece_ui::{
     A11yList, Button, Checkbox, FocusTrap, Icon, Image, Label, Separator, Spinner, Switch,
     TextInput, Tooltip, a11y_tree,
