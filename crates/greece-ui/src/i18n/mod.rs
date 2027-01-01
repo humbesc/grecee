@@ -35,6 +35,8 @@ pub const EN_US_FTL: &str = concat!(
     "\n",
     include_str!("../../locales/en-US/scroll.ftl"),
     "\n",
+    include_str!("../../locales/en-US/list.ftl"),
+    "\n",
     include_str!("../../locales/en-US/controls.ftl"),
     "\n",
     include_str!("../../locales/en-US/overlay.ftl"),
