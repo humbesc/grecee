@@ -4,7 +4,7 @@
 //! default, hover, pressed, then disabled. Keeping the order in one place makes
 //! component state styling predictable and easy to test.
 
-use gpui::{IsEmpty, Refineable, StyleRefinement};
+use gpui::{Fill, Hsla, IsEmpty, Refineable, Rgba, StyleRefinement};
 
 /// Interaction state used when resolving a [`StateStyle`] outside GPUI.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -40,6 +40,15 @@ pub struct StateStyle {
 }
 
 impl StateStyle {
+    /// Layers `default` and `hover` refinements over the existing ones, so a
+    /// block can add fills without a second gpui `.hover()` on the element.
+    pub(crate) fn layer(&mut self, default: Option<&StyleRefinement>, hover: &StyleRefinement) {
+        if let Some(default) = default {
+            self.default.refine(default);
+        }
+        self.hover.refine(hover);
+    }
+
     /// Creates an empty state style.
     pub fn new() -> Self {
         Self {
@@ -142,6 +151,31 @@ impl StateStyle {
             && self.disabled.is_empty()
     }
 
+    /// Blends two resolved layers: `t == 0` is `from`, `t == 1` is `to`. Colors
+    /// (`bg`, `border_color`, text color) and opacity are lerped; a color that
+    /// only `to` sets fades in from transparent (text switches at 0.5). Every
+    /// other field switches at `t >= 0.5`.
+    pub fn blend(from: &StyleRefinement, to: &StyleRefinement, t: f32) -> StyleRefinement {
+        let t = t.clamp(0.0, 1.0);
+        let mut out = if t >= 0.5 { to.clone() } else { from.clone() };
+        let solid = |fill: &Option<Fill>| fill.as_ref().and_then(Fill::color).and_then(|b| b.as_solid());
+        if let Some(to_bg) = solid(&to.background) {
+            let from_bg = solid(&from.background).unwrap_or_else(|| transparent(to_bg));
+            out.background = Some(lerp_color(from_bg, to_bg, t).into());
+        }
+        if let Some(to_border) = to.border_color {
+            let from_border = from.border_color.unwrap_or_else(|| transparent(to_border));
+            out.border_color = Some(lerp_color(from_border, to_border, t));
+        }
+        if let (Some(a), Some(b)) = (from.text.color, to.text.color) {
+            out.text.color = Some(lerp_color(a, b, t));
+        }
+        if let (Some(a), Some(b)) = (from.opacity, to.opacity) {
+            out.opacity = Some(a + (b - a) * t);
+        }
+        out
+    }
+
     /// Layers `overrides` on top of this style, preserving the fixed order.
     pub fn overlay(&self, overrides: &StateStyle) -> StateStyle {
         let mut merged = self.clone();
@@ -189,6 +223,38 @@ where
         }
     }
 
+    element
+}
+
+fn transparent(color: Hsla) -> Hsla {
+    Hsla { a: 0.0, ..color }
+}
+
+fn lerp_color(a: Hsla, b: Hsla, t: f32) -> Hsla {
+    let (a, b) = (Rgba::from(a), Rgba::from(b));
+    let mix = |x: f32, y: f32| x + (y - x) * t;
+    Rgba { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: mix(a.a, b.a) }.into()
+}
+
+/// Like [`apply_state_style`], but hover is not gpui's instant `.hover()`: the
+/// default layer blends into the hover layer by `hover` (`0..=1`, from the
+/// animator), so the style is applied once. Pressed stays native `.active()`.
+pub fn apply_animated_state_style<E>(mut element: E, state: &StateStyle, disabled: bool, hover: f32) -> E
+where
+    E: gpui::InteractiveElement + gpui::Styled + gpui::StatefulInteractiveElement,
+{
+    if disabled || state.hover.is_empty() {
+        return apply_state_style(element, state, disabled);
+    }
+    let hovered = state.resolve(true, false, false);
+    element.style().refine(&StateStyle::blend(&state.default, &hovered, hover));
+    if !state.pressed.is_empty() {
+        let pressed = state.pressed.clone();
+        element = element.active(move |mut style| {
+            style.refine(&pressed);
+            style
+        });
+    }
     element
 }
 
@@ -250,5 +316,25 @@ mod tests {
 
         let empty = StateStyle::new();
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn blend_ends_are_the_layers_and_middle_is_between() {
+        let a = rgb(0x000000).into();
+        let b = rgb(0xffffff).into();
+        let (from, to) = (background(a), background(b));
+        let at = |t| StateStyle::blend(&from, &to, t).background.and_then(|f| f.color()).and_then(|c| c.as_solid());
+        assert_eq!(at(0.0).map(|c| c.l), Some(0.0));
+        assert!((at(1.0).unwrap().l - 1.0).abs() < 1e-4);
+        let mid = at(0.5).unwrap().l;
+        assert!(mid > 0.3 && mid < 0.8, "{mid}");
+    }
+
+    #[test]
+    fn blend_fades_in_a_color_only_the_target_sets() {
+        let to = background(rgb(0x336699).into());
+        let out = StateStyle::blend(&StyleRefinement::default(), &to, 0.0);
+        let alpha = out.background.and_then(|f| f.color()).and_then(|c| c.as_solid()).map(|c| c.a);
+        assert_eq!(alpha, Some(0.0));
     }
 }

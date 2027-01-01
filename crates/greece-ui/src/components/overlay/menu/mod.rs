@@ -35,6 +35,8 @@ use gpui::{
     App, Bounds, ElementId, Entity, FocusHandle, Pixels, Point, Role, SharedString, Window, div, px,
 };
 
+use crate::blocks::behavior::{Axis, Delay, Edge, Roving, RovingMode};
+use crate::blocks::{Scope, Slot as StateSlot};
 use crate::components::IconSource;
 use crate::msg::Msg;
 use crate::surface::Glass as _;
@@ -288,9 +290,9 @@ struct MenuState {
     /// The open submenu was opened by hovering its row, not by a click or key.
     /// It then keeps focus in this menu and closes when the pointer leaves it.
     sub_by_hover: bool,
-    /// Bumped on every row hover. A pending hover-open only fires if nothing
-    /// was hovered since it was scheduled.
-    hover_gen: u64,
+    /// Restarted on every row hover. A pending hover-open only fires if
+    /// nothing was hovered since it was scheduled.
+    hover_open: Delay,
     /// The row under the pointer, if any.
     row_hover: Option<usize>,
     /// The pointer is over the open submenu.
@@ -412,12 +414,12 @@ fn pick(
 impl RenderOnce for Menu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state =
-            window.use_keyed_state((self.id.clone(), "menu-state"), cx, |_, cx| MenuState {
+            Scope::new(&self.id).slot(StateSlot::Part("menu-state"), window, cx, |_, cx| MenuState {
                 focus: cx.focus_handle(),
                 active: None,
                 open_sub: None,
                 sub_by_hover: false,
-                hover_gen: 0,
+                hover_open: Delay::default(),
                 row_hover: None,
                 sub_hovered: false,
                 self_hovered: false,
@@ -449,6 +451,15 @@ impl RenderOnce for Menu {
             state: state.clone(),
             slots: slots.clone(),
             pickable: slots.iter().map(|s| s.pickable).collect(),
+            roving: Roving {
+                id: self.id.clone(),
+                len: slots.len(),
+                axis: Axis::Vertical,
+                mode: RovingMode::ActiveDescendant,
+                edge: Edge::Wrap,
+                follow: false,
+                typeahead: true,
+            },
             close: self.on_close.clone(),
             back: self.on_back.clone(),
         };
@@ -504,7 +515,7 @@ impl RenderOnce for Menu {
                         sub_open: open_sub == Some(ix),
                         sub_by_hover,
                     };
-                    row::item_row(&ctx, item, cx).into_any_element()
+                    row::item_row(&ctx, item, window, cx).into_any_element()
                 }
             });
         }

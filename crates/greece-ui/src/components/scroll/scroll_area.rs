@@ -33,7 +33,8 @@ use super::notch::WheelNotch;
 use super::scrollbar::{Scrollbar, ScrollbarMode, ScrollbarState};
 use super::smooth_scroll::SmoothScroll;
 use super::thumb::ScrollKey;
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::visual::FocusRing;
+use crate::interactive::{Interaction, interactive, with_hover};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -391,16 +392,18 @@ impl RenderOnce for ScrollArea {
 
         let hover_v = v_state.clone();
         let hover_h = h_state.clone();
-        let mut root = div()
-            .id((id.clone(), "root"))
-            .relative()
-            .overflow_hidden()
-            .on_hover(move |hovered, _, cx| {
-                let hovered = *hovered;
+        let mut root = div().id((id.clone(), "root")).relative().overflow_hidden();
+        root.style().refine(&style);
+        // Not a Control (no layer fill), so the one listener is installed
+        // through `with_hover`, the same helper `ControlData::wire` uses.
+        let root = with_hover(
+            root,
+            gpui::HoverListenerMode::default(),
+            move |hovered, _, cx| {
                 hover_v.update(cx, |s, cx| s.set_hovered(hovered, cx));
                 hover_h.update(cx, |s, cx| s.set_hovered(hovered, cx));
-            });
-        root.style().refine(&style);
+            },
+        );
         let root = root.child(viewport.child(content.children(children)));
         let both = vertical && horizontal;
         let bars = [
@@ -425,8 +428,7 @@ fn viewport_frame(
     theme: &crate::theme::Theme,
     handle: &ScrollHandle,
 ) -> impl gpui::StatefulInteractiveElement + ParentElement + Styled + IntoElement {
-    let ring_color = theme.focus_ring;
-    interactive(
+    let viewport = interactive(
         div(),
         Interaction {
             id: id.clone(),
@@ -437,11 +439,8 @@ fn viewport_frame(
             focusable: keyboard,
         },
     )
-    .size_full()
-    .border(px(theme.metrics.focus_ring_width))
-    .border_color(gpui::transparent_black())
-    .focus_visible(move |s| s.border_color(ring_color))
-    .track_scroll(handle)
+    .size_full();
+    FocusRing::apply(viewport, theme).track_scroll(handle)
 }
 
 /// Horizontal overflow. The viewport is a flex row so the content box

@@ -2435,6 +2435,7 @@ dependencies = [
  "fluent-bundle",
  "fluent-langneg",
  "gpui",
+ "greece-macros",
  "intl-memoizer",
  "log",
  "proptest",

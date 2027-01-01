@@ -1,4 +1,4 @@
-//! A fade at a scroll edge.
+//! Visual block `EdgeFade`: a fade at a scroll edge (moved from `list/`, same API).
 //!
 //! Responsibility: draw a soft ramp from a color to transparent along one
 //! edge of a region, so clipped content fades out instead of being cut.

@@ -4,6 +4,7 @@ use greece::gpui::{
     Context, IntoElement, ParentElement, Render, SharedString,
     Styled, Window, div, px,
 };
+use greece::ui::blocks::Control as _;
 use greece::{Msg, ScrollArea, TextInput, ThemeContextExt as _};
 
 use crate::catalog::{self, Status};

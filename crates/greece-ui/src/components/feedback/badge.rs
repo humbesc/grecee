@@ -15,6 +15,7 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, Role, Window, div, px, svg};
 
 use super::kind::FeedbackKind;
+use crate::blocks::{Border, FrameData, Layer, Radius, Shape, Size};
 use crate::components::IconSource;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -23,8 +24,10 @@ use crate::theme::ThemeContextExt as _;
 const TINT: f32 = 0.16;
 
 /// A compact label or icon mark.
-#[derive(IntoElement)]
+#[derive(IntoElement, crate::Block)]
+#[block(level = Frame)]
 pub struct Badge {
+    base: FrameData,
     id: ElementId,
     label: Msg,
     aria_label: Option<Msg>,
@@ -36,7 +39,14 @@ pub struct Badge {
 impl Badge {
     /// Creates a text badge with a stable id.
     pub fn new(id: impl Into<ElementId>, label: impl Into<Msg>) -> Self {
+        let base = FrameData {
+            layer: Layer::Control,
+            shape: Shape::new(Radius::Full, Border::None),
+            size: Size::Sm,
+            ..FrameData::default()
+        };
         Self {
+            base,
             id: id.into(),
             label: label.into(),
             aria_label: None,
@@ -61,6 +71,8 @@ impl Badge {
     /// Draws an outlined flag instead of a filled tag.
     pub fn flag(mut self) -> Self {
         self.flag = true;
+        self.base.layer = Layer::Clear;
+        self.base.shape = Shape::new(Radius::Sm, Border::Hairline);
         self
     }
 
@@ -81,7 +93,10 @@ impl RenderOnce for Badge {
             .map_or_else(|| text.clone(), |m| m.resolve());
         let color = self.kind.map(|kind| kind.color(theme));
         let ink = color.unwrap_or(theme.text_secondary);
-        let base = div()
+        // Later calls win over the layer: the fill and ink below are the badge's own.
+        let base = self
+            .base
+            .paint(div(), theme, cx)
             .id(self.id.clone())
             .accessibility_id(self.id.to_string())
             .role(Role::Label)
@@ -93,17 +108,14 @@ impl RenderOnce for Badge {
             .justify_center()
             .gap(px(metrics.spacing_1))
             .px(px(metrics.spacing_2))
-            .h(px(metrics.control_height_sm))
+            .h(px(self.base.size.height(theme)))
             .text_size(px(metrics.font_size_xs))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(ink);
         let base = if self.flag {
-            base.rounded(px(metrics.radius_sm))
-                .border(px(metrics.border_width))
-                .border_color(ink)
+            base.border_color(ink)
         } else {
-            base.rounded(px(metrics.radius_full))
-                .bg(color.map_or(theme.control_quiet, |c| c.opacity(TINT)))
+            base.bg(color.map_or(theme.control_quiet, |c| c.opacity(TINT)))
         };
         base.children(self.icon.map(|icon| {
             match icon {

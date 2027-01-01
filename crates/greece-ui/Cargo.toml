@@ -11,6 +11,7 @@ fluent-bundle.workspace = true
 fluent-langneg.workspace = true
 intl-memoizer.workspace = true
 gpui.workspace = true
+greece-macros.workspace = true
 log = "0.4"
 unic-langid.workspace = true
 

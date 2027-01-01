@@ -35,8 +35,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Hsla, Role, SharedString, Stateful,
-    Window,
+    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Role, SharedString, Stateful,
+    StyleRefinement, Window,
     div, list, px,
 };
 
@@ -44,6 +44,10 @@ use super::column::{Align, ColumnSpec, SortState, min_total};
 use super::delegate::TableDelegate;
 use super::selection::{ClickKeys, Grid, Selection, SelectionMode, TableKey, click, step};
 use crate::a11y::{compound_accessibility_id, compound_id};
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
+use crate::blocks::behavior::{Axis, Edge, Roving, RovingMode, TextDir};
+use crate::components::feedback::EmptyState;
 use crate::components::list::{EdgeFade, FadeEdge, VirtualListState};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -322,35 +326,34 @@ impl Shared {
                     .into_any_element()
             })
             .collect();
-        let hover: Hsla = theme.row_hover;
         let bg = if selected { theme.selection } else { gpui::transparent_black() };
         let edge = if at_cursor { theme.table_active_border } else { gpui::transparent_black() };
         let this = self.clone();
-        let mut row = div()
-            .flex()
-            .w_full()
-            .h(px(m.row_height_md))
-            .items_center()
-            .bg(bg)
-            .border_l(px(m.focus_ring_width))
-            .border_color(edge)
-            .text_size(px(m.font_size_md))
-            .hover(move |s| s.bg(hover))
-            .children(cells)
-            .id(compound_id(self.ids.row.clone(), stable.clone()))
-            .accessibility_id(compound_accessibility_id(self.ids.row.clone(), stable))
-            .role(Role::Row)
-            .aria_row_index(ix + 2)
-            .aria_position_in_set(ix + 1)
-            .aria_size_of_set(count)
-            .on_click(move |event, window, cx| this.clicked(ix, event, window, cx));
+        let mut control = ControlData::new(compound_id(self.ids.row.clone(), stable), Role::Row);
+        control.tab_stop = crate::blocks::levels::TabStop::Skip;
+        control.ring = false;
+        control.frame.layer = Layer::Clear;
+        control.states = StateStyle::new().default(
+            StyleRefinement::default()
+                .w_full()
+                .h(px(m.row_height_md))
+                .bg(bg)
+                .border_l(px(m.focus_ring_width))
+                .border_color(edge)
+                .text_size(px(m.font_size_md)),
+        );
+        let label = self.delegate.row_label(ix);
+        let mut data = RowData::new(control, label.clone().unwrap_or_default());
+        data.press.control.name = label.map(Msg::literal);
+        data.cells = Some(cells);
+        data.position = Some((ix + 1, count));
+        data.press.on_click = Some(Rc::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+            this.clicked(ix, event, window, cx)
+        }));
         if self.mode != SelectionMode::None {
-            row = row.aria_selected(selected);
+            data.mark = Some(ChosenMark { state: Tri::from(selected), semantics: Semantics::Select });
         }
-        if let Some(label) = self.delegate.row_label(ix) {
-            row = row.aria_label(label);
-        }
-        row.into_any_element()
+        data.root(window, cx).into_any_element()
     }
 
     fn clicked(&self, ix: usize, event: &ClickEvent, window: &mut Window, cx: &mut App) {
@@ -377,13 +380,28 @@ impl Shared {
 
     fn key(&self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App) {
         let modifiers = event.keystroke.modifiers;
-        let Some(key) = TableKey::parse(&event.keystroke.key, modifiers.secondary(cx)) else {
+        let count = self.delegate.row_count();
+        // Focus stays on the table; `Roving` only says which row the cursor moves to.
+        let roving = Roving {
+            id: self.ids.head_row.clone(),
+            len: count,
+            axis: Axis::Vertical,
+            mode: RovingMode::ActiveDescendant,
+            edge: Edge::Clamp,
+            follow: self.mode == SelectionMode::Single,
+            typeahead: false,
+        };
+        let moved = roving.on_key(event, self.state.cursor(), &vec![true; count], TextDir::locale());
+        let Some(key) = moved
+            .map(TableKey::Move)
+            .or_else(|| TableKey::parse(&event.keystroke.key, modifiers, modifiers.secondary(cx)))
+        else {
             return;
         };
         let row_h = px(cx.theme().metrics.row_height_md);
         let viewport = self.state.rows.list_state().viewport_bounds().size.height;
         let grid = Grid {
-            count: self.delegate.row_count(),
+            count,
             page: ((viewport / row_h) as usize).saturating_sub(1),
             mode: self.mode,
         };
@@ -427,10 +445,7 @@ impl RenderOnce for Table {
             div()
                 .flex_1()
                 .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.text_secondary)
-                .child(self.empty.resolve())
+                .child(EmptyState::new(ElementId::Name(format!("{}-empty", self.id).into())).label(self.empty))
                 .into_any_element()
         } else {
             let rows = shared.clone();

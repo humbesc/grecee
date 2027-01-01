@@ -11,6 +11,7 @@
 use gpui::Hsla;
 
 use super::layers::Layers;
+use super::motion::MotionTheme;
 use super::metrics::Metrics;
 
 /// Name of the built-in light theme.
@@ -99,6 +100,8 @@ define_theme! {
         metrics: Metrics = Metrics::default();
         /// Fill and blur tunables of the translucent layers.
         layers: Layers = Layers::default();
+        /// Motion by intent. A sober theme uses curves only.
+        motion: MotionTheme = MotionTheme::standard();
         /// What the window keeps of its own fill, 0.2 to 1.0.
         opacity: f32 = 1.0;
         /// The window is see-through.
@@ -124,6 +127,8 @@ define_theme! {
         border { light: c(0xD7D7DD), dark: c(0x34343C) }
         /// Border of a focused control.
         border_focused { light: c(0x2F6FEB), dark: c(0x7AA2FF) }
+        /// Border of a hovered control.
+        border_hover { light: c(0x2F6FEB), dark: c(0x7AA2FF) }
         /// Line drawn along a resize handle at rest.
         resize_handle { light: c(0xD7D7DD), dark: c(0x34343C) }
         /// Fill of a resize handle while hovered or dragged.

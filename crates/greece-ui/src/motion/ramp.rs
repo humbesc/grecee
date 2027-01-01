@@ -1,72 +1,59 @@
 //! A timed `0..=1` value that moves toward an on or off target.
 //!
-//! Single responsibility: the shared clock of [`HoverFade`](super::HoverFade),
+//! Single responsibility: the on/off face of a [`Channel`], the shared clock of [`HoverFade`](super::HoverFade),
 //! [`PressScale`](super::PressScale) and [`Presence`](super::Presence).
 //! Durations are divided by the pace speed; reduced motion lands at once.
 
 use std::time::Duration;
 
-use super::{MotionSettings, ease_out_cubic};
+use super::{Channel, MotionSettings};
+use crate::theme::{Ease, Motion};
 
-/// A linear `0..=1` value with separate rise and fall durations.
+/// A `0..=1` value with separate rise and fall durations: a clamped
+/// [`Channel`] on the decelerating curve, driven by an on/off target.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ramp {
-    value: f32,
-    on: bool,
-    rise: f32,
-    fall: f32,
+    channel: Channel,
 }
 
 impl Ramp {
     /// Starts at 0 (`on == false`) or 1 (`on == true`).
     pub(crate) fn new(on: bool, rise: Duration, fall: Duration) -> Self {
+        let ms = u32::try_from(rise.as_millis()).unwrap_or(u32::MAX);
+        let motion = Motion::Curve {
+            ms,
+            ease: Ease::OutCubic,
+        };
         Self {
-            value: if on { 1.0 } else { 0.0 },
-            on,
-            rise: rise.as_secs_f32(),
-            fall: fall.as_secs_f32(),
+            channel: Channel::new(motion, if on { 1.0 } else { 0.0 }, true).with_fall(fall),
         }
     }
 
     pub(crate) fn set_on(&mut self, on: bool) {
-        self.on = on;
+        self.channel.set_target(if on { 1.0 } else { 0.0 });
     }
 
     pub(crate) fn is_on(&self) -> bool {
-        self.on
+        self.channel.target() == 1.0
     }
 
     pub(crate) fn resting(&self) -> bool {
-        self.value == if self.on { 1.0 } else { 0.0 }
+        self.channel.resting()
     }
 
     /// Linear progress (tests only; callers use the eased value).
     #[cfg(test)]
     pub(crate) fn linear(&self) -> f32 {
-        self.value
+        self.channel.linear()
     }
 
     /// Progress through the shared decelerating curve.
     pub(crate) fn eased(&self) -> f32 {
-        ease_out_cubic(self.value)
+        self.channel.value()
     }
 
     pub(crate) fn advance(&mut self, dt: f32, settings: &MotionSettings) {
-        let target = if self.on { 1.0 } else { 0.0 };
-        let duration = if self.on { self.rise } else { self.fall };
-        if settings.reduce_motion.is_active() || duration <= 0.0 {
-            self.value = target;
-            return;
-        }
-        if !dt.is_finite() || dt <= 0.0 {
-            return;
-        }
-        let step = dt * settings.pace.speed() / duration;
-        self.value = if self.on {
-            (self.value + step).min(1.0)
-        } else {
-            (self.value - step).max(0.0)
-        };
+        self.channel.advance(dt, settings);
     }
 }
 

@@ -125,3 +125,23 @@ fn folded_group_hides_its_items_and_reports_collapsed() {
         "unfolding reports expanded"
     );
 }
+
+#[test]
+fn bar_is_one_tab_stop_and_arrows_home_end_move() {
+    let mut cx = TestAppContext::single();
+    let (events, mut visual) = setup(&mut cx, true, vec![]);
+    // Scroll area, then the first entry (heading 0).
+    focus_heading(&mut visual);
+    // Down moves to the item below the heading; Up returns; neither toggles.
+    visual.simulate_keystrokes("down");
+    visual.simulate_keystrokes("up");
+    visual.simulate_keystrokes("enter");
+    settle(&mut visual);
+    assert_eq!(*events.borrow(), vec![(0, false)], "Up and Down stay in the bar");
+    // End reaches the last entry, Home the first; Enter on the first is the heading toggle.
+    visual.simulate_keystrokes("end");
+    visual.simulate_keystrokes("home");
+    visual.simulate_keystrokes("enter");
+    settle(&mut visual);
+    assert_eq!(events.borrow().len(), 2, "Home returns to the first heading");
+}

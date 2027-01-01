@@ -21,16 +21,19 @@
 //!     .on_click(|_, _window, _cx| { /* open */ })
 //! ```
 
-use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Entity, MouseButton, Pixels, Role, SharedString,
-    Window, div, px,
+    AnyElement, App, Div, ElementId, Entity, MouseButton, Pixels, Role, SharedString,
+    StyleRefinement, Window, div, px,
 };
 
-use crate::interactive::{Interaction, interactive};
+use crate::Block;
+use crate::blocks::levels::TabStop;
+use crate::blocks::prelude::*;
+use crate::blocks::visual::text_cell;
+use crate::components::style::StateStyle;
 use crate::motion::{FrameClock, MotionSettings, PressScale, PressStrength};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -41,12 +44,11 @@ struct PressState {
     clock: FrameClock,
 }
 
-type Click = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
-
 /// A card.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Pressable)]
 pub struct Card {
-    id: ElementId,
+    base: PressData,
     media: Option<AnyElement>,
     eyebrow: Option<Msg>,
     title: Option<Msg>,
@@ -57,15 +59,16 @@ pub struct Card {
     circle: bool,
     selected: bool,
     skeleton: bool,
-    on_click: Option<Click>,
     children: Vec<AnyElement>,
 }
 
 impl Card {
     /// Creates an empty card with a stable id.
     pub fn new(id: impl Into<ElementId>) -> Self {
+        let mut base = PressData::new(ControlData::new(id, Role::Group));
+        base.control.frame.layer = Layer::Surface;
         Self {
-            id: id.into(),
+            base,
             media: None,
             eyebrow: None,
             title: None,
@@ -76,7 +79,6 @@ impl Card {
             circle: false,
             selected: false,
             skeleton: false,
-            on_click: None,
             children: Vec::new(),
         }
     }
@@ -140,15 +142,6 @@ impl Card {
         self.skeleton = skeleton;
         self
     }
-
-    /// Makes the card clickable.
-    pub fn on_click(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_click = Some(Rc::new(handler));
-        self
-    }
 }
 
 impl ParentElement for Card {
@@ -161,28 +154,47 @@ impl RenderOnce for Card {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let press = self.press_state(window, cx);
         let scale_now = press_scale_now(press.as_ref(), window, cx);
-        let theme = cx.theme();
+        let theme = &cx.theme().clone();
         let title = self.title.as_ref().map(Msg::resolve);
         let label = title
             .clone()
             .unwrap_or_else(|| Msg::key("greece-card-label").resolve());
-        let group = SharedGroup::of(&self.id);
-        let clickable = self.on_click.is_some();
-        let mut root = interactive(
-            self.surface(theme, scale_now.as_ref(), &group),
-            Interaction {
-                id: self.id.clone(),
-                role: if clickable { Role::Button } else { Role::Group },
-                label,
-                disabled: false,
-                focus: None,
-                focusable: clickable,
+        let group = SharedGroup::of(&self.base.control.id);
+        let on_click = self.base.on_click.take();
+        let clickable = on_click.is_some();
+        let control = &mut self.base.control;
+        control.role = if clickable { Role::Button } else { Role::Group };
+        control.name = Some(Msg::literal(label));
+        if !clickable {
+            control.tab_stop = TabStop::Skip;
+        }
+        control.frame.shape = Shape::new(
+            if self.circle {
+                Radius::Full
+            } else {
+                Radius::Md
             },
-        )
-        .aria_selected(self.selected)
-        .focus_visible(|s| s.border_color(theme.border_focused));
+            Border::Hairline,
+        );
+        control.states = StateStyle::new()
+            .default(
+                StyleRefinement::default()
+                    .border(px(theme.metrics.border_width))
+                    .border_color(if self.selected {
+                        theme.accent
+                    } else {
+                        theme.border
+                    }),
+            )
+            .overlay(&control.states);
+        let surface = self.surface(theme, scale_now.as_ref(), &group);
+        let mut root = self
+            .base
+            .control
+            .wire(surface, window, cx)
+            .aria_selected(self.selected);
 
-        if let Some(on_click) = self.on_click.take() {
+        if let Some(on_click) = on_click {
             root = with_click(root, on_click, press, theme);
         }
         if self.skeleton {
@@ -206,11 +218,13 @@ impl Card {
     /// The press-scale state; only a clickable tile or circle has one, since
     /// the scale needs a known footprint.
     fn press_state(&self, window: &mut Window, cx: &mut App) -> Option<Entity<PressState>> {
-        (self.on_click.is_some() && self.tile.is_some()).then(|| {
+        (self.base.on_click.is_some() && self.tile.is_some()).then(|| {
             let press_ms = cx.theme().metrics.motion.press_ms;
-            window.use_keyed_state((self.id.clone(), "press"), cx, move |_, _| PressState {
-                scale: PressScale::new(PressStrength::Card, press_ms),
-                clock: FrameClock::new(),
+            window.use_keyed_state((self.base.control.id.clone(), "press"), cx, move |_, _| {
+                PressState {
+                    scale: PressScale::new(PressStrength::Card, press_ms),
+                    clock: FrameClock::new(),
+                }
             })
         })
     }
@@ -218,11 +232,6 @@ impl Card {
     /// The bare surface: flex column, border, fill and tile size.
     fn surface(&self, theme: &Theme, scale: Option<&PressScale>, group: &SharedGroup) -> Div {
         let metrics = &theme.metrics;
-        let radius = if self.circle {
-            metrics.radius_full
-        } else {
-            metrics.radius_md
-        };
         let mut base = div()
             .group(group.0.clone())
             .relative()
@@ -230,16 +239,7 @@ impl Card {
             .flex_col()
             .overflow_hidden()
             .gap(px(metrics.spacing_2))
-            .rounded(px(radius))
-            .border(px(metrics.border_width))
-            .border_color(if self.selected {
-                theme.accent
-            } else {
-                theme.border
-            })
-            .bg(theme.surface)
-            .text_size(px(metrics.font_size_md))
-            .text_color(theme.text_primary);
+            .text_size(px(metrics.font_size_md));
         if let Some(width) = self.tile {
             base = base.flex_none();
             base = match scale {
@@ -277,12 +277,7 @@ impl Card {
             .gap(px(metrics.spacing_2));
         if let Some(title) = title {
             head = head.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title),
+                text_cell(title).font_weight(gpui::FontWeight::SEMIBOLD),
             );
         }
         if let Some(action) = self.action.take() {
@@ -330,7 +325,7 @@ fn press_scale_now(
 /// Adds the pointer feel and the click handler of a clickable card.
 fn with_click<E: StatefulInteractiveElement + Styled>(
     root: E,
-    on_click: Click,
+    on_click: ClickCallback,
     press: Option<Entity<PressState>>,
     theme: &Theme,
 ) -> E {

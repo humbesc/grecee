@@ -24,8 +24,10 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, App, ElementId, Role, Window, div, px};
+use greece_macros::Block;
 
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::ControlData;
+use crate::blocks::levels::TabStop;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -43,9 +45,10 @@ pub trait FieldControl: IntoElement + 'static {
 }
 
 /// A column of [`Field`]s with submit and dismiss keys.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct Form {
-    id: ElementId,
+    base: ControlData,
     label: Option<Msg>,
     children: Vec<AnyElement>,
     on_submit: Option<FormCallback>,
@@ -56,7 +59,7 @@ impl Form {
     /// Creates an empty form with a stable id.
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
-            id: id.into(),
+            base: container_data(id.into(), Role::Form),
             label: None,
             children: Vec::new(),
             on_submit: None,
@@ -83,6 +86,14 @@ impl Form {
     }
 }
 
+/// A form or field is a named group: no ring, and it never takes focus.
+fn container_data(id: ElementId, role: Role) -> ControlData {
+    let mut base = ControlData::new(id, role);
+    base.ring = false;
+    base.tab_stop = TabStop::Skip;
+    base
+}
+
 impl ParentElement for Form {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.children.extend(elements);
@@ -90,36 +101,28 @@ impl ParentElement for Form {
 }
 
 impl RenderOnce for Form {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let spacing = cx.theme().metrics.spacing_4;
         let label = self.label.unwrap_or_else(|| Msg::key("greece-form-label"));
         let (on_submit, on_dismiss) = (self.on_submit, self.on_dismiss);
-        interactive(
-            div().flex().flex_col().gap(px(spacing)),
-            Interaction {
-                id: self.id,
-                role: Role::Form,
-                label: label.resolve(),
-                disabled: false,
-                focus: None,
-                focusable: false,
-            },
-        )
-        .on_key_down(move |event, window, cx| {
-            if event.keystroke.modifiers.number_of_modifiers() > 0 {
-                return;
-            }
-            let handler = match event.keystroke.key.as_str() {
-                "enter" => &on_submit,
-                "escape" => &on_dismiss,
-                _ => return,
-            };
-            if let Some(handler) = handler {
-                handler(window, cx);
-                cx.stop_propagation();
-            }
-        })
-        .children(self.children)
+        self.base.name = Some(label);
+        self.base
+            .wire(div().flex().flex_col().gap(px(spacing)), window, cx)
+            .on_key_down(move |event, window, cx| {
+                if event.keystroke.modifiers.number_of_modifiers() > 0 {
+                    return;
+                }
+                let handler = match event.keystroke.key.as_str() {
+                    "enter" => &on_submit,
+                    "escape" => &on_dismiss,
+                    _ => return,
+                };
+                if let Some(handler) = handler {
+                    handler(window, cx);
+                    cx.stop_propagation();
+                }
+            })
+            .children(self.children)
     }
 }
 
@@ -127,9 +130,10 @@ impl RenderOnce for Form {
 ///
 /// The error replaces the hint while it is set. Both are also the field's
 /// accessible description.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct Field {
-    id: ElementId,
+    base: ControlData,
     control: ControlBuilder,
     label: Option<Msg>,
     hint: Option<Msg>,
@@ -158,7 +162,7 @@ impl Field {
 
     fn with_builder(id: ElementId, control: ControlBuilder) -> Self {
         Self {
-            id,
+            base: container_data(id, Role::Group),
             control,
             label: None,
             hint: None,
@@ -198,12 +202,16 @@ impl Field {
 }
 
 impl RenderOnce for Field {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let metrics = &theme.metrics;
         let label = self.label.as_ref().map(Msg::resolve);
         let note = self.error.as_ref().or(self.hint.as_ref()).map(Msg::resolve);
-        debug_assert!(label.is_some(), "field `{}` has no spoken name", self.id);
+        debug_assert!(
+            label.is_some(),
+            "field `{}` has no spoken name",
+            self.base.id
+        );
         let name = label.clone().unwrap_or_default();
         let marker = self
             .required
@@ -213,34 +221,32 @@ impl RenderOnce for Field {
         } else {
             theme.text_secondary
         };
-        interactive(
-            div().flex().flex_col().gap(px(metrics.spacing_1)),
-            Interaction {
-                id: self.id,
-                role: Role::Group,
-                label: name,
-                disabled: false,
-                focus: None,
-                focusable: false,
-            },
-        )
-        .when_some(note.clone(), |this, note| this.aria_description(note))
-        .children(label.map(|label| {
-            div()
-                .flex()
-                .flex_row()
-                .gap(px(metrics.spacing_1))
-                .text_size(px(metrics.font_size_sm))
-                .text_color(theme.text_secondary)
-                .child(label)
-                .children(marker.map(|marker| div().text_color(theme.destructive).child(marker)))
-        }))
-        .child((self.control)(self.label.clone()))
-        .children(note.map(|note| {
-            div()
-                .text_size(px(metrics.font_size_xs))
-                .text_color(note_color)
-                .child(note)
-        }))
+        self.base.name = Some(name.into());
+        self.base
+            .wire(
+                div().flex().flex_col().gap(px(metrics.spacing_1)),
+                window,
+                cx,
+            )
+            .when_some(note.clone(), |this, note| this.aria_description(note))
+            .children(label.map(|label| {
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(metrics.spacing_1))
+                    .text_size(px(metrics.font_size_sm))
+                    .text_color(theme.text_secondary)
+                    .child(label)
+                    .children(
+                        marker.map(|marker| div().text_color(theme.destructive).child(marker)),
+                    )
+            }))
+            .child((self.control)(self.label.clone()))
+            .children(note.map(|note| {
+                div()
+                    .text_size(px(metrics.font_size_xs))
+                    .text_color(note_color)
+                    .child(note)
+            }))
     }
 }

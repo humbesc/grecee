@@ -18,42 +18,20 @@
 //!     .on_select(|next, _window, _cx| { /* store `next` */ })
 //! ```
 
-use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, Window, div, px};
+use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px};
 
 use super::child_id;
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::behavior::TabStop;
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
 /// Dots drawn when the caller does not set a maximum.
 const DEFAULT_MAX_VISIBLE: usize = 7;
-
-/// The pages drawn when there are `count` pages, `current` is chosen and at most `max` fit.
-/// The window is centered on `current` and stays inside `0..count`.
-fn window_range(count: usize, current: usize, max: usize) -> Range<usize> {
-    let max = max.max(1);
-    if count <= max {
-        return 0..count;
-    }
-    let start = current.saturating_sub(max / 2).min(count - max);
-    start..start + max
-}
-
-/// The page a key asks for, or `None` when the key is not one of ours.
-fn key_target(key: &str, focused: usize, count: usize) -> Option<usize> {
-    let last = count.checked_sub(1)?;
-    match key {
-        "left" | "up" => Some(focused.saturating_sub(1)),
-        "right" | "down" => Some((focused + 1).min(last)),
-        "home" => Some(0),
-        "end" => Some(last),
-        _ => None,
-    }
-}
 
 /// A row of page dots.
 #[derive(IntoElement)]
@@ -93,30 +71,44 @@ impl PageDots {
 impl RenderOnce for PageDots {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // One focus handle per drawn slot, so focus stays put while the window slides.
+        let slots = self.max_visible.max(1).min(self.count);
+        let roving = Roving {
+            id: child_id(&self.id, "roving"),
+            len: slots,
+            axis: Axis::Both,
+            mode: RovingMode::Handles,
+            edge: Edge::Clamp,
+            follow: false,
+            typeahead: false,
+        };
+        let state = roving.state(window, cx);
         let handles: Rc<Vec<FocusHandle>> = Rc::new(
-            (0..self.max_visible.max(1).min(self.count))
-                .map(|slot| {
-                    window
-                        .use_keyed_state((self.id.clone(), format!("focus-{slot}")), cx, |_, cx| {
-                            cx.focus_handle()
-                        })
-                        .read(cx)
-                        .clone()
-                })
+            (0..slots)
+                .filter_map(|s| state.read(cx).handle(s).cloned())
                 .collect(),
         );
-        let theme = cx.theme();
+        let theme = &cx.theme().clone();
         let metrics = &theme.metrics;
-        let shown = window_range(self.count, self.current, self.max_visible);
+        let shown = crate::blocks::window(
+            self.count,
+            self.current,
+            self.max_visible,
+            WindowMode::Centered,
+        );
         let current_slot =
             self.current.clamp(shown.start, shown.end.saturating_sub(1)) - shown.start;
         // Roving tab stop: only the current dot is reachable with Tab. The
         // element registers the handle's own flag, so track the updated copies.
+        let slot_enabled = vec![true; slots];
         let handles: Rc<Vec<FocusHandle>> = Rc::new(
             handles
                 .iter()
                 .enumerate()
-                .map(|(slot, h)| h.clone().tab_stop(slot == current_slot))
+                .map(|(slot, h)| {
+                    let own =
+                        roving.tab_stop(slot, Some(current_slot), &slot_enabled) == TabStop::Own;
+                    h.clone().tab_stop(own)
+                })
                 .collect(),
         );
         let mut row = div()
@@ -128,17 +120,29 @@ impl RenderOnce for PageDots {
             .role(Role::Group)
             .aria_label(Msg::key("greece-page-dots-label").resolve());
         if let Some(on_select) = self.on_select.clone() {
-            let (count, max, start, handles) =
-                (self.count, self.max_visible, shown.start, handles.clone());
+            let (count, max, start, handles, roving) = (
+                self.count,
+                self.max_visible,
+                shown.start,
+                handles.clone(),
+                roving.clone(),
+            );
             row = row.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let Some(slot) = handles.iter().position(|h| h.is_focused(window)) else {
                     return;
                 };
-                let Some(target) = key_target(&event.keystroke.key, start + slot, count) else {
+                // Page Up and Page Down are not dot keys.
+                if matches!(event.keystroke.key.as_str(), "pageup" | "pagedown") {
+                    return;
+                }
+                let enabled = vec![true; count];
+                let Some(target) = roving.on_key(event, Some(start + slot), &enabled, TextDir::locale())
+                else {
                     return;
                 };
                 // The caller will slide the window to `target`; focus the slot it lands in.
-                let landing = target - window_range(count, target, max).start;
+                let landing =
+                    target - crate::blocks::window(count, target, max, WindowMode::Centered).start;
                 if let Some(handle) = handles.get(landing) {
                     window.focus(handle, cx);
                 }
@@ -160,70 +164,44 @@ impl RenderOnce for PageDots {
                 .arg("page", (page + 1) as i64)
                 .arg("count", self.count as i64)
                 .resolve();
-            let mut dot = interactive(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p(px(metrics.spacing_1))
-                    .rounded(px(metrics.radius_full))
-                    .border(px(metrics.border_width))
-                    .border_color(gpui::transparent_black())
-                    .cursor_pointer(),
-                Interaction {
-                    id: child_id(&self.id, format!("page-{page}")),
-                    role: Role::Button,
-                    label,
-                    disabled: false,
-                    focus: Some(handles[slot].clone()),
-                    focusable: true,
-                },
-            )
-            .aria_selected(current)
-            .aria_position_in_set(page + 1)
-            .aria_size_of_set(self.count)
-            .focus_visible(|s| s.border_color(theme.border_focused))
-            .child(
-                div()
-                    .w(px(width))
-                    .h(px(height))
-                    .rounded(px(metrics.radius_full))
-                    .bg(if current {
-                        theme.accent
-                    } else {
-                        theme.text_disabled
-                    }),
+            let mut control =
+                ControlData::new(child_id(&self.id, format!("page-{page}")), Role::Button);
+            control.name = Some(Msg::literal(label));
+            control.focus = Some(handles[slot].clone());
+            control.frame.shape = Shape::new(Radius::Full, Border::None);
+            // A dot has no surface of its own: clear the level's default fill.
+            control.states = StateStyle::new().default(
+                StyleRefinement::default()
+                    .bg(gpui::transparent_black())
+                    .border(px(metrics.border_width)),
             );
+            let base = div()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p(px(metrics.spacing_1))
+                .cursor_pointer();
+            let mut dot = control
+                .wire(base, window, cx)
+                .aria_selected(current)
+                .aria_position_in_set(page + 1)
+                .aria_size_of_set(self.count)
+                .child(
+                    div()
+                        .w(px(width))
+                        .h(px(height))
+                        .rounded(px(metrics.radius_full))
+                        .bg(if current {
+                            theme.accent
+                        } else {
+                            theme.text_disabled
+                        }),
+                );
             if let Some(on_select) = self.on_select.clone() {
                 dot = dot.on_click(move |_, window, cx| on_select(page, window, cx));
             }
             row = row.child(dot);
         }
         row
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keys_pick_neighbor_first_and_last() {
-        assert_eq!(key_target("left", 0, 5), Some(0));
-        assert_eq!(key_target("right", 4, 5), Some(4));
-        assert_eq!(key_target("right", 1, 5), Some(2));
-        assert_eq!(key_target("home", 3, 5), Some(0));
-        assert_eq!(key_target("end", 3, 5), Some(4));
-        assert_eq!(key_target("a", 3, 5), None);
-        assert_eq!(key_target("end", 0, 0), None);
-    }
-
-    #[test]
-    fn window_centers_on_current_and_stays_inside() {
-        assert_eq!(window_range(3, 1, 7), 0..3);
-        assert_eq!(window_range(20, 0, 7), 0..7);
-        assert_eq!(window_range(20, 10, 7), 7..14);
-        assert_eq!(window_range(20, 19, 7), 13..20);
-        assert_eq!(window_range(20, 5, 0), 5..6);
     }
 }

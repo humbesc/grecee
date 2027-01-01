@@ -10,6 +10,7 @@ use gpui::{
     AnyElement, App, Context, FocusHandle, IntoElement, ParentElement, Render, Styled,
     TestAppContext, VisualTestContext, Window, div, px,
 };
+use greece_ui::blocks::Control as _;
 use greece_ui::{
     A11yTree, Button, ColumnSpec, Draggable, Dropdown, Menu, MenuItem, Modal, Msg, Selection,
     SelectionMode, Slider, Tab, TabBar, Table, TableDelegate, TableState,
@@ -165,6 +166,67 @@ fn tabs_right_and_left_pick_the_neighbour_without_wrapping() {
     assert_eq!(*changed.borrow(), vec![1, 2, 1]);
 }
 
+/// Tabs followed by one more tab stop, to see where Tab goes.
+struct TabsThenStop {
+    changed: Rc<RefCell<Vec<usize>>>,
+    after: FocusHandle,
+}
+
+impl Render for TabsThenStop {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui::InteractiveElement as _;
+        let changed = self.changed.clone();
+        let selected = changed.borrow().last().copied().unwrap_or(0);
+        div()
+            .w(px(500.0))
+            .child(
+                TabBar::new("tabs")
+                    .tab(Tab::new("one", Msg::literal("One")))
+                    .tab(Tab::new("two", Msg::literal("Two")))
+                    .tab(Tab::new("three", Msg::literal("Three")))
+                    .selected(selected)
+                    .on_change(move |ix, _, _| changed.borrow_mut().push(ix)),
+            )
+            .child(
+                div()
+                    .id("after")
+                    .track_focus(&self.after)
+                    .size(px(10.0)),
+            )
+    }
+}
+
+#[test]
+fn tabs_are_one_tab_stop_and_home_end_move() {
+    let mut cx = TestAppContext::single();
+    let changed = Rc::new(RefCell::new(Vec::new()));
+    let (host, mut visual) = cx.add_window_view({
+        let changed = changed.clone();
+        move |_, cx| TabsThenStop {
+            changed,
+            after: cx.focus_handle().tab_stop(true),
+        }
+    });
+    settle(&mut visual);
+    tab_in(&mut visual);
+    tab_in(&mut visual);
+    use gpui::AppContext as _;
+    let after = visual.read_entity(&host, |h, _| h.after.clone());
+    assert!(
+        visual.update(|window, _| after.is_focused(window)),
+        "one Tab leaves the strip"
+    );
+    press(&mut visual, "right");
+    assert!(changed.borrow().is_empty(), "arrows do nothing outside the strip");
+    // Back into the strip: the chosen tab is the stop.
+    visual.update(|window, cx| window.focus_prev(cx));
+    settle(&mut visual);
+    press(&mut visual, "end");
+    assert_eq!(*changed.borrow(), vec![2]);
+    press(&mut visual, "home");
+    assert_eq!(*changed.borrow(), vec![2, 0]);
+}
+
 // ----------------------------------------------------------------- Menu
 
 struct MenuHost {
@@ -276,6 +338,66 @@ fn dropdown_without_a_caller_handle_is_reachable_by_tab() {
     tab_in(&mut visual);
     press(&mut visual, "down");
     assert_eq!(expanded(&mut visual), Some(true));
+}
+
+#[test]
+fn dropdown_reopen_gets_a_fresh_menu() {
+    greece_ui::i18n::register_ftl("en-US", include_str!("../locales/en-US/select.ftl"))
+        .expect("select.ftl parses");
+    let mut cx = TestAppContext::single();
+    let chosen = Rc::new(Cell::new(None));
+    let (view, mut visual) = cx.add_window_view({
+        let chosen = chosen.clone();
+        move |_, cx| DropdownHost {
+            chosen,
+            focus: Some(cx.focus_handle().tab_stop(true)),
+        }
+    });
+    settle(&mut visual);
+    let handle = visual.update(|_, cx| view.read(cx).focus.clone().expect("handle"));
+    focus(&mut visual, &handle);
+    // First opening: the active row ends on the second option.
+    press(&mut visual, "down");
+    press(&mut visual, "down down enter");
+    assert_eq!(chosen.get(), Some(1));
+    // Reopened at once, without waiting out the close fade: the menu starts over
+    // (no active row), so one Down lands on the first option, not the third.
+    press(&mut visual, "down");
+    assert_eq!(expanded(&mut visual), Some(true));
+    press(&mut visual, "down enter");
+    assert_eq!(chosen.get(), Some(0));
+}
+
+#[test]
+fn dropdown_opened_by_prop_and_by_default_render_alike() {
+    use greece_ui::blocks::Overlay as _;
+    let render = |controlled: bool| {
+        let mut cx = TestAppContext::single();
+        let (_, mut visual) = cx.add_window_view(move |_, _| OpenHost { controlled });
+        settle(&mut visual);
+        let t = tree(&mut visual);
+        assert_eq!(t.find_by_author_id("size").expect("node").is_expanded(), Some(true));
+        t.summary()
+    };
+
+    struct OpenHost {
+        controlled: bool,
+    }
+    impl Render for OpenHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let dropdown = Dropdown::new("size", Some(0))
+                .label(Msg::literal("Size"))
+                .option(Msg::literal("Small"))
+                .option(Msg::literal("Large"));
+            let dropdown = if self.controlled {
+                dropdown.open(true)
+            } else {
+                dropdown.default_open(true)
+            };
+            div().w(px(300.0)).h(px(300.0)).child(dropdown)
+        }
+    }
+    assert_eq!(render(true), render(false));
 }
 
 // --------------------------------------------------------------- Slider

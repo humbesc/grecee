@@ -3,6 +3,7 @@
 use gpui::{
     Context, IntoElement, ParentElement, Render, Role, Styled, TestAppContext, Window, div, px,
 };
+use greece_ui::blocks::Pressable as _;
 use greece_ui::{
     Card, Fact, InfoCard, Msg, NavBar, NavBarItem, PageDots, SidePanel, Tab, TabBar, Tabs,
     a11y_lint, a11y_tree,

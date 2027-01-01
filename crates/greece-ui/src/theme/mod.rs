@@ -11,6 +11,7 @@
 
 mod layers;
 mod metrics;
+mod motion;
 mod overrides;
 mod tokens;
 
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, Global};
 
 pub use layers::Layers;
+pub use motion::{Effects, Ease, Intent, LoopShape, LoopSpec, Motion, MotionTheme, SpringSpec};
 pub use metrics::{MAX_SCALE, MIN_SCALE, Metrics, MotionDurations, Rounding, RowSize};
 pub use tokens::{DARK_THEME, LIGHT_THEME, Theme, ThemeOverrides};
 

@@ -13,13 +13,16 @@
 use gpui::prelude::*;
 use gpui::{ClickEvent, ElementId, FocusHandle, Hsla, Pixels, Window};
 
-use super::button::{Button, ButtonSize, ButtonVariant};
+use super::button::{Button, ButtonVariant};
+use crate::Block;
+use crate::blocks::{Frame, Size};
 use crate::components::{IconSource, StateStyle};
 use crate::msg::Msg;
 
 /// A button whose visible content is one icon and whose accessible name is
 /// supplied by the caller.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Pressable, via = button)]
 pub struct IconButton {
     button: Button,
 }
@@ -62,8 +65,8 @@ impl IconButton {
     }
 
     /// Sets the control size.
-    pub fn control_size(mut self, size: ButtonSize) -> Self {
-        self.button = self.button.size(size);
+    pub fn control_size(mut self, size: Size) -> Self {
+        self.button = Frame::size(self.button, size);
         self
     }
 

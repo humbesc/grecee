@@ -2,7 +2,11 @@
 //!
 //! This crate intentionally does not depend on `greece-core`.
 
+// Lets `#[derive(Block)]` name `::greece_ui::..` inside this crate.
+extern crate self as greece_ui;
+
 pub mod a11y;
+pub mod blocks;
 pub mod components;
 pub mod i18n;
 pub(crate) mod interactive;
@@ -20,6 +24,7 @@ pub use a11y::{
 };
 pub use components::*;
 pub use gpui::{Refineable, StyleRefinement, Styled};
+pub use greece_macros::Block;
 pub use i18n::{I18n, I18nError};
 pub use msg::{Msg, MsgArgs};
 #[cfg(feature = "test-support")]

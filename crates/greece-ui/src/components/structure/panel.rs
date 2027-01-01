@@ -32,7 +32,7 @@ use gpui::{
 
 use super::child_id;
 use crate::msg::Msg;
-use crate::surface::ResizeHandleStyle;
+use crate::blocks::visual::{GripAxis, GripEdge, ResizeGrip};
 use crate::theme::{Theme, ThemeContextExt as _};
 
 /// Which window edge the panel sits against.
@@ -195,50 +195,24 @@ impl RenderOnce for SidePanel {
     }
 }
 
-/// The resize grip on the edge facing the content. Drawn with
-/// [`ResizeHandleStyle`], like the shell's region handles: a transparent hit
-/// area with a thin line. Hover only changes the pointer to a resize cursor;
-/// keyboard focus fills the hit area so the focused grip can be seen. The
-/// line sits on the panel's edge and is the panel's only border on that side.
+/// The resize grip on the edge facing the content: the [`ResizeGrip`] block.
+/// The line sits on the panel's edge and is the panel's only border on that side.
 fn grip_element(id: &ElementId, side: PanelSide, theme: &Theme) -> Stateful<Div> {
-    let metrics = &theme.metrics;
-    let style = ResizeHandleStyle::from_theme(theme);
-    let line = div()
-        .flex_none()
-        .w(style.line_width)
-        .h_full()
-        .bg(style.line);
-    let grip = div()
-        .id(child_id(id, "grip"))
-        .accessibility_id(child_id(id, "grip").to_string())
-        .role(Role::Splitter)
-        .aria_label(Msg::key("greece-panel-resize").resolve())
-        .focusable()
-        .tab_stop(true)
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .w(px(metrics.scrollbar_hit_width))
-        .flex()
-        .flex_row()
-        .cursor_col_resize()
-        .occlude()
-        .focus_visible(|s| s.bg(theme.border_focused))
-        .child(line);
-    match side {
+    let grip_id = child_id(id, "grip");
+    let edge = match side {
         // The line stays on the outer edge of the hit area, where the border was.
-        PanelSide::Left => grip.right_0().justify_end(),
-        PanelSide::Right => grip.left_0().justify_start(),
-    }
+        PanelSide::Left => GripEdge::End,
+        PanelSide::Right => GripEdge::Start,
+    };
+    ResizeGrip::new(grip_id.clone(), Msg::key("greece-panel-resize"))
+        .axis(GripAxis::Horizontal)
+        .edge(edge)
+        .element(theme)
+        .accessibility_id(grip_id.to_string())
 }
 
 /// The panel landmark with its fill. Its edge line comes from the grip.
-fn frame(
-    id: &ElementId,
-    width: Pixels,
-    label: SharedString,
-    theme: &Theme,
-) -> Stateful<Div> {
+fn frame(id: &ElementId, width: Pixels, label: SharedString, theme: &Theme) -> Stateful<Div> {
     div()
         .id(id.clone())
         .accessibility_id(id.to_string())

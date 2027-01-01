@@ -22,7 +22,7 @@ pub use card::Card;
 pub use container::Container;
 pub use info_card::{Fact, InfoCard};
 pub use nav_bar::{NavBar, NavBarGroup, NavBarItem, nav_bar};
-pub use option_card::OptionCard;
+pub use option_card::{OptionCard, OptionCardGroup};
 pub use page_dots::PageDots;
 pub use panel::{PanelSide, SidePanel};
 pub use separator::{Separator, separator};

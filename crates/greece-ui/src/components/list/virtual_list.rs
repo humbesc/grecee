@@ -22,11 +22,14 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, ListAlignment, ListOffset, ListState, Pixels,
-    SharedString, Window, div, list, px,
+    AnyElement, App, ElementId, FocusHandle, ListAlignment, ListOffset, ListState, Modifiers,
+    Pixels, SharedString, Window, div, list, px,
 };
 
+
 use crate::a11y::{list_container, list_item};
+use crate::blocks::visual::FocusRing;
+use crate::blocks::{Axis, KeyIntent, TextDir};
 use crate::components::scroll::ScrollKey;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -125,9 +128,19 @@ enum ScrollTarget {
     End,
 }
 
-/// The list key for a GPUI key name. The space bar is not a list key here.
-fn list_key(name: &str) -> Option<ScrollKey> {
-    ScrollKey::vertical(name).filter(|_| name != "space")
+/// The list key for a GPUI key name and modifiers. The space bar is not a list key here.
+fn list_key(name: &str, mods: Modifiers, dir: TextDir) -> Option<ScrollKey> {
+    Some(
+        match KeyIntent::from_key(name, mods, Axis::Vertical, dir)? {
+            KeyIntent::Prev => ScrollKey::LineBack,
+            KeyIntent::Next => ScrollKey::LineForward,
+            KeyIntent::PagePrev => ScrollKey::PageBack,
+            KeyIntent::PageNext => ScrollKey::PageForward,
+            KeyIntent::First => ScrollKey::Start,
+            KeyIntent::Last => ScrollKey::End,
+            _ => return None,
+        },
+    )
 }
 
 /// Where `key` moves a list. One page is the viewport height minus one row,
@@ -220,15 +233,17 @@ impl RenderOnce for VirtualList {
         let mut root = list_container(div(), self.id, self.label.resolve(), count)
             .size_full()
             .overflow_hidden()
-            .focus_visible(|style| style.border_color(theme.focus_ring))
-            .border(px(theme.metrics.border_width))
-            .border_color(gpui::transparent_black())
             .on_key_down(move |event, _window, cx| {
-                if let Some(key) = list_key(&event.keystroke.key) {
+                if let Some(key) = list_key(
+                    &event.keystroke.key,
+                    event.keystroke.modifiers,
+                    TextDir::locale(),
+                ) {
                     state.apply(key);
                     cx.stop_propagation();
                 }
             });
+        root = FocusRing::apply(root, theme);
         root = match &self.focus_handle {
             Some(handle) => root.track_focus(handle),
             None => root.focusable().tab_stop(true),
@@ -245,14 +260,23 @@ mod tests {
     fn keys_map_to_scroll_targets() {
         let row = px(20.0);
         let viewport = px(200.0);
-        let of = |name| target(list_key(name).unwrap(), viewport, row);
+        let of = |name| {
+            target(
+                list_key(name, Modifiers::default(), TextDir::Ltr).unwrap(),
+                viewport,
+                row,
+            )
+        };
         assert_eq!(of("down"), ScrollTarget::By(row));
         assert_eq!(of("up"), ScrollTarget::By(-row));
         assert_eq!(of("pagedown"), ScrollTarget::By(px(180.0)));
         assert_eq!(of("home"), ScrollTarget::Start);
         assert_eq!(of("end"), ScrollTarget::End);
-        assert_eq!(list_key("x"), None);
-        assert_eq!(list_key("space"), None);
+        let k = |n| list_key(n, Modifiers::default(), TextDir::Ltr);
+        assert_eq!(k("x"), None);
+        assert_eq!(k("space"), None);
+        // Left and Right are not vertical keys, in either direction.
+        assert_eq!(list_key("left", Modifiers::default(), TextDir::Rtl), None);
     }
 
     #[test]

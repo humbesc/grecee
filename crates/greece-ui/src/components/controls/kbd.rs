@@ -4,7 +4,7 @@
 //! and announce it as text. Names of common keys are messages, so they
 //! follow the locale. Any other key is shown as written, in capitals.
 //!
-//! Layer: `ground` (plan 7.3). Not interactive: no keys, no focus.
+//! Layer: `ground` (plan 7.3), level `Frame` (each key cap is the frame). Not interactive: no keys, no focus.
 //!
 //! ```ignore
 //! Kbd::new("save-key", "Mod+S");                    // Cmd on macOS, else Ctrl
@@ -14,6 +14,8 @@
 use gpui::prelude::*;
 use gpui::{App, ElementId, Role, SharedString, Window, div, px};
 
+use crate::Block;
+use crate::blocks::{Border, FrameData, Layer, Radius, Shape};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -82,8 +84,10 @@ fn parse(shortcut: &str, mac: bool) -> Vec<KeyCap> {
 }
 
 /// A key cap row for a shortcut.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Frame)]
 pub struct Kbd {
+    base: FrameData,
     id: ElementId,
     shortcut: Msg,
 }
@@ -93,6 +97,11 @@ impl Kbd {
     /// A `&'static str` is a message key; use `Msg::literal` for literal text.
     pub fn new(id: impl Into<ElementId>, shortcut: impl Into<Msg>) -> Self {
         Self {
+            base: FrameData {
+                layer: Layer::Ground,
+                shape: Shape::new(Radius::Sm, Border::Hairline),
+                ..FrameData::default()
+            },
             id: id.into(),
             shortcut: shortcut.into(),
         }
@@ -117,17 +126,15 @@ impl RenderOnce for Kbd {
             .items_center()
             .gap(px(metrics.spacing_1))
             .children(names.into_iter().map(|name| {
-                div()
+                // The layer sets the foreground first; the cap's own color wins.
+                self.base
+                    .paint(div(), theme, cx)
                     .flex()
                     .items_center()
                     .justify_center()
                     .min_w(px(metrics.icon_size_lg))
                     .h(px(metrics.icon_size_lg))
                     .px(px(metrics.spacing_1))
-                    .rounded(px(metrics.radius_sm))
-                    .border(px(metrics.border_width))
-                    .border_color(theme.border)
-                    .bg(theme.control_quiet)
                     .text_color(theme.text_secondary)
                     .text_size(px(metrics.font_size_xs))
                     .child(name)

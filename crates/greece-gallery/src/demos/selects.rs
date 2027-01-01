@@ -6,8 +6,9 @@
 //! and a note naming the keys that work. The library strings live in
 //! `select.ftl`, which the shared i18n does not embed yet (see the report).
 
+use greece::blocks::Control as _;
 use greece::gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
-use greece::{Dropdown, MenuButton, Msg, OptionCard, Room, ThemeContextExt as _};
+use greece::{Dropdown, MenuButton, Msg, OptionCard, OptionCardGroup, Room, ThemeContextExt as _};
 
 use crate::catalog::{Entry, Group, Status};
 use crate::frame::{DemoFrame, Note, StateRow, SurfaceStage, WidthProbe};
@@ -174,35 +175,23 @@ fn menu_button(window: &mut Window, cx: &mut App) -> AnyElement {
 
 fn option_card(window: &mut Window, cx: &mut App) -> AnyElement {
     let (live, value) = held(window, cx, "oc-live", Some(0));
-    let cards = |prefix: &'static str| {
-        [
-            "gallery-selects-soft",
-            "gallery-selects-round",
-            "gallery-selects-sharp",
-        ]
-        .into_iter()
-        .enumerate()
-        .map(move |(i, title)| {
-            let live = live.clone();
-            OptionCard::new((prefix, i), title, value == Some(i))
-                .description("gallery-selects-card-hint")
-                .in_set(i + 1, 3)
-                .on_select(move |window, cx| store(&live)(i, window, cx))
-        })
-        .collect::<Vec<_>>()
-    };
-    let mut row = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .gap(px(cx.theme().metrics.spacing_3));
-    for card in cards("oc-live-card") {
-        row = row.child(
-            div()
-                .w(px(cx.theme().metrics.control_height_lg * 4.0))
-                .child(card),
-        );
-    }
+    let group = OptionCardGroup::new("oc-live-group", value)
+        .label(Msg::literal("Corner style"))
+        .on_change(store(&live));
+    let group = [
+        "gallery-selects-soft",
+        "gallery-selects-round",
+        "gallery-selects-sharp",
+    ]
+    .into_iter()
+    .enumerate()
+    .fold(group, |group, (i, title)| {
+        group.card(
+            OptionCard::new(("oc-live-card", i), title, false)
+                .description("gallery-selects-card-hint"),
+        )
+    });
+    let row = div().w_full().child(group);
     let states = StateRow::new()
         .state(
             "gallery-selects-state-selected",

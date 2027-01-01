@@ -19,11 +19,12 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ElementId, Pixels, Point, Role, ScrollHandle, SharedString, Window, div,
-    point, px,
+    AnyElement, App, Axis, ElementId, Pixels, Role, ScrollHandle, SharedString, Window, div,
+    px,
 };
 
-use crate::components::list::edge_fade::{EdgeFade, FadeEdge};
+use crate::blocks::behavior::{page_offset, set_axis};
+use crate::blocks::visual::{EdgeFade, FadeEdge, FocusRing};
 use crate::components::scroll::ScrollKey;
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
@@ -45,27 +46,16 @@ enum Direction {
     Next,
 }
 
-/// The horizontal offset after one page in `direction`, kept inside the
-/// scrollable range. `offset` is zero or negative, `max` zero or positive.
-fn paged_offset(offset: Pixels, max: Pixels, viewport: Pixels, direction: Direction) -> Pixels {
-    let page = viewport * PAGE_FRACTION;
-    let target = match direction {
-        Direction::Previous => offset + page,
-        Direction::Next => offset - page,
-    };
-    target.clamp(-max, Pixels::ZERO)
-}
-
 /// Moves the handle one page.
 fn page(handle: &ScrollHandle, direction: Direction) {
-    let offset: Point<Pixels> = handle.offset();
-    let x = paged_offset(
-        offset.x,
+    let x = page_offset(
+        handle.offset().x,
         handle.max_offset().x,
         handle.bounds().size.width,
-        direction,
+        direction == Direction::Next,
+        PAGE_FRACTION,
     );
-    handle.set_offset(point(x, offset.y));
+    set_axis(handle, Axis::Horizontal, -x);
 }
 
 /// A row of items with previous and next buttons.
@@ -235,7 +225,6 @@ impl RenderOnce for NavButton {
         };
         let hover = theme.row_hover;
         let pressed = theme.row_active;
-        let focus = theme.focus_ring;
         let disabled = self.disabled;
         let on_press = self.on_press;
 
@@ -247,8 +236,6 @@ impl RenderOnce for NavButton {
                 .justify_center()
                 .size(size)
                 .rounded(px(metrics.radius_full))
-                .border(px(metrics.border_width))
-                .border_color(gpui::transparent_black())
                 .text_size(px(metrics.font_size_lg))
                 .text_color(color)
                 .child(self.glyph),
@@ -260,8 +247,8 @@ impl RenderOnce for NavButton {
                 focus: None,
                 focusable: true,
             },
-        )
-        .focus_visible(move |style| style.border_color(focus));
+        );
+        button = FocusRing::apply(button, theme);
         if !disabled {
             button = button
                 .cursor_pointer()
@@ -270,44 +257,5 @@ impl RenderOnce for NavButton {
                 .on_click(move |_, window, cx| on_press(window, cx));
         }
         button
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn next_moves_a_page_and_stops_at_the_end() {
-        let (max, view) = (px(1000.0), px(500.0));
-        assert_eq!(
-            paged_offset(px(0.0), max, view, Direction::Next),
-            px(-400.0)
-        );
-        assert_eq!(
-            paged_offset(px(-800.0), max, view, Direction::Next),
-            px(-1000.0)
-        );
-    }
-
-    #[test]
-    fn previous_moves_a_page_and_stops_at_the_start() {
-        let (max, view) = (px(1000.0), px(500.0));
-        assert_eq!(
-            paged_offset(px(-600.0), max, view, Direction::Previous),
-            px(-200.0)
-        );
-        assert_eq!(
-            paged_offset(px(-100.0), max, view, Direction::Previous),
-            px(0.0)
-        );
-    }
-
-    #[test]
-    fn a_row_that_fits_does_not_move() {
-        assert_eq!(
-            paged_offset(px(0.0), px(0.0), px(500.0), Direction::Next),
-            px(0.0)
-        );
     }
 }

@@ -23,12 +23,15 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, ElementId, MouseButton, Pixels, Point, Window, anchored, canvas,
-    deferred, div, point,
+    AnyElement, App, ElementId, MouseButton, Pixels, Point, Window, anchored, deferred, div, point,
 };
-use std::cell::Cell;
 
 use super::menu::{Menu, MenuEntry, MenuItem};
+use super::Placement;
+use crate::blocks::behavior::{BoundsProbe, Dismiss};
+use crate::blocks::levels::{FocusClaim, Host, OverlayData};
+use crate::blocks::{Scope, Slot};
+use crate::blocks::visual::Layer;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -112,108 +115,99 @@ fn is_menu_key(key: &str, shift: bool) -> bool {
     key == "menu" || (shift && key == "f10")
 }
 
-#[derive(Default)]
-struct PopupState {
-    at: Option<Point<Pixels>>,
-    bounds: Rc<Cell<Bounds<Pixels>>>,
+/// The host adds the placement gap to a window point; start that far before
+/// the wanted origin so the menu lands exactly on it.
+fn host_point(origin: Point<Pixels>, gap: Pixels) -> Point<Pixels> {
+    point(origin.x, origin.y - gap)
 }
 
 impl RenderOnce for Popup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state((self.id.clone(), "popup-state"), cx, |_, _| {
-            PopupState::default()
-        });
+        let Self { id, target, entries, label, on_close, close_on_leave } = self;
         let gap = gpui::px(cx.theme().metrics.spacing_1);
-        let (at, bounds) = {
-            let s = state.read(cx);
-            (s.at, s.bounds.clone())
-        };
-        let capture = bounds.clone();
-        let (down, keys, close_state) = (state.clone(), state.clone(), state.clone());
-        let on_close = self.on_close.clone();
+        let scope = Scope::new(&id);
+        let at_cell = scope.slot(Slot::Part("popup-at"), window, cx, |_, _| None::<Point<Pixels>>);
+        let probe = BoundsProbe::new();
 
-        let mut root = div()
-            .id(self.id.clone())
+        let mut overlay = OverlayData::new(id.clone());
+        // Menu owns Escape and picks, the shield below owns outside clicks.
+        overlay.dismiss = Dismiss { escape: false, outside: false, scrim: false, exclude: None };
+        overlay.focus = FocusClaim::FirstItem;
+        overlay.surface = Layer::Clear;
+        let at = *at_cell.read(cx);
+        overlay.host = Host::Anchored { placement: Placement::BottomStart, at };
+        let handle = overlay.state(window, cx);
+
+        let (down, keys, close_at) = (at_cell.clone(), at_cell, handle.clone());
+        let bounds = probe.clone();
+        let (open_down, open_keys) = (handle.clone(), handle.clone());
+        let trigger = div()
             .relative()
-            .child(
-                canvas(move |b, _, _| capture.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
-            )
+            .child(probe.element())
             .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                let at = origin(event.position, gap);
-                down.update(cx, |s, _| s.at = Some(at));
+                let at = host_point(origin(event.position, gap), gap);
+                down.update(cx, |s, _| *s = Some(at));
+                open_down.open(cx);
                 window.refresh();
             })
             .on_key_down(move |event, window, cx| {
                 let k = &event.keystroke;
                 if is_menu_key(&k.key, k.modifiers.shift) {
                     let b = bounds.get();
-                    let at = point(b.origin.x, b.origin.y + b.size.height);
-                    keys.update(cx, |s, _| s.at = Some(at));
+                    let at = host_point(point(b.origin.x, b.origin.y + b.size.height), gap);
+                    keys.update(cx, |s, _| *s = Some(at));
+                    open_keys.open(cx);
                     cx.stop_propagation();
                     window.refresh();
                 }
             })
-            .children(self.target);
+            .children(target);
 
-        if let Some(at) = at {
-            let close = {
-                let close_state = close_state.clone();
-                move |window: &mut Window, cx: &mut App| {
-                    close_state.update(cx, |s, _| s.at = None);
-                    if let Some(on_close) = &on_close {
-                        on_close(window, cx);
-                    }
-                    window.refresh();
-                }
-            };
-            let (menu_close, shield_close) = (close.clone(), close);
-            let mut menu = Menu::new((self.id.clone(), "menu"))
-                .autofocus(true)
-                .close_on_leave(self.close_on_leave)
-                // The shield below already closes on an outside click.
-                .close_on_outside_click(false)
-                .occlude(true)
-                .on_close(menu_close);
-            if let Some(label) = self.label {
-                menu = menu.aria_label(label);
+        let close = move |window: &mut Window, cx: &mut App| {
+            close_at.close(cx);
+            if let Some(on_close) = &on_close {
+                on_close(window, cx);
             }
-            for entry in self.entries {
-                menu = menu.entry(entry);
-            }
+            window.refresh();
+        };
+        let (menu_close, shield_close) = (close.clone(), close);
+        let mut menu = Menu::new((id.clone(), "menu"))
+            .autofocus(true)
+            .close_on_leave(close_on_leave)
+            // The shield below already closes on an outside click.
+            .close_on_outside_click(false)
+            .occlude(true)
+            .on_close(menu_close);
+        if let Some(label) = label {
+            menu = menu.aria_label(label);
+        }
+        for entry in entries {
+            menu = menu.entry(entry);
+        }
+        let trigger = if handle.is_open(cx) {
             // While the popup is open, a transparent layer over the whole
             // window takes the wheel and clicks, so nothing behind it scrolls
             // away from under the anchored menu (`occlude` also hides the
             // scroll areas behind it from the hit test). Any click on it,
-            // which is any click outside the menu, closes the popup.
+            // which is any click outside the menu, closes the popup. It is
+            // drawn before the surface, so the menu stays above it.
             let size = window.viewport_size();
-            root = root.child(
-                deferred(
-                    anchored().position(point(Pixels::ZERO, Pixels::ZERO)).child(
-                        div()
-                            .id((self.id.clone(), "shield"))
-                            .w(size.width)
-                            .h(size.height)
-                            .occlude()
-                            .on_scroll(|_, _, cx| cx.stop_propagation())
-                            .on_any_mouse_down(move |_, window, cx| {
-                                cx.stop_propagation();
-                                shield_close(window, cx)
-                            }),
-                    ),
-                )
-                .with_priority(1),
-            );
-            root = root.child(deferred(
-                anchored()
-                    .position(at)
-                    .snap_to_window_with_margin(gpui::px(cx.theme().metrics.spacing_2))
-                    .child(menu),
-            )
-            .with_priority(2));
-        }
-        root
+            trigger.child(deferred(anchored().position(point(Pixels::ZERO, Pixels::ZERO)).child(
+                div()
+                    .id((id.clone(), "shield"))
+                    .w(size.width)
+                    .h(size.height)
+                    .occlude()
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
+                    .on_any_mouse_down(move |_, window, cx| {
+                        cx.stop_propagation();
+                        shield_close(window, cx)
+                    }),
+            )))
+        } else {
+            trigger
+        };
+        overlay.host(Some(trigger.into_any_element()), menu.into_any_element(), window, cx)
     }
 }
 

@@ -7,10 +7,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{App, Bounds, Entity, Pixels, Role, Toggled, canvas, div, px, relative};
+use gpui::{App, Bounds, Entity, Pixels, Role, StyleRefinement, Window, canvas, div, px, relative};
 
 use super::{Callback, Menu, MenuItem, MenuState, Slot, after, check_leave, leave_delay, pick};
+use crate::blocks::levels::TabStop;
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
 use crate::components::Icon;
+use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
 /// Shown in the gutter of a checked row. A glyph, not text, so it is not translated.
@@ -36,10 +40,15 @@ pub(super) struct RowCtx<'a> {
 }
 
 /// One row, with its open submenu beside it.
-pub(super) fn item_row(ctx: &RowCtx, item: MenuItem, cx: &mut App) -> impl IntoElement {
+pub(super) fn item_row(
+    ctx: &RowCtx,
+    item: MenuItem,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let theme = cx.theme().clone();
     let color = row_color(&item, &theme);
-    let mut wrapper = div().relative().child(row_body(ctx, &item, color, &theme));
+    let mut wrapper = div().relative().child(row_body(ctx, &item, color, &theme, window, cx));
     if ctx.sub_open {
         wrapper = wrapper.child(submenu(ctx, item, &theme, cx));
     }
@@ -72,8 +81,15 @@ fn gutter(item: &MenuItem, color: gpui::Hsla, theme: &Theme) -> gpui::Div {
         })
 }
 
-/// The row itself: look, ARIA state, hover and click.
-fn row_body(ctx: &RowCtx, item: &MenuItem, color: gpui::Hsla, theme: &Theme) -> impl IntoElement {
+/// The row itself: a `Row` level with the menu's own cells, ARIA state, hover and click.
+fn row_body(
+    ctx: &RowCtx,
+    item: &MenuItem,
+    color: gpui::Hsla,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let metrics = &theme.metrics;
     let label = item.label.resolve();
     let role = if item.checked.is_some() {
@@ -81,54 +97,62 @@ fn row_body(ctx: &RowCtx, item: &MenuItem, color: gpui::Hsla, theme: &Theme) -> 
     } else {
         Role::MenuItem
     };
-    let mut row = div()
-        .id((item.id.clone(), "row"))
-        .accessibility_id(item.id.to_string())
-        .role(role)
-        .aria_label(label.clone())
-        .aria_position_in_set(ctx.position.0)
-        .aria_size_of_set(ctx.position.1)
+    // The row is a Control part: one hover listener, merged by `wire` (D13). It is not
+    // focusable, the menu keeps focus and names the active row.
+    let mut control = ControlData::new(item.id.clone(), role);
+    control.name = Some(Msg::literal(label.clone()));
+    control.disabled = item.disabled;
+    control.tab_stop = TabStop::Skip;
+    control.ring = false;
+    control.frame.layer = Layer::Clear;
+    control.frame.shape = Shape::new(Radius::Sm, Border::None);
+    wire_hover(&mut control, ctx, item.disabled, leave_delay(theme));
+    // The menu paints its own active fill (`row_hover` on the active row), so the
+    // Row tint stays off (`tint = false`) and the look is unchanged.
+    let mut look = StyleRefinement::default()
         .relative()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(metrics.spacing_2))
         .h(px(metrics.row_height_sm))
         .px(px(metrics.spacing_2))
-        .rounded(px(metrics.radius_sm))
-        .text_color(color)
-        .when(ctx.active && !item.disabled, |this| {
-            this.bg(theme.row_hover)
-        })
-        .child(record_bounds(ctx))
-        .child(gutter(item, color, theme))
-        .child(div().flex_1().truncate().child(label));
-    if let Some(checked) = item.checked {
-        row = row.aria_toggled(if checked {
-            Toggled::True
-        } else {
-            Toggled::False
-        });
+        .gap(px(metrics.spacing_2))
+        .text_color(color);
+    if ctx.active && !item.disabled {
+        look = look.bg(theme.row_hover);
     }
-    if item.disabled {
-        row = row.aria_disabled(true);
-    }
-    if item.has_submenu() {
-        row = row.aria_expanded(ctx.sub_open);
-    }
+    control.states = StateStyle::new().default(look);
+    let mut cells = vec![
+        record_bounds(ctx).into_any_element(),
+        gutter(item, color, theme).into_any_element(),
+        div().flex_1().truncate().child(label.clone()).into_any_element(),
+    ];
     if let Some(shortcut) = &item.shortcut {
-        row = row.child(
+        cells.push(
             div()
                 .flex_none()
                 .text_size(px(metrics.font_size_sm))
                 .text_color(theme.text_secondary)
-                .child(shortcut.resolve()),
+                .child(shortcut.resolve())
+                .into_any_element(),
         );
     }
     if item.has_submenu() {
-        row = row.child(div().flex_none().child(SUBMENU_MARK));
+        cells.push(div().flex_none().child(SUBMENU_MARK).into_any_element());
     }
-    wire_pointer(row, ctx, item.disabled, leave_delay(theme))
+    let mut data = RowData::new(control, Msg::literal(label));
+    data.tint = false;
+    data.cells = Some(cells);
+    data.position = Some(ctx.position);
+    data.mark = item
+        .checked
+        .map(|on| ChosenMark::for_role(Tri::from(on), role));
+    if item.has_submenu() {
+        data.press.expanded = Some(ctx.sub_open);
+    }
+    let (state, slots, close, ix) = (ctx.state.clone(), ctx.slots.clone(), ctx.on_close.clone(), ctx.ix);
+    data.press.on_click = Some(Rc::new(move |_, window, cx| {
+        pick(&state, &slots, ix, &close, window, cx);
+        window.refresh();
+    }));
+    data.root(window, cx)
 }
 
 /// An invisible layer that records where the row is painted, for pointer tracking.
@@ -149,22 +173,16 @@ fn record_bounds(ctx: &RowCtx) -> impl IntoElement {
 /// Hover moves the active row and closes any other open submenu. On a row
 /// with a submenu it opens that submenu after `metrics.motion.submenu_delay_ms`,
 /// if the row is still hovered then. Leaving the row starts the close check
-/// (see [`close_if_left`]). Click picks it.
-fn wire_pointer(
-    row: gpui::Stateful<gpui::Div>,
-    ctx: &RowCtx,
-    disabled: bool,
-    delay: Duration,
-) -> gpui::Stateful<gpui::Div> {
+/// (see [`close_if_left`]). Subscribes to the row's one hover listener.
+fn wire_hover(control: &mut ControlData, ctx: &RowCtx, disabled: bool, delay: Duration) {
     let ix = ctx.ix;
     let opens = !disabled && ctx.slots.get(ix).is_some_and(|s| s.has_submenu);
-    let (hover_state, click_state) = (ctx.state.clone(), ctx.state.clone());
-    let (click_slots, click_close) = (ctx.slots.clone(), ctx.on_close.clone());
-    row.on_hover(move |hovered, window, cx| {
+    let hover_state = ctx.state.clone();
+    control.hover.push(Rc::new(move |hovered, window, cx| {
         if disabled {
             return;
         }
-        if !*hovered {
+        if !hovered {
             hover_state.update(cx, |s, _| {
                 if s.row_hover == Some(ix) {
                     s.row_hover = None;
@@ -175,8 +193,8 @@ fn wire_pointer(
             }
             return;
         }
-        let generation = hover_state.update(cx, |s, cx| {
-            s.hover_gen += 1;
+        hover_state.update(cx, |s, cx| {
+            s.hover_open.cancel();
             s.active = Some(ix);
             s.row_hover = Some(ix);
             if s.open_sub != Some(ix) {
@@ -185,28 +203,23 @@ fn wire_pointer(
                 s.sub_hovered = false;
             }
             cx.notify();
-            s.hover_gen
         });
         window.refresh();
         if opens {
             let state = hover_state.clone();
-            after(delay, window, cx, move |window, cx| {
+            let open = state.read(cx).hover_open.clone();
+            open.start(delay, cx, move |cx| {
                 state.update(cx, |s, cx| {
-                    let still_here = s.hover_gen == generation && s.row_hover == Some(ix);
-                    if still_here && s.open_sub.is_none() {
+                    if s.row_hover == Some(ix) && s.open_sub.is_none() {
                         s.open_sub = Some(ix);
                         s.sub_by_hover = true;
                         cx.notify();
                     }
                 });
-                window.refresh();
+                cx.refresh_windows();
             });
         }
-    })
-    .on_click(move |_, window, cx| {
-        pick(&click_state, &click_slots, ix, &click_close, window, cx);
-        window.refresh();
-    })
+    }));
 }
 
 /// After `delay`, closes row `ix`'s submenu when neither the row nor the

@@ -14,9 +14,10 @@
 //! Depends on `overlay` (`Menu`, `Popover`) for the "More" menu, through their
 //! public items only. That edge is not drawn in plan 11.5.
 //!
-//! Keyboard (WAI-ARIA tabs, automatic activation): Left and Right choose the
-//! previous or next enabled tab and move focus to it, without wrapping.
-//! Tab enters and leaves the strip. Enter and Space activate a focused tab.
+//! Keyboard (WAI-ARIA tabs, automatic activation): the strip is one tab stop
+//! (a [`Roving`] set). Left and Right (swapped in right-to-left locales) and
+//! Home and End choose an enabled tab and move focus to it, without wrapping.
+//! Tab leaves the strip. Enter and Space activate a focused tab.
 //!
 //! ```ignore
 //! Tabs::new("view")
@@ -31,16 +32,25 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Div, ElementId, Role, SharedString, Stateful, StyleRefinement, Window, div,
-    px, transparent_black,
+    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, KeyDownEvent, Role, SharedString,
+    Stateful, StyleRefinement, Window, div, px, transparent_black,
 };
 
+use crate::blocks::behavior::TabStop;
+use crate::blocks::prelude::*;
 use crate::components::overlay::{Menu, MenuItem, Placement, Popover, Popovers};
 use crate::components::structure::child_id;
-use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive};
+use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
+
+/// The tabs drawn in the strip when `chosen` must stay visible.
+fn visible(count: usize, chosen: usize, max: Option<usize>) -> std::ops::Range<usize> {
+    match max {
+        Some(max) => crate::blocks::window(count, chosen, max, WindowMode::KeepChosen),
+        None => 0..count,
+    }
+}
 
 /// How the strip draws the chosen tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,33 +88,6 @@ impl Tab {
 }
 
 type Change = Rc<dyn Fn(usize, &mut Window, &mut App)>;
-
-/// The next enabled tab from `from` in direction `dir` (-1 or 1), without wrapping.
-fn step(disabled: &[bool], from: usize, dir: isize) -> Option<usize> {
-    let mut at = from as isize + dir;
-    while at >= 0 && (at as usize) < disabled.len() {
-        if !disabled[at as usize] {
-            return Some(at as usize);
-        }
-        at += dir;
-    }
-    None
-}
-
-/// Splits `count` tabs into the indexes kept in the strip and the indexes in
-/// the menu. The chosen tab always stays in the strip.
-fn split(count: usize, selected: usize, max: usize) -> (Vec<usize>, Vec<usize>) {
-    let max = max.max(1);
-    if count <= max {
-        return ((0..count).collect(), Vec::new());
-    }
-    let mut shown: Vec<usize> = (0..max).collect();
-    if selected >= max {
-        shown[max - 1] = selected;
-    }
-    let rest = (0..count).filter(|i| !shown.contains(i)).collect();
-    (shown, rest)
-}
 
 /// The strip of tab buttons.
 #[derive(IntoElement)]
@@ -172,48 +155,36 @@ impl TabBar {
         &self,
         index: usize,
         position: usize,
-        window_cx: &App,
-        disabled_flags: &Rc<Vec<bool>>,
+        handle: FocusHandle,
+        window: &mut Window,
+        cx: &mut App,
     ) -> AnyElement {
-        let theme = window_cx.theme();
-        let metrics = &theme.metrics;
+        let theme = &cx.theme().clone();
         let tab = &self.tabs[index];
         let selected = index == self.selected;
         let disabled = tab.disabled;
         let segmented = self.style == TabStyle::Segmented;
         let style = tab_style(theme, selected, segmented);
-        let label = tab.label.resolve();
-        let mut element = interactive(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .cursor_pointer(),
-            Interaction {
-                id: child_id(&self.id, tab.id.clone()),
-                role: Role::Tab,
-                label: label.clone(),
-                disabled,
-                focus: None,
-                focusable: true,
-            },
-        )
-        .aria_selected(selected)
-        .aria_position_in_set(position + 1)
-        .aria_size_of_set(self.tabs.len())
-        .focus_visible(|s| s.border_color(theme.border_focused));
-        element = apply_state_style(element, &style, disabled);
-        if !segmented && selected {
-            element = element
-                .border_b(px(metrics.border_width * 2.0))
-                .border_color(theme.accent)
-                .rounded(px(metrics.spacing_0));
-        }
+        let mut control = ControlData::new(child_id(&self.id, tab.id.clone()), Role::Tab);
+        control.disabled = disabled;
+        control.focus = Some(handle);
+        control.states = style;
+        let mut data = RowData::new(control, tab.label.clone());
+        data.mark = Some(ChosenMark {
+            state: Tri::from(selected),
+            semantics: Semantics::Select,
+        });
+        data.position = Some((position + 1, self.tabs.len()));
+        let element = div().flex_none();
         if !disabled && let Some(on_change) = self.on_change.clone() {
-            element = with_tab_input(element, index, on_change, disabled_flags.clone());
+            let click = on_change;
+            data.press.on_click =
+                Some(Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    click(index, window, cx)
+                }));
         }
-        element.child(label).into_any_element()
+        let row = data.root(window, cx);
+        element.child(row).into_any_element()
     }
 
     /// The "More" menu holding the tabs that do not fit in the strip.
@@ -238,6 +209,7 @@ impl TabBar {
 fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     let metrics = &theme.metrics;
     let mut base = StyleRefinement::default()
+        .bg(transparent_black())
         .px(px(metrics.spacing_3))
         .h(px(metrics.control_height_md))
         .text_size(px(metrics.font_size_md))
@@ -252,6 +224,12 @@ fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     if selected && segmented {
         base = base.bg(theme.surface).border_color(theme.border);
     }
+    if selected && !segmented {
+        base = base
+            .border_b(px(metrics.border_width * 2.0))
+            .border_color(theme.accent)
+            .rounded(px(metrics.spacing_0));
+    }
     let mut style = StateStyle::new()
         .default(base)
         .disabled(StyleRefinement::default().text_color(theme.text_disabled));
@@ -263,60 +241,37 @@ fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     style
 }
 
-/// Click picks the tab; Left and Right pick the neighbor and move focus.
-fn with_tab_input<E: StatefulInteractiveElement>(
-    element: E,
-    index: usize,
-    on_change: Change,
-    flags: Rc<Vec<bool>>,
-) -> E {
-    let click = on_change.clone();
-    element
-        .on_click(move |_, window, cx| click(index, window, cx))
-        .on_key_down(move |event, window, cx| {
-            let dir = match event.keystroke.key.as_str() {
-                "left" => -1,
-                "right" => 1,
-                _ => return,
-            };
-            if let Some(next) = step(&flags, index, dir) {
-                on_change(next, window, cx);
-                if dir < 0 {
-                    window.focus_prev(cx);
-                } else {
-                    window.focus_next(cx);
-                }
-                cx.stop_propagation();
-            }
-        })
-}
-
 /// The "…" button that opens the More menu.
-fn more_trigger(theme: &Theme, more_id: &ElementId, popovers: &Popovers) -> impl IntoElement {
+fn more_trigger(
+    theme: &Theme,
+    more_id: &ElementId,
+    popovers: &Popovers,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let metrics = &theme.metrics;
     let (toggle, toggle_id) = (popovers.clone(), more_id.clone());
-    interactive(
-        div()
-            .flex()
-            .items_center()
-            .px(px(metrics.spacing_3))
-            .h(px(metrics.control_height_md))
-            .text_size(px(metrics.font_size_md))
-            .text_color(theme.text_secondary)
-            .rounded(px(metrics.radius_sm))
-            .cursor_pointer()
-            .hover(|s| s.bg(theme.row_hover))
-            .child("…"),
-        Interaction {
-            id: child_id(more_id, "button"),
-            role: Role::Button,
-            label: Msg::key("greece-tabs-more").resolve(),
-            disabled: false,
-            focus: None,
-            focusable: true,
-        },
-    )
-    .on_click(move |_, window, _| toggle.toggle(toggle_id.clone(), window))
+    let mut control = ControlData::new(child_id(more_id, "button"), Role::Button);
+    control.name = Some(Msg::key("greece-tabs-more"));
+    control.frame.shape = Shape::new(Radius::Sm, Border::None);
+    control.states = StateStyle::new()
+        .default(
+            StyleRefinement::default()
+                .bg(transparent_black())
+                .text_color(theme.text_secondary),
+        )
+        .hover(StyleRefinement::default().bg(theme.row_hover));
+    let base = div()
+        .flex()
+        .items_center()
+        .px(px(metrics.spacing_3))
+        .h(px(metrics.control_height_md))
+        .text_size(px(metrics.font_size_md))
+        .cursor_pointer()
+        .child("…");
+    control
+        .wire(base, window, cx)
+        .on_click(move |_, window, _| toggle.toggle(toggle_id.clone(), window))
 }
 
 impl RenderOnce for TabBar {
@@ -325,15 +280,60 @@ impl RenderOnce for TabBar {
             .use_keyed_state((self.id.clone(), "more"), cx, |_, _| Popovers::new())
             .read(cx)
             .clone();
-        let theme = cx.theme();
-        let flags = Rc::new(self.tabs.iter().map(|t| t.disabled).collect::<Vec<_>>());
-        let (shown, rest) = match self.max_visible {
-            Some(max) => split(self.tabs.len(), self.selected, max),
-            None => ((0..self.tabs.len()).collect(), Vec::new()),
+        let theme = &cx.theme().clone();
+        let count = self.tabs.len();
+        let shown = visible(count, self.selected, self.max_visible);
+        let rest: Vec<usize> = (0..count).filter(|i| !shown.contains(i)).collect();
+        // One tab stop: the chosen tab, or the first enabled one.
+        let roving = Roving {
+            id: child_id(&self.id, "roving"),
+            len: shown.len(),
+            axis: Axis::Horizontal,
+            mode: RovingMode::Handles,
+            edge: Edge::Clamp,
+            follow: true,
+            typeahead: false,
         };
+        let state = roving.state(window, cx);
+        let enabled: Vec<bool> = shown.clone().map(|i| !self.tabs[i].disabled).collect();
+        let chosen = self.selected.checked_sub(shown.start);
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            (0..shown.len())
+                .filter_map(|p| state.read(cx).handle(p).cloned())
+                .enumerate()
+                .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == TabStop::Own))
+                .collect(),
+        );
         let mut strip = self.strip(theme);
-        for (position, index) in shown.iter().enumerate() {
-            strip = strip.child(self.tab_element(*index, position, cx, &flags));
+        if let Some(on_change) = self.on_change.clone() {
+            let (handles, roving, max, start) =
+                (handles.clone(), roving.clone(), self.max_visible, shown.start);
+            let disabled: Vec<bool> = self.tabs.iter().map(|t| t.disabled).collect();
+            strip = strip.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let Some(pos) = handles.iter().position(|h| h.is_focused(window)) else {
+                    return;
+                };
+                let enabled: Vec<bool> =
+                    disabled[start..start + handles.len()].iter().map(|d| !d).collect();
+                let Some(target) = roving
+                    .on_key(event, Some(pos), &enabled, TextDir::locale())
+                    .filter(|&t| t != pos)
+                    .map(|t| start + t)
+                else {
+                    return;
+                };
+                // The caller will choose `target`; focus the slot it lands in.
+                let landing = target - visible(disabled.len(), target, max).start;
+                if let Some(handle) = handles.get(landing) {
+                    window.focus(handle, cx);
+                }
+                on_change(target, window, cx);
+                cx.stop_propagation();
+            });
+        }
+        for (position, index) in shown.enumerate() {
+            let handle = handles[position].clone();
+            strip = strip.child(self.tab_element(index, position, handle, window, cx));
         }
         if !rest.is_empty() {
             let more_id = child_id(&self.id, "more");
@@ -342,7 +342,7 @@ impl RenderOnce for TabBar {
                     .group(&popovers)
                     .open(popovers.is_open(&more_id))
                     .placement(Placement::BottomEnd)
-                    .trigger(more_trigger(theme, &more_id, &popovers))
+                    .trigger(more_trigger(theme, &more_id, &popovers, window, cx))
                     .content(self.more_menu(rest, &more_id)),
             );
         }
@@ -458,26 +458,5 @@ impl RenderOnce for Tabs {
             );
         }
         root
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn step_skips_disabled_and_stops_at_the_ends() {
-        let d = [false, true, false];
-        assert_eq!(step(&d, 0, 1), Some(2));
-        assert_eq!(step(&d, 2, -1), Some(0));
-        assert_eq!(step(&d, 0, -1), None);
-        assert_eq!(step(&d, 2, 1), None);
-    }
-
-    #[test]
-    fn split_keeps_the_chosen_tab_in_the_strip() {
-        assert_eq!(split(3, 0, 5), (vec![0, 1, 2], vec![]));
-        assert_eq!(split(6, 1, 3), (vec![0, 1, 2], vec![3, 4, 5]));
-        assert_eq!(split(6, 5, 3), (vec![0, 1, 5], vec![2, 3, 4]));
     }
 }

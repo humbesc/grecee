@@ -10,7 +10,8 @@
 //! Keyboard (WAI-ARIA radio group): Tab enters the group on the selected radio
 //! (or the first enabled one). Down and Right select the next enabled radio,
 //! Up and Left the previous one, wrapping at the ends. Space selects the
-//! focused radio. Disabled radios are skipped.
+//! focused radio. Disabled radios are skipped. In a right-to-left locale Left and
+//! Right swap. Home and End pick the first and last enabled radio.
 //!
 //! ```ignore
 //! RadioGroup::new("size", Some(selected))
@@ -24,11 +25,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px};
+use gpui::{
+    App, ElementId, FocusHandle, KeyDownEvent, Modifiers, Role, StyleRefinement, Window, div, px,
+};
+
 
 use super::toggle::Toggle;
+use crate::Block;
+use crate::blocks::behavior::TabStop as RovingStop;
+use crate::blocks::levels::TabStop;
+use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
-use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -38,7 +45,8 @@ const DOT_RATIO: f32 = 0.5;
 /// A controlled radio button. Use [`RadioGroup`] for the one-of-many rule.
 ///
 /// Clicking an unselected radio calls `on_select`. Clicking a selected one does nothing.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Chosen, via = toggle)]
 pub struct Radio {
     selected: bool,
     toggle: Toggle,
@@ -52,8 +60,6 @@ impl Radio {
             toggle: Toggle::new(id, Role::RadioButton, selected),
         }
     }
-
-    props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
@@ -79,7 +85,7 @@ impl Radio {
 }
 
 impl RenderOnce for Radio {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let selected = self.selected;
@@ -97,7 +103,7 @@ impl RenderOnce for Radio {
                     .border_color(if selected { theme.accent } else { theme.border })
                     .bg(theme.surface),
             )
-            .hover(StyleRefinement::default().border_color(theme.border_focused))
+            .hover(StyleRefinement::default().border_color(theme.border_hover))
             .pressed(StyleRefinement::default().bg(theme.surface_active))
             .disabled(
                 StyleRefinement::default()
@@ -122,6 +128,7 @@ impl RenderOnce for Radio {
                         }),
                 )
             },
+            window,
             cx,
         )
     }
@@ -137,13 +144,12 @@ struct RadioOption {
 }
 
 /// A controlled group of radios, of which at most one is selected.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct RadioGroup {
-    id: ElementId,
+    base: ControlData,
     selected: Option<usize>,
     options: Vec<RadioOption>,
-    label: Option<Msg>,
-    disabled: bool,
     horizontal: bool,
     on_change: Option<OnPick>,
 }
@@ -151,12 +157,16 @@ pub struct RadioGroup {
 impl RadioGroup {
     /// Creates an empty group. `selected` is the index of the chosen option.
     pub fn new(id: impl Into<ElementId>, selected: Option<usize>) -> Self {
+        // The group is a container, not a tab stop: no ring, no focus of its own.
+        let mut base = ControlData::new(id, Role::RadioGroup);
+        base.frame.layer = Layer::Clear;
+        base.ring = false;
+        base.tab_stop = TabStop::Skip;
+        base.frame.shape = Shape::new(Radius::None, Border::None);
         Self {
-            id: id.into(),
+            base,
             selected,
             options: Vec::new(),
-            label: None,
-            disabled: false,
             horizontal: false,
             on_change: None,
         }
@@ -182,13 +192,7 @@ impl RadioGroup {
 
     /// Names the group for assistive technology. Defaults to the id.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Disables every option.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+        self.base.name = Some(label.into());
         self
     }
 
@@ -205,78 +209,45 @@ impl RadioGroup {
     }
 }
 
-/// The index that receives Tab: the selected option if enabled, else the first enabled.
-fn tab_stop_index(selected: Option<usize>, enabled: &[bool]) -> Option<usize> {
-    selected
-        .filter(|&i| enabled.get(i).copied().unwrap_or(false))
-        .or_else(|| enabled.iter().position(|&e| e))
-}
-
-/// The next enabled index after `from`, wrapping, or `None` when no other is enabled.
-fn step_enabled(enabled: &[bool], from: usize, forward: bool) -> Option<usize> {
-    let n = enabled.len();
-    (1..n)
-        .map(|k| {
-            if forward {
-                (from + k) % n
-            } else {
-                (from + n - k) % n
-            }
-        })
-        .find(|&i| enabled[i])
-}
-
-/// `Some(true)` for the keys that move forward, `Some(false)` backward.
-fn key_direction(key: &str) -> Option<bool> {
-    match key {
-        "down" | "right" => Some(true),
-        "up" | "left" => Some(false),
-        _ => None,
-    }
-}
-
-impl RadioGroup {
-    /// One focus handle per option, kept between frames.
-    fn focus_handles(&self, window: &mut Window, cx: &mut App) -> Rc<Vec<FocusHandle>> {
-        Rc::new(
-            (0..self.options.len())
-                .map(|i| {
-                    window
-                        .use_keyed_state((self.id.clone(), format!("focus-{i}")), cx, |_, cx| {
-                            cx.focus_handle()
-                        })
-                        .read(cx)
-                        .clone()
-                })
-                .collect(),
-        )
-    }
-}
-
 impl RenderOnce for RadioGroup {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let spacing = cx.theme().metrics.spacing_2;
         let count = self.options.len();
         let enabled: Rc<Vec<bool>> = Rc::new(
             self.options
                 .iter()
-                .map(|o| !(o.disabled || self.disabled))
+                .map(|o| !(o.disabled || self.base.disabled))
                 .collect(),
         );
-        let handles = self.focus_handles(window, cx);
-        let stop = tab_stop_index(self.selected, &enabled);
-        for (i, handle) in handles.iter().enumerate() {
-            // Roving tab stop: only one radio is reachable with Tab.
-            handle.clone().tab_stop(Some(i) == stop);
-        }
+        // Radios wrap at the ends, skip disabled ones, and the choice follows focus.
+        let roving = Roving {
+            id: ElementId::NamedChild(Arc::new(self.base.id.clone()), "roving".into()),
+            len: count,
+            axis: Axis::Both,
+            mode: RovingMode::Handles,
+            edge: Edge::Wrap,
+            follow: true,
+            typeahead: false,
+        };
+        let state = roving.state(window, cx);
+        // Roving tab stop: only one radio is reachable with Tab. The element
+        // registers the handle's own flag, so keep the updated copies.
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            (0..count)
+                .filter_map(|i| {
+                    let own = roving.tab_stop(i, self.selected, &enabled) == RovingStop::Own;
+                    state.read(cx).handle(i).map(|h| h.clone().tab_stop(own))
+                })
+                .collect(),
+        );
 
         debug_assert!(
-            self.label.is_some(),
+            self.base.name.is_some(),
             "radio group `{}` has no spoken name",
-            self.id
+            self.base.id
         );
-        let name = self.label.as_ref().map(Msg::resolve).unwrap_or_default();
-        let mut root = interactive(
+        let group_id = self.base.id.clone();
+        let mut root = self.base.wire(
             div().flex().gap(px(spacing)).map(|d| {
                 if self.horizontal {
                     d.flex_row()
@@ -284,28 +255,26 @@ impl RenderOnce for RadioGroup {
                     d.flex_col()
                 }
             }),
-            Interaction {
-                id: self.id.clone(),
-                role: Role::RadioGroup,
-                label: name,
-                disabled: self.disabled,
-                focus: None,
-                focusable: false,
-            },
+            window,
+            cx,
         );
 
         if let Some(on_change) = self.on_change.clone() {
             let (selected, enabled, handles) = (self.selected, enabled.clone(), handles.clone());
             root = root.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                let Some(forward) = key_direction(&event.keystroke.key) else {
-                    return;
-                };
                 let current = handles
                     .iter()
                     .position(|h| h.is_focused(window))
                     .or(selected)
                     .unwrap_or(0);
-                if let Some(next) = step_enabled(&enabled, current, forward) {
+                let next = roving.target(
+                    &event.keystroke.key,
+                    Modifiers::default(),
+                    Some(current),
+                    &enabled,
+                    TextDir::locale(),
+                );
+                if let Some(next) = next.filter(|&n| n != current) {
                     window.focus(&handles[next], cx);
                     on_change(next, window, cx);
                     cx.stop_propagation();
@@ -316,7 +285,7 @@ impl RenderOnce for RadioGroup {
         let selected = self.selected;
         root.children(self.options.into_iter().enumerate().map(|(i, option)| {
             let mut radio = Radio::new(
-                ElementId::NamedChild(Arc::new(self.id.clone()), format!("radio-{i}").into()),
+                ElementId::NamedChild(Arc::new(group_id.clone()), format!("radio-{i}").into()),
                 selected == Some(i),
             )
             .label(option.label)
@@ -328,43 +297,5 @@ impl RenderOnce for RadioGroup {
             }
             radio
         }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn step_wraps_and_skips_disabled() {
-        let enabled = [true, false, true, true];
-        assert_eq!(step_enabled(&enabled, 0, true), Some(2));
-        assert_eq!(step_enabled(&enabled, 3, true), Some(0));
-        assert_eq!(step_enabled(&enabled, 0, false), Some(3));
-        assert_eq!(step_enabled(&enabled, 2, false), Some(0));
-    }
-
-    #[test]
-    fn step_finds_nothing_when_alone() {
-        assert_eq!(step_enabled(&[true], 0, true), None);
-        assert_eq!(step_enabled(&[true, false], 0, true), None);
-        assert_eq!(step_enabled(&[], 0, true), None);
-    }
-
-    #[test]
-    fn tab_stop_prefers_selected_enabled() {
-        assert_eq!(tab_stop_index(Some(2), &[true, true, true]), Some(2));
-        assert_eq!(tab_stop_index(Some(1), &[true, false, true]), Some(0));
-        assert_eq!(tab_stop_index(None, &[false, true]), Some(1));
-        assert_eq!(tab_stop_index(None, &[false]), None);
-    }
-
-    #[test]
-    fn arrow_keys_map_to_directions() {
-        assert_eq!(key_direction("down"), Some(true));
-        assert_eq!(key_direction("right"), Some(true));
-        assert_eq!(key_direction("up"), Some(false));
-        assert_eq!(key_direction("left"), Some(false));
-        assert_eq!(key_direction("a"), None);
     }
 }

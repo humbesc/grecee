@@ -93,6 +93,7 @@
 use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
 
+mod block;
 mod route;
 mod screen;
 mod store;
@@ -147,6 +148,20 @@ pub fn derive_screen(input: TokenStream) -> TokenStream {
 pub fn derive_store(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     store::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Derive the level accessors and ancestor impls of a block (stub until phase 1).
+///
+/// ```ignore
+/// #[derive(IntoElement, Block)]
+/// #[block(level = Pressable)]
+/// ```
+#[proc_macro_derive(Block, attributes(block))]
+pub fn derive_block(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    block::expand(&input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

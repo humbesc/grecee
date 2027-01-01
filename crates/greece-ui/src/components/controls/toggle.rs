@@ -3,57 +3,42 @@
 //! Responsibility: the row layout (mark plus optional label), the disabled
 //! label color, the `on_change` wiring and the state layers of a two-state
 //! control. Each public component supplies only its mark and its role.
+//!
+//! Level: `Chosen` (design 9.7, D3). Identity, name, focus and the focus ring
+//! come from `ControlData::wire`; the state attribute (`aria_toggled`, picked
+//! by the role), position in set, click and tooltip come from `ChosenData::root`.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{
-    App, Div, ElementId, FocusHandle, Role, Stateful, Toggled, Window, div, px, transparent_black,
-};
+use gpui::{AnyElement, App, Div, ElementId, Role, Stateful, Window, div, px};
 
+use crate::Block;
+use crate::blocks::prelude::*;
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
-/// Callback that receives the next on/off value.
-pub(super) type OnChange = Rc<dyn Fn(bool, &mut Window, &mut App)>;
-
 /// State and wiring shared by two-state controls.
+#[derive(Block)]
+#[block(level = Chosen)]
 pub(super) struct Toggle {
-    id: ElementId,
-    role: Role,
-    state: Toggled,
+    base: ChosenData,
     label: Option<Msg>,
-    position: Option<(usize, usize)>,
-    aria_label: Option<Msg>,
-    disabled: bool,
-    focus_handle: Option<FocusHandle>,
-    style: StateStyle,
-    on_change: Option<OnChange>,
 }
 
 impl Toggle {
     pub(super) fn new(id: impl Into<ElementId>, role: Role, on: bool) -> Self {
-        Self {
-            id: id.into(),
-            role,
-            state: Toggled::from(on),
-            label: None,
-            position: None,
-            aria_label: None,
-            disabled: false,
-            focus_handle: None,
-            style: StateStyle::new(),
-            on_change: None,
-        }
+        let mut control = ControlData::new(id, role);
+        control.frame.layer = Layer::Clear;
+        control.frame.shape = Shape::new(Radius::Sm, Border::None);
+        let mut base = ChosenData::new(control);
+        base.mark.state = on.into();
+        Self { base, label: None }
     }
 
-    props!();
-
     pub(super) fn id(&self) -> &ElementId {
-        &self.id
+        &self.base.press.control.id
     }
 
     pub(super) fn label(mut self, label: impl Into<Msg>) -> Self {
@@ -64,14 +49,14 @@ impl Toggle {
     /// Marks the control as partly on (a checkbox with some children checked).
     pub(super) fn mixed(mut self, mixed: bool) -> Self {
         if mixed {
-            self.state = Toggled::Mixed;
+            self.base.mark.state = Tri::Mixed;
         }
         self
     }
 
     /// Announces the control as item `position` of `size` (both 1-based).
     pub(super) fn position_in_set(mut self, position: usize, size: usize) -> Self {
-        self.position = Some((position, size));
+        self.base.position = Some((position, size));
         self
     }
 
@@ -79,66 +64,33 @@ impl Toggle {
         mut self,
         handler: impl Fn(bool, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_change = Some(Rc::new(handler));
+        self.base.on_change = Some(Rc::new(move |next, window, cx| {
+            handler(next == Tri::On, window, cx)
+        }));
         self
     }
 
     /// Builds the row. `mark_style` is the component's own layers, overlaid
     /// with the caller's style; `fill_mark` adds the mark's children and learns whether the control is disabled.
-    /// The row has a transparent border that turns `border_focused` on keyboard focus.
+    /// The row reserves a transparent ring border that turns `focus_ring` on keyboard focus.
     pub(super) fn render(
-        self,
+        mut self,
         mark_name: &'static str,
         mark_style: StateStyle,
         fill_mark: impl FnOnce(Stateful<Div>, &Theme, bool) -> Stateful<Div>,
-        cx: &App,
-    ) -> Stateful<Div> {
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let control = &mut self.base.press.control;
+        let disabled = control.disabled;
+        let visible = self.label.as_ref().map(Msg::resolve);
+        if control.name.is_none() {
+            control.name = self.label.clone();
+        }
+        let mark_id = control.child_id(mark_name);
+        let state_style = mark_style.overlay(&control.states);
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let (state, disabled) = (self.state, self.disabled);
-        let visible = self.label.as_ref().map(Msg::resolve);
-        let label = self
-            .aria_label
-            .as_ref()
-            .map(Msg::resolve)
-            .or_else(|| visible.clone());
-        debug_assert!(label.is_some(), "toggle `{}` has no spoken name", self.id);
-        let label = label.unwrap_or_default();
-        let mark_id = ElementId::NamedChild(Arc::new(self.id.clone()), mark_name.into());
-        let state_style = mark_style.overlay(&self.style);
-
-        let mut element = interactive(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(metrics.spacing_2))
-                .rounded(px(metrics.radius_sm))
-                .border(px(metrics.border_width))
-                .border_color(transparent_black())
-                .cursor_pointer(),
-            Interaction {
-                id: self.id,
-                role: self.role,
-                label,
-                disabled,
-                focus: self.focus_handle,
-                focusable: true,
-            },
-        )
-        .aria_toggled(state)
-        .focus_visible(|style| style.border_color(theme.border_focused));
-        if let Some((position, size)) = self.position {
-            element = element
-                .aria_position_in_set(position)
-                .aria_size_of_set(size);
-        }
-
-        if !disabled && let Some(on_change) = self.on_change {
-            // A partly-on control turns fully on, as native checkboxes do.
-            let next = state != Toggled::True;
-            element = element.on_click(move |_event, window, cx| on_change(next, window, cx));
-        }
 
         // The mark keeps its size however long the label is.
         let mark = fill_mark(
@@ -147,11 +99,17 @@ impl Toggle {
             disabled,
         )
         .flex_none();
-        element = element.child(mark);
+        let mut row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(metrics.spacing_2))
+            .cursor_pointer()
+            .child(mark);
         if let Some(label) = visible {
             // `min_w_0` lets the label shrink below its text width, so a long
             // label wraps inside the row instead of spilling past it.
-            element = element.child(
+            row = row.child(
                 div()
                     .flex_1()
                     .min_w_0()
@@ -164,6 +122,6 @@ impl Toggle {
                     .child(label),
             );
         }
-        element
+        self.base.root(row, window, cx)
     }
 }

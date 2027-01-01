@@ -21,9 +21,9 @@ use std::time::Instant;
 use gpui::{App, ElementId, Role, StyleRefinement, Window, div, px};
 
 use super::toggle::Toggle;
+use crate::Block;
 use crate::components::style::StateStyle;
 use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
-use crate::interactive::props;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -61,7 +61,8 @@ fn thumb_left(position: f32, off: f32, on: f32) -> f32 {
 /// A controlled on/off switch.
 ///
 /// Clicking reports `!on` through `on_change`; the application updates state.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Chosen, via = toggle)]
 pub struct Switch {
     on: bool,
     toggle: Toggle,
@@ -75,8 +76,6 @@ impl Switch {
             toggle: Toggle::new(id, Role::Switch, on),
         }
     }
-
-    props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
@@ -130,7 +129,7 @@ impl RenderOnce for Switch {
                         theme.surface_active
                     }),
             )
-            .hover(StyleRefinement::default().border_color(theme.border_focused))
+            .hover(StyleRefinement::default().border_color(theme.border_hover))
             .pressed(StyleRefinement::default().bg(theme.surface_active))
             .disabled(
                 StyleRefinement::default()
@@ -160,6 +159,7 @@ impl RenderOnce for Switch {
                         }),
                 )
             },
+            window,
             cx,
         )
     }

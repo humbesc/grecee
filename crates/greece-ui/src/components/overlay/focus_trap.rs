@@ -5,6 +5,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
+use crate::blocks::behavior::Dismiss;
 use gpui::{AnyElement, App, ElementId, FocusHandle, IntoElement, Window, div};
 
 /// A container that cycles Tab and Shift-Tab through an explicit set of focus
@@ -101,16 +102,12 @@ impl RenderOnce for FocusTrap {
 
         if self.active && !self.tab_stops.is_empty() {
             let tab_stops = self.tab_stops.clone();
-            let on_escape = self.on_escape.clone();
+            if let Some(on_escape) = self.on_escape.clone() {
+                // Escape only: the trap has no outside or scrim of its own.
+                let dismiss = Dismiss { outside: false, scrim: false, ..Dismiss::default() };
+                element = dismiss.attach(element, Rc::new(move |_, window, cx| on_escape(window, cx)));
+            }
             element = element.on_key_down(move |event, window, cx| {
-                if event.keystroke.key == "escape" {
-                    if let Some(on_escape) = &on_escape {
-                        on_escape(window, cx);
-                        cx.stop_propagation();
-                    }
-                    return;
-                }
-
                 if event.keystroke.key != "tab" {
                     return;
                 }

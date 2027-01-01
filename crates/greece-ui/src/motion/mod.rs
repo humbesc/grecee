@@ -20,6 +20,7 @@
 //! Frame-aware variants of every animation call `window.request_animation_frame()` while the value is still moving.
 
 mod cascade;
+mod channel;
 mod clock;
 mod easing;
 mod effects;
@@ -37,6 +38,7 @@ mod springs;
 mod tests;
 
 pub use cascade::Cascade;
+pub use channel::Channel;
 pub use clock::FrameClock;
 pub use easing::{CubicBezier, ease_in_out_cubic, ease_out_cubic, ease_out_expo, smoothstep};
 pub use effects::{Entrance, Exit, crossfade_opacity};

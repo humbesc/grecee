@@ -7,21 +7,13 @@ use std::rc::Rc;
 
 use gpui::accesskit::Action;
 use gpui::prelude::*;
-use gpui::{
-    App, Bounds, Div, Entity, FocusHandle, KeyDownEvent, MouseButton, Pixels, Stateful, Window,
-};
+use gpui::{App, Div, Entity, FocusHandle, KeyDownEvent, MouseButton, Stateful, Window};
 
 use super::lane::{LaneState, OnChange, SliderDrag};
 use super::scale::{Scale, limits, nearest};
 
 /// What an input handler needs: the scale, the current values and the callback.
 pub(super) type Shared = (Scale, Rc<[f32]>, Option<OnChange>);
-
-/// Value at the pointer's horizontal position, as a share of the lane.
-fn pointer_fraction(bounds: Bounds<Pixels>, x: Pixels) -> Option<f32> {
-    let width = bounds.size.width.as_f32();
-    (width > 0.0).then(|| ((x - bounds.left()).as_f32() / width).clamp(0.0, 1.0))
-}
 
 /// Reports `value` for handle `index`, kept between its neighbours, if it changed.
 fn emit(lane: &Shared, index: usize, value: f32, window: &mut Window, cx: &mut App) {
@@ -79,9 +71,11 @@ pub(super) fn wire_pointer(
         .on_mouse_down(MouseButton::Left, move |event, window, cx| {
             let (lane, state, focus) = &press;
             let bounds = state.read(cx).bounds;
-            let Some(f) = pointer_fraction(bounds, event.position.x) else {
+            if bounds.size.width.as_f32() <= 0.0 {
                 return;
-            };
+            }
+            let drag = lane.0.drag();
+            let f = drag.fraction_at(event.position, bounds);
             let i = nearest(&lane.0, &lane.1, f);
             state.update(cx, |s, cx| {
                 s.drag = Some(i);
@@ -91,7 +85,7 @@ pub(super) fn wire_pointer(
             let on_handle =
                 (lane.0.fraction(lane.1[i]) - f).abs() * bounds.size.width.as_f32() <= thumb / 2.0;
             if !on_handle {
-                emit(lane, i, lane.0.at_fraction(f), window, cx);
+                emit(lane, i, drag.value_at(event.position, bounds), window, cx);
             }
             cx.stop_propagation();
         })
@@ -101,11 +95,11 @@ pub(super) fn wire_pointer(
                 let s = state.read(cx);
                 (s.drag, s.bounds)
             };
-            let (Some(i), Some(f)) = (drag, pointer_fraction(bounds, event.event.position.x))
-            else {
+            let Some(i) = drag.filter(|_| bounds.size.width.as_f32() > 0.0) else {
                 return;
             };
-            emit(lane, i, lane.0.at_fraction(f), window, cx);
+            let value = lane.0.drag().value_at(event.event.position, bounds);
+            emit(lane, i, value, window, cx);
         })
         .on_drag(SliderDrag, |_, _, _, cx| cx.new(|_| gpui::Empty));
     let (up, up_out) = (state.clone(), state);

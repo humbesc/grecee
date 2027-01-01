@@ -1,10 +1,11 @@
 //! A short label that appears when the pointer rests on a trigger.
 //!
 //! Responsibility: attach a themed label to a trigger and name it for
-//! assistive technology. The hover lifecycle is GPUI's native one: the label
-//! shows after a delay (`metrics.motion.tooltip_delay_ms`, or
-//! [`Tooltip::delay`]) once the pointer rests, and hides when it leaves, so it
-//! does not flicker while the pointer crosses the trigger.
+//! assistive technology. The label sits on the Overlay level: hovering the
+//! trigger asks the disclosure to open after a delay
+//! (`metrics.motion.tooltip_delay_ms`, or [`Tooltip::delay`]), and leaving
+//! cancels a pending open and closes it, so it does not flicker while the
+//! pointer crosses the trigger.
 //!
 //! Layer: `popover`. Text is a [`Msg`], resolved when the label is drawn.
 //!
@@ -20,8 +21,12 @@
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context, ElementId, IntoElement, Render, Role, Window, div, px};
+use gpui::{AnyElement, App, ElementId, IntoElement, Role, Window, div, px};
 
+use crate::blocks::behavior::Dismiss;
+use crate::blocks::levels::{FocusClaim, Host, Overlay as OverlayLevel, OverlayData};
+use crate::blocks::visual::Layer;
+use super::Placement;
 use crate::msg::Msg;
 use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;
@@ -43,55 +48,56 @@ fn bubble(content: &Msg, cx: &App) -> gpui::Div {
         .child(content.resolve())
 }
 
-struct TooltipSurface {
+/// A themed tooltip attached to a trigger child.
+///
+/// The default state opens on hover. Set [`Tooltip::open`] to keep the bubble
+/// shown, which is useful for deterministic previews and tests.
+#[derive(IntoElement)]
+pub struct Tooltip {
     content: Msg,
+    trigger: Option<AnyElement>,
+    delay: Option<Duration>,
+    aria_label: Option<Msg>,
+    overlay: OverlayData,
 }
 
-impl Render for TooltipSurface {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        bubble(&self.content, cx)
+impl OverlayLevel for Tooltip {
+    fn overlay_mut(&mut self) -> &mut OverlayData {
+        &mut self.overlay
     }
 }
 
-/// A themed tooltip attached to a trigger child.
-///
-/// The default state uses GPUI's hover lifecycle. Set [`Tooltip::open`] to
-/// render the bubble inline, which is useful for deterministic previews and
-/// tests.
-#[derive(IntoElement)]
-pub struct Tooltip {
-    id: ElementId,
-    content: Msg,
-    trigger: Option<AnyElement>,
-    open: bool,
-    delay: Option<Duration>,
-    aria_label: Option<Msg>,
+/// The overlay of a tooltip: no focus move, no dismiss by outside click, the bubble paints itself.
+fn overlay_data(id: ElementId) -> OverlayData {
+    let mut overlay = OverlayData::new(id);
+    overlay.host = Host::Anchored { placement: Placement::BottomStart, at: None };
+    overlay.focus = FocusClaim::Keep;
+    overlay.dismiss = Dismiss { escape: true, outside: false, scrim: false, exclude: None };
+    overlay.surface = Layer::Clear;
+    overlay.disclosure.return_focus = false;
+    overlay
 }
 
 impl Tooltip {
     /// Creates a tooltip with the given content.
     pub fn new(content: impl Into<Msg>) -> Self {
         Self {
-            id: "greece-tooltip".into(),
             content: content.into(),
             trigger: None,
-            open: false,
             delay: None,
             aria_label: None,
+            overlay: overlay_data("greece-tooltip".into()),
         }
     }
 
     /// Creates a tooltip with an explicit stable id.
     pub fn with_id(id: impl Into<ElementId>, content: impl Into<Msg>) -> Self {
-        Self {
-            id: id.into(),
-            ..Self::new(content)
-        }
+        Self::new(content).id(id)
     }
 
     /// Sets a stable element id.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
-        self.id = id.into();
+        self.overlay.id = id.into();
         self
     }
 
@@ -106,9 +112,9 @@ impl Tooltip {
         self.child(trigger)
     }
 
-    /// Sets whether the tooltip bubble is rendered inline.
+    /// `true` keeps the bubble shown (controlled). `false` is the default: hover decides.
     pub fn open(mut self, open: bool) -> Self {
-        self.open = open;
+        self.overlay.disclosure.open = open.then_some(true);
         self
     }
 
@@ -127,40 +133,34 @@ impl Tooltip {
 }
 
 impl RenderOnce for Tooltip {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { content, trigger, delay, aria_label, mut overlay } = self;
         let theme = cx.theme();
-        let spacing = px(theme.metrics.spacing_1);
-        let delay = self
-            .delay
+        overlay.disclosure.open_delay = delay
             .unwrap_or_else(|| Duration::from_millis(theme.metrics.motion.tooltip_delay_ms.into()));
-        let label = self.aria_label.as_ref().unwrap_or(&self.content).resolve();
-        let accessibility_id = self.id.to_string();
-        let inline = self.open.then(|| bubble(&self.content, cx));
+        let label = aria_label.as_ref().unwrap_or(&content).resolve();
+        let id = overlay.id.clone();
+        let handle = overlay.state(window, cx);
 
-        let mut element = div()
-            .id(self.id)
-            .accessibility_id(accessibility_id)
+        // Only the trigger is hovered: the bubble is outside this element.
+        let trigger = div()
+            .id((id.clone(), "trigger"))
+            .on_hover(move |hovered, _, cx| {
+                if *hovered {
+                    handle.open(cx);
+                } else {
+                    handle.close(cx);
+                }
+            })
+            .children(trigger)
+            .into_any_element();
+        let hosted = overlay.host(Some(trigger), bubble(&content, cx).into_any_element(), window, cx);
+        div()
+            .id((id.clone(), "tooltip"))
+            .accessibility_id(id.to_string())
             .role(Role::Tooltip)
             .aria_label(label)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(spacing)
-                    .children(self.trigger)
-                    .children(inline),
-            );
-
-        if !self.open {
-            let content = self.content;
-            element = element
-                .tooltip(move |_, cx| {
-                    let content = content.clone();
-                    cx.new(|_| TooltipSurface { content }).into()
-                })
-                .tooltip_show_delay(delay);
-        }
-        element
+            .child(hosted)
     }
 }
 

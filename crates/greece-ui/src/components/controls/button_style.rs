@@ -31,18 +31,6 @@ pub enum ButtonVariant {
     Outline,
 }
 
-/// Height, type size and padding of a [`Button`].
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ButtonSize {
-    /// Compact control.
-    Small,
-    /// Regular control.
-    #[default]
-    Default,
-    /// Large, touch-friendly control.
-    Large,
-}
-
 /// Where a [`Button`] sits.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ButtonShape {
@@ -53,44 +41,6 @@ pub enum ButtonShape {
     Row,
     /// An icon of a bar: compact, borderless, square when icon-only.
     Barred,
-}
-
-impl ButtonSize {
-    pub(super) fn height(self, theme: &Theme) -> f32 {
-        let m = &theme.metrics;
-        match self {
-            Self::Small => m.control_height_sm,
-            Self::Default => m.control_height_md,
-            Self::Large => m.control_height_lg,
-        }
-    }
-
-    pub(super) fn font(self, theme: &Theme) -> f32 {
-        let m = &theme.metrics;
-        match self {
-            Self::Small => m.font_size_sm,
-            Self::Default => m.font_size_md,
-            Self::Large => m.font_size_lg,
-        }
-    }
-
-    pub(super) fn pad_x(self, theme: &Theme) -> f32 {
-        let m = &theme.metrics;
-        match self {
-            Self::Small => m.spacing_2,
-            Self::Default => m.spacing_3,
-            Self::Large => m.spacing_4,
-        }
-    }
-
-    pub(super) fn icon(self, theme: &Theme) -> f32 {
-        let m = &theme.metrics;
-        match self {
-            Self::Small => m.icon_size_sm,
-            Self::Default => m.icon_size_md,
-            Self::Large => m.icon_size_lg,
-        }
-    }
 }
 
 pub(super) fn lighten(color: Hsla) -> Hsla {
@@ -221,7 +171,6 @@ pub(super) struct Look {
 pub(super) struct Flags {
     pub(super) selected: bool,
     pub(super) toggled: Option<bool>,
-    pub(super) expanded: Option<bool>,
     pub(super) status: Option<Hsla>,
 }
 /// Builds the full layer stack: variant, then look, then flags.

@@ -13,7 +13,8 @@
 use gpui::prelude::*;
 use gpui::{App, ElementId, Window, div, px};
 
-use super::kind::{FeedbackKind, status_mark};
+use super::kind::FeedbackKind;
+use crate::blocks::{Note, StatusMark};
 use crate::components::IconSource;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -96,19 +97,16 @@ impl RenderOnce for Notice {
             .bg(theme.surface)
             .text_color(theme.text_primary)
             .text_size(px(metrics.font_size_md))
-            .child(status_mark(self.kind, self.icon.as_ref(), theme))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .when(self.centered, |this| this.items_center().text_center())
-                    .children(self.title.map(|title| {
-                        div()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(title.resolve())
-                    }))
-                    .child(self.message.resolve()),
-            )
+            .child(match self.icon {
+                Some(icon) => StatusMark::new(self.kind).icon(icon),
+                None => StatusMark::new(self.kind),
+            })
+            .child({
+                let note = Note::new(self.message).centered(self.centered);
+                match self.title {
+                    Some(title) => note.title(title),
+                    None => note,
+                }
+            })
     }
 }

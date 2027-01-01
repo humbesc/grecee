@@ -4,7 +4,11 @@
 //! style.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Axis, ParentElement, Refineable, StyleRefinement, Styled, div};
+use gpui::{AnyElement, App, Axis, ParentElement, Refineable, StyleRefinement, Styled, div};
+
+use crate::Block;
+use crate::blocks::prelude::*;
+use crate::theme::ThemeContextExt as _;
 
 /// A styled flex container.
 ///
@@ -12,8 +16,10 @@ use gpui::{AnyElement, Axis, ParentElement, Refineable, StyleRefinement, Styled,
 /// application style extension traits compose with `gap`, padding, alignment,
 /// sizing, backgrounds, borders, radii, and children without importing GPUI
 /// directly.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Frame)]
 pub struct Container {
+    base: FrameData,
     direction: Axis,
     style: StyleRefinement,
     children: Vec<AnyElement>,
@@ -23,6 +29,7 @@ impl Container {
     /// Creates a horizontal flex container.
     pub fn row() -> Self {
         Self {
+            base: FrameData::default(),
             direction: Axis::Horizontal,
             style: StyleRefinement::default(),
             children: Vec::new(),
@@ -32,6 +39,7 @@ impl Container {
     /// Creates a vertical flex container.
     pub fn column() -> Self {
         Self {
+            base: FrameData::default(),
             direction: Axis::Vertical,
             style: StyleRefinement::default(),
             children: Vec::new(),
@@ -58,8 +66,8 @@ impl ParentElement for Container {
 }
 
 impl RenderOnce for Container {
-    fn render(self, _window: &mut gpui::Window, _cx: &mut gpui::App) -> impl IntoElement {
-        let mut element = div().flex();
+    fn render(self, _window: &mut gpui::Window, cx: &mut App) -> impl IntoElement {
+        let mut element = paint_frame(&self.base, div().flex(), cx);
         element = match self.direction {
             Axis::Horizontal => element.flex_row(),
             Axis::Vertical => element.flex_col(),
@@ -67,4 +75,31 @@ impl RenderOnce for Container {
         element.style().refine(&self.style);
         element.children(self.children)
     }
+}
+
+/// Paints a frame on an element that has no surface of its own.
+///
+/// shortcut: `Layer::Page` (the default) means "no fill" here, because
+/// `FrameData` has no "none" layer. Upgrade when the levels grow one.
+pub(super) fn paint_frame<E: Styled>(frame: &FrameData, element: E, cx: &App) -> E {
+    let theme = cx.theme();
+    if frame.layer != Layer::Page {
+        return frame.paint(element, theme, cx);
+    }
+    let px_of = |s: Spacing| {
+        theme.metrics.spacing_px(match s {
+            Spacing::S1 => 1,
+            Spacing::S2 => 2,
+            Spacing::S3 => 3,
+            Spacing::S4 => 4,
+        })
+    };
+    let mut element = frame.shape.apply(element, theme);
+    if let Some(pad) = frame.pad {
+        element = element.p(px_of(pad));
+    }
+    if let Some(gap) = frame.gap {
+        element = element.gap(px_of(gap));
+    }
+    element
 }

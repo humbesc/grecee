@@ -125,3 +125,35 @@ fn the_context_menu_key_opens_the_long_press_menu() {
             .is_some()
     );
 }
+
+#[test]
+fn escape_closes_the_long_press_menu_and_it_opens_again() {
+    let mut cx = TestAppContext::single();
+    let window = cx.add_window(|_, cx| Host {
+        focus: cx.focus_handle(),
+    });
+    let mut vcx = VisualTestContext::from_window(window.into(), &cx);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+    };
+    draw(&mut vcx);
+    let focus = window
+        .read_with(&vcx, |host, _| host.focus.clone())
+        .unwrap();
+    vcx.update(|window, cx| window.focus(&focus, cx));
+    let open_count = |vcx: &mut VisualTestContext| {
+        draw(vcx);
+        let tree = a11y_tree(window, vcx);
+        usize::from(tree.find_by_role_and_label(Role::Menu, "Card actions").is_some())
+    };
+    for _ in 0..2 {
+        vcx.simulate_keystrokes("shift-f10");
+        assert_eq!(open_count(&mut vcx), 1, "menu should open");
+        vcx.simulate_keystrokes("escape");
+        assert_eq!(open_count(&mut vcx), 0, "escape should close");
+        assert!(vcx.update(|window, _| focus.is_focused(window)), "focus returns to the target");
+    }
+}
