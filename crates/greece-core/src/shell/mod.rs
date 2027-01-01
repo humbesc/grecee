@@ -24,7 +24,9 @@ pub use identity::{Footing, ShellId, TitleBarOptions};
 pub use overrides::RegionOverrides;
 pub use panel::{Panel, PanelSpring};
 pub use region::{BehaviorMap, Region, RegionBehavior, RegionEdge, RegionGeometry, ShellGeometry};
-pub use resizer::{MIN_CONTENT_GUTTER, RegionResize, RegionResizer, clamp_inline_size};
+pub use resizer::{
+    MIN_CONTENT_GUTTER, RegionResize, RegionResizer, ResizeHandleStyle, clamp_inline_size,
+};
 pub use workspace::WorkspaceShell;
 
 use crate::app::TitleBarContent;

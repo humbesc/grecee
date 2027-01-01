@@ -6,9 +6,10 @@
 
 use super::region::Region;
 use gpui::{
-    App, AppContext, DragMoveEvent, Empty, InteractiveElement, IntoElement, MouseButton, Pixels,
-    Point, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    App, AppContext, DragMoveEvent, Empty, Hsla, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window, div, px,
 };
+use greece_ui::Theme;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -362,7 +363,11 @@ impl RegionResizer {
         self.sizes.clear();
     }
 
-    /// Returns a reusable drag handle for `region`.
+    /// Returns a reusable, unstyled drag handle for `region`.
+    ///
+    /// The handle is an invisible hit area of [`RegionResizer::HANDLE_SIZE`]:
+    /// it draws no line, border or hover fill. Use
+    /// [`RegionResizer::resize_handle_with_style`] to draw one.
     ///
     /// The handle reports the new inline size to `on_resize`. It uses
     /// [`Region::resized_size_for_drag`] for edge direction, the matching
@@ -373,6 +378,28 @@ impl RegionResizer {
         &self,
         region: Region,
         start_size: Pixels,
+        on_resize: impl Fn(Pixels, &mut Window, &mut App) + 'static,
+    ) -> Option<impl IntoElement> {
+        self.build_resize_handle(region, start_size, None, on_resize)
+    }
+
+    /// Like [`RegionResizer::resize_handle`], but draws `style`: a thin
+    /// centered line at rest and a fill over the hit area on hover.
+    pub fn resize_handle_with_style(
+        &self,
+        region: Region,
+        start_size: Pixels,
+        style: ResizeHandleStyle,
+        on_resize: impl Fn(Pixels, &mut Window, &mut App) + 'static,
+    ) -> Option<impl IntoElement> {
+        self.build_resize_handle(region, start_size, Some(style), on_resize)
+    }
+
+    fn build_resize_handle(
+        &self,
+        region: Region,
+        start_size: Pixels,
+        style: Option<ResizeHandleStyle>,
         on_resize: impl Fn(Pixels, &mut Window, &mut App) + 'static,
     ) -> Option<impl IntoElement> {
         let edge = region.resize_edge()?;
@@ -390,8 +417,6 @@ impl RegionResizer {
             .id(format!("greece-region-resize-{name}"))
             .debug_selector(move || format!("greece-region-resize-{name}"))
             .absolute()
-            .bg(rgb(0x8b949e).opacity(0.18))
-            .hover(|style| style.bg(rgb(0xadb5bf).opacity(0.5)))
             .cursor(cursor)
             .occlude()
             .on_mouse_down(MouseButton::Left, move |event, _, _| {
@@ -419,6 +444,15 @@ impl RegionResizer {
                 |_, _, _, cx| cx.new(|_| Empty),
             );
 
+        if let Some(style) = style {
+            let (line, hover, line_width) = (style.line, style.hover, style.line_width);
+            handle = handle
+                .flex()
+                .flex_row()
+                .justify_center()
+                .hover(move |s| s.bg(hover))
+                .child(div().w(line_width).h_full().bg(line));
+        }
         handle = handle.top_0().bottom_0().w(Self::HANDLE_SIZE);
 
         // At zero size the outer edge is the only visible/reachable anchor.
@@ -441,6 +475,33 @@ impl RegionResizer {
         on_resize: impl Fn(Pixels, &mut Window, &mut App) + 'static,
     ) -> Option<impl IntoElement> {
         self.resize_handle(region, start_size, on_resize)
+    }
+}
+
+/// Colors and thickness of a resize handle.
+///
+/// The handle keeps its full hit area ([`RegionResizer::HANDLE_SIZE`]) but
+/// draws only a thin centered line at rest, like a regular border, and fills
+/// the hit area with `hover` while hovered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResizeHandleStyle {
+    /// Color of the line drawn at rest.
+    pub line: Hsla,
+    /// Fill of the hit area while hovered or dragged.
+    pub hover: Hsla,
+    /// Thickness of the resting line.
+    pub line_width: Pixels,
+}
+
+impl ResizeHandleStyle {
+    /// Builds the style from a theme's `resize_handle`, `resize_handle_hover`
+    /// and `metrics.border_width`.
+    pub fn from_theme(theme: &Theme) -> Self {
+        Self {
+            line: theme.resize_handle,
+            hover: theme.resize_handle_hover,
+            line_width: px(theme.metrics.border_width),
+        }
     }
 }
 

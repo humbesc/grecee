@@ -1,8 +1,9 @@
 //! Regions helpers for [`WorkspaceShell`].
 
 use gpui::{Context, IntoElement, ParentElement, Pixels, Styled, div, px};
+use greece_ui::ThemeContextExt;
 
-use super::super::{Region, RegionResizer};
+use super::super::{Region, RegionResizer, ResizeHandleStyle};
 use super::WorkspaceShell;
 
 impl WorkspaceShell {
@@ -95,14 +96,19 @@ impl WorkspaceShell {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let shell = cx.weak_entity();
-        self.resizer
-            .resize_handle(region, start_size, move |size, _window, cx| {
+        let style = ResizeHandleStyle::from_theme(cx.theme());
+        self.resizer.resize_handle_with_style(
+            region,
+            start_size,
+            style,
+            move |size, _window, cx| {
                 let _ = shell.update(cx, |shell, cx| {
                     if shell.resize_region(region, size).is_some() {
                         cx.notify();
                     }
                 });
-            })
+            },
+        )
     }
 
     /// Renders an overlay at its resolved resized size.
