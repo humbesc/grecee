@@ -5,7 +5,7 @@ use crate::shell::ShellId;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
 
 use super::host::{ShellHost, ShellLayout};
-use super::modules::{Content, Modules, Sides, TitleBar};
+use super::modules::{Content, Modules, Nav, Sides, TitleBar};
 use super::parts::{Parts, ShellCx};
 
 type ComposeFn = Box<dyn FnMut(&mut Parts, &mut ShellCx) -> AnyElement>;
@@ -81,6 +81,12 @@ impl ShellSpec {
     /// Sets the title bar module.
     pub fn title_bar(mut self, module: TitleBar) -> Self {
         self.modules.title_bar = module;
+        self
+    }
+
+    /// Adds the navigation module.
+    pub fn nav(mut self, module: Nav) -> Self {
+        self.modules.nav = Some(module);
         self
     }
 

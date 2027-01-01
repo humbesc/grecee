@@ -40,6 +40,7 @@ pub trait ScreenAware {
 
 /// Produces an element the layout can place.
 pub trait Rendered {
-    /// Draws the module for this frame.
-    fn render(&mut self, frame: &Frame, window: &mut Window, cx: &mut App) -> AnyElement;
+    /// Draws the module for this frame, or `None` when it shows nothing.
+    fn render(&mut self, frame: &Frame, window: &mut Window, cx: &mut App)
+    -> Option<AnyElement>;
 }

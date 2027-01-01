@@ -4,11 +4,13 @@
 //! modules it wants in a [`ShellSpec`](super::ShellSpec); the host drives them.
 
 mod content;
+mod nav;
 pub mod resize;
 pub mod sides;
 mod title_bar;
 
 pub use content::Content;
+pub use nav::{NAV_EXPANDED_WIDTH, NAV_RAIL_WIDTH, Nav};
 pub use resize::{AvailableSize, Resize, SIDE_REGION_MIN_SIZE};
 pub use sides::Sides;
 pub use title_bar::TitleBar;
@@ -18,7 +20,7 @@ use crate::room::{AppWidth, Room};
 use crate::shell::{Region, RegionGeometry, RegionOverrides, ShellGeometry};
 use gpui::{AnyView, App, Edges, Pixels, Window, px};
 
-use super::capability::{Animated, ScreenAware, ScreenParts};
+use super::capability::{Animated, Rendered, ScreenAware, ScreenParts};
 use super::frame::{Env, Frame, NavFacts};
 use super::parts::Parts;
 use super::updater::Updater;
@@ -36,6 +38,8 @@ pub struct Modules {
     pub resize: Resize,
     /// Left and Right panels.
     pub sides: Option<Sides>,
+    /// Navigation built from screen metadata.
+    pub nav: Option<Nav>,
 }
 
 impl Modules {
@@ -46,12 +50,20 @@ impl Modules {
             content: Content::new(),
             resize: Resize::new(),
             sides: None,
+            nav: None,
         }
     }
 
-    /// What the nav claims. Nothing until the nav module exists.
-    fn nav_facts(&self, _resize: &Resize, _app_width: AppWidth) -> NavFacts {
-        NavFacts::INACTIVE
+    /// What the nav claims.
+    fn nav_facts(&self, resize: &Resize, app_width: AppWidth) -> NavFacts {
+        match &self.nav {
+            Some(nav) => nav.facts(self.nav_owns_left(), app_width, resize),
+            None => NavFacts::INACTIVE,
+        }
+    }
+
+    fn user_left_supplied(&self) -> bool {
+        self.sides.as_ref().is_some_and(Sides::user_left_supplied)
     }
 
     /// Replaces the content view.
@@ -60,7 +72,12 @@ impl Modules {
     }
 
     /// Refreshes state that depends on the app (registries, globals).
-    pub fn sync(&mut self, _cx: &App, _app_width: AppWidth) {}
+    pub fn sync(&mut self, cx: &App, app_width: AppWidth) {
+        let user_left = self.user_left_supplied();
+        if let Some(nav) = &mut self.nav {
+            nav.sync(cx, user_left, app_width);
+        }
+    }
 
     /// Publishes the dynamic available sizes for `env.room`.
     pub fn publish_available(&mut self, env: &Env) {
@@ -107,16 +124,25 @@ impl Modules {
     pub fn advance(&mut self, env: &Env, cx: &App) {
         let nav = self.nav_facts(&self.resize, env.app_width);
         let updater = Updater::detached();
-        let Modules { resize, sides, .. } = self;
+        let Modules {
+            resize,
+            sides,
+            nav: nav_module,
+            ..
+        } = self;
         let frame = Frame::new(*env, resize, nav, &updater);
         if let Some(sides) = sides {
             sides.update(&frame, cx);
+        }
+        if let Some(nav_module) = nav_module {
+            nav_module.update(&frame, cx);
         }
     }
 
     /// True while any module still moves.
     pub fn pending(&self) -> bool {
         self.sides.as_ref().is_some_and(Animated::pending)
+            || self.nav.as_ref().is_some_and(Animated::pending)
     }
 
     /// Height of the footing row, or zero when it is not shown.
@@ -179,7 +205,7 @@ impl Modules {
         env: &Env,
         insets: Edges<Pixels>,
         updater: &Updater,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut App,
     ) -> Parts {
         let nav = self.nav_facts(&self.resize, env.app_width);
@@ -187,10 +213,14 @@ impl Modules {
             content,
             resize,
             sides,
+            nav: nav_module,
             ..
         } = self;
         let frame = Frame::new(*env, resize, nav, updater);
         let mut parts = Parts::new(env.room, env.app_width, insets);
+        if let Some(nav_module) = nav_module {
+            parts.nav = nav_module.render(&frame, window, cx);
+        }
         if let Some(sides) = sides {
             content.set_center(sides.center_view());
             parts.left = sides.render_inline(Region::Left, &frame, cx);
@@ -220,7 +250,8 @@ impl Modules {
 
     /// True while the nav owns the Left region.
     pub fn nav_owns_left(&self) -> bool {
-        false
+        let user_left = self.user_left_supplied();
+        self.nav.as_ref().is_some_and(|nav| nav.active(user_left))
     }
 
     /// Applies the active screen's region overrides to the modules that take them.
