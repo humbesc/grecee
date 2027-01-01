@@ -42,6 +42,7 @@ pub struct Popup {
     entries: Vec<MenuEntry>,
     label: Option<Msg>,
     on_close: Option<Callback>,
+    close_on_leave: bool,
 }
 
 impl Popup {
@@ -53,7 +54,14 @@ impl Popup {
             entries: Vec::new(),
             label: None,
             on_close: None,
+            close_on_leave: false,
         }
+    }
+
+    /// Closes the menu when the pointer leaves it (see [`Menu::close_on_leave`]).
+    pub fn close_on_leave(mut self, close: bool) -> Self {
+        self.close_on_leave = close;
+        self
     }
 
     /// Sets the element that opens the menu.
@@ -160,9 +168,10 @@ impl RenderOnce for Popup {
                     window.refresh();
                 }
             };
-            let (menu_close, out_close) = (close.clone(), close);
+            let (menu_close, shield_close) = (close.clone(), close);
             let mut menu = Menu::new((self.id.clone(), "menu"))
                 .autofocus(true)
+                .close_on_leave(self.close_on_leave)
                 .on_close(menu_close);
             if let Some(label) = self.label {
                 menu = menu.aria_label(label);
@@ -170,16 +179,36 @@ impl RenderOnce for Popup {
             for entry in self.entries {
                 menu = menu.entry(entry);
             }
+            // While the popup is open, a transparent layer over the whole
+            // window takes the wheel and clicks, so nothing behind it scrolls
+            // away from under the anchored menu (`occlude` also hides the
+            // scroll areas behind it from the hit test). Any click on it,
+            // which is any click outside the menu, closes the popup.
+            let size = window.viewport_size();
+            root = root.child(
+                deferred(
+                    anchored().position(point(Pixels::ZERO, Pixels::ZERO)).child(
+                        div()
+                            .id((self.id.clone(), "shield"))
+                            .w(size.width)
+                            .h(size.height)
+                            .occlude()
+                            .on_scroll(|_, _, cx| cx.stop_propagation())
+                            .on_any_mouse_down(move |_, window, cx| {
+                                cx.stop_propagation();
+                                shield_close(window, cx)
+                            }),
+                    ),
+                )
+                .with_priority(1),
+            );
             root = root.child(deferred(
                 anchored()
                     .position(at)
                     .snap_to_window_with_margin(gpui::px(cx.theme().metrics.spacing_2))
-                    .child(
-                        div()
-                            .on_mouse_down_out(move |_, window, cx| out_close(window, cx))
-                            .child(menu),
-                    ),
-            ));
+                    .child(menu),
+            )
+            .with_priority(2));
         }
         root
     }

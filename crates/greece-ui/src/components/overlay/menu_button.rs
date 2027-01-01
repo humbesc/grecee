@@ -52,6 +52,12 @@ impl MenuButton {
         self
     }
 
+    /// Closes the open list when the pointer leaves it. On by default.
+    pub fn close_on_leave(mut self, close: bool) -> Self {
+        self.inner = self.inner.close_on_leave(close);
+        self
+    }
+
     /// Sets the side the menu opens on. It flips when it does not fit.
     pub fn placement(mut self, placement: Placement) -> Self {
         self.inner = self.inner.placement(placement);

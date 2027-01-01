@@ -179,11 +179,17 @@ fn popup(window: &mut Window, cx: &mut App) -> AnyElement {
     let short = Popup::new("popup-short")
         .target(area("gallery-overlays-popup-short"))
         .item(row("ok", "gallery-overlays-menu-ok", key));
+    let leave = Popup::new("popup-leave")
+        .target(area("gallery-overlays-popup-leave"))
+        .close_on_leave(true)
+        .item(row("copy", "gallery-overlays-menu-copy", key))
+        .item(row("ok", "gallery-overlays-menu-ok", key));
     DemoFrame::new("Popup", DONE)
         .child(
             StateRow::new()
                 .state("gallery-overlays-state-plain", host)
-                .state("gallery-overlays-state-short", short),
+                .state("gallery-overlays-state-short", short)
+                .state("gallery-overlays-state-leave", leave),
         )
         .child(readout(cx, "gallery-overlays-readout-picked", &picked))
         .child(Note::new("gallery-overlays-note-popup"))

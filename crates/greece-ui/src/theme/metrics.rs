@@ -66,6 +66,10 @@ pub struct MotionDurations {
     pub exit_ms: u32,
     /// Delay before a tooltip shows.
     pub tooltip_delay_ms: u32,
+    /// Delay before hovering a menu row opens its submenu, so a pointer
+    /// passing over the row does not flash it. Also the grace time before a
+    /// hover-opened submenu closes once neither it nor its row is hovered.
+    pub submenu_delay_ms: u32,
 }
 
 impl Default for MotionDurations {
@@ -76,6 +80,7 @@ impl Default for MotionDurations {
             enter_ms: 180,
             exit_ms: 140,
             tooltip_delay_ms: 500,
+            submenu_delay_ms: 50,
         }
     }
 }

@@ -4,11 +4,12 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{App, Bounds, Entity, Pixels, Role, Toggled, canvas, div, px, relative};
 
-use super::{Callback, Menu, MenuItem, MenuState, Slot, pick};
+use super::{Callback, Menu, MenuItem, MenuState, Slot, after, check_leave, leave_delay, pick};
 use crate::components::Icon;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -30,6 +31,8 @@ pub(super) struct RowCtx<'a> {
     pub(super) position: (usize, usize),
     pub(super) active: bool,
     pub(super) sub_open: bool,
+    /// The open submenu came from hovering this row (see `MenuState`).
+    pub(super) sub_by_hover: bool,
 }
 
 /// One row, with its open submenu beside it.
@@ -125,7 +128,7 @@ fn row_body(ctx: &RowCtx, item: &MenuItem, color: gpui::Hsla, theme: &Theme) -> 
     if item.has_submenu() {
         row = row.child(div().flex_none().child(SUBMENU_MARK));
     }
-    wire_pointer(row, ctx, item.disabled)
+    wire_pointer(row, ctx, item.disabled, leave_delay(theme))
 }
 
 /// An invisible layer that records where the row is painted, for pointer tracking.
@@ -143,25 +146,61 @@ fn record_bounds(ctx: &RowCtx) -> impl IntoElement {
     .size_full()
 }
 
-/// Hover moves the active row. Click picks it.
+/// Hover moves the active row and closes any other open submenu. On a row
+/// with a submenu it opens that submenu after `metrics.motion.submenu_delay_ms`,
+/// if the row is still hovered then. Leaving the row starts the close check
+/// (see [`close_if_left`]). Click picks it.
 fn wire_pointer(
     row: gpui::Stateful<gpui::Div>,
     ctx: &RowCtx,
     disabled: bool,
+    delay: Duration,
 ) -> gpui::Stateful<gpui::Div> {
     let ix = ctx.ix;
+    let opens = !disabled && ctx.slots.get(ix).is_some_and(|s| s.has_submenu);
     let (hover_state, click_state) = (ctx.state.clone(), ctx.state.clone());
     let (click_slots, click_close) = (ctx.slots.clone(), ctx.on_close.clone());
     row.on_hover(move |hovered, window, cx| {
-        if *hovered && !disabled {
-            hover_state.update(cx, |s, cx| {
-                if s.active != Some(ix) {
-                    s.active = Some(ix);
-                    s.open_sub = None;
-                    cx.notify();
+        if disabled {
+            return;
+        }
+        if !*hovered {
+            hover_state.update(cx, |s, _| {
+                if s.row_hover == Some(ix) {
+                    s.row_hover = None;
                 }
             });
-            window.refresh();
+            if opens {
+                close_if_left(&hover_state, ix, delay, window, cx);
+            }
+            return;
+        }
+        let generation = hover_state.update(cx, |s, cx| {
+            s.hover_gen += 1;
+            s.active = Some(ix);
+            s.row_hover = Some(ix);
+            if s.open_sub != Some(ix) {
+                s.open_sub = None;
+                s.sub_by_hover = false;
+                s.sub_hovered = false;
+            }
+            cx.notify();
+            s.hover_gen
+        });
+        window.refresh();
+        if opens {
+            let state = hover_state.clone();
+            after(delay, window, cx, move |window, cx| {
+                state.update(cx, |s, cx| {
+                    let still_here = s.hover_gen == generation && s.row_hover == Some(ix);
+                    if still_here && s.open_sub.is_none() {
+                        s.open_sub = Some(ix);
+                        s.sub_by_hover = true;
+                        cx.notify();
+                    }
+                });
+                window.refresh();
+            });
         }
     })
     .on_click(move |_, window, cx| {
@@ -170,23 +209,70 @@ fn wire_pointer(
     })
 }
 
-/// The submenu, placed to the right of its row.
+/// After `delay`, closes row `ix`'s submenu when neither the row nor the
+/// submenu is hovered any more, however the submenu was opened. The delay is
+/// the grace time to cross from the row into the submenu.
+fn close_if_left(
+    state: &Entity<MenuState>,
+    ix: usize,
+    delay: Duration,
+    window: &mut gpui::Window,
+    cx: &mut App,
+) {
+    let state = state.clone();
+    after(delay, window, cx, move |window, cx| {
+        state.update(cx, |s, cx| {
+            let left = s.row_hover != Some(ix) && !s.sub_hovered;
+            if s.open_sub == Some(ix) && left {
+                s.open_sub = None;
+                s.sub_by_hover = false;
+                s.sub_hovered = false;
+                cx.notify();
+            }
+        });
+        window.refresh();
+    });
+}
+
+/// The submenu, placed to the right of its menu (clear of the menu's padding
+/// and border, so the two surfaces do not overlap). It stays open while the
+/// pointer is over its row or over it, and closes once it is over neither.
+/// A submenu opened by hover leaves focus in the parent menu.
 fn submenu(ctx: &RowCtx, item: MenuItem, theme: &Theme, cx: &App) -> impl IntoElement {
     let back_state = ctx.state.clone();
+    let leave_state = ctx.state.clone();
+    let (ix, by_hover) = (ctx.ix, ctx.sub_by_hover);
     let parent_focus = ctx.state.read(cx).focus.clone();
-    let mut sub = Menu::new((item.id.clone(), "submenu")).autofocus(true);
+    let metrics = &theme.metrics;
+    // Row edge -> menu padding -> menu border -> a small gap.
+    let offset = metrics.spacing_1 + metrics.border_width + metrics.spacing_1;
+    let delay = leave_delay(theme);
+    let mut sub = Menu::new((item.id.clone(), "submenu")).autofocus(!by_hover);
     sub.entries = item.submenu;
     sub.on_close = ctx.on_close.clone();
+    let sub = sub.on_hover(Rc::new(move |hovered, window, cx| {
+        leave_state.update(cx, |s, _| s.sub_hovered = hovered);
+        if !hovered {
+            close_if_left(&leave_state, ix, delay, window, cx);
+            // Leaving the submenu may also leave the whole menu.
+            if let Some(close) = leave_state.read(cx).leave_close.clone() {
+                check_leave(&leave_state, close, delay, window, cx);
+            }
+        }
+    }));
     let sub = sub.on_back(Rc::new(move |window, cx| {
         back_state.update(cx, |s, cx| {
             s.open_sub = None;
+            s.sub_hovered = false;
             cx.notify();
         });
         window.focus(&parent_focus, cx);
     }));
     div()
+        .id((item.id.clone(), "submenu-frame"))
         .absolute()
-        .top(px(-theme.metrics.spacing_1))
+        .top(px(-metrics.spacing_1))
         .left(relative(1.0))
+        .ml(px(offset))
         .child(sub)
 }

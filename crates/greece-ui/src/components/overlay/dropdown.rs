@@ -76,6 +76,7 @@ pub struct Dropdown {
     focus_handle: Option<FocusHandle>,
     style: StateStyle,
     on_change: Option<OnPick>,
+    close_on_leave: bool,
 }
 
 impl Dropdown {
@@ -95,6 +96,7 @@ impl Dropdown {
             focus_handle: None,
             style: StateStyle::new(),
             on_change: None,
+            close_on_leave: true,
         }
     }
 
@@ -125,6 +127,14 @@ impl Dropdown {
     /// Names the select for assistive technology. Without it the caption names the select; with neither, debug builds assert.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Closes the open list when the pointer leaves it (see
+    /// [`Menu::close_on_leave`]). On by default; pass `false` to keep it open
+    /// until a pick, Escape or an outside click.
+    pub fn close_on_leave(mut self, close: bool) -> Self {
+        self.close_on_leave = close;
         self
     }
 
@@ -217,6 +227,7 @@ impl Dropdown {
         ))
         .aria_label(Msg::literal(name))
         .autofocus(true)
+        .close_on_leave(self.close_on_leave)
         .on_close(move |window, cx| close(window, cx));
         for (i, option) in self.options.iter().enumerate() {
             let mut item = MenuItem::new(

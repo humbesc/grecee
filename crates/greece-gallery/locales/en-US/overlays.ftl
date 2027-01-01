@@ -43,3 +43,5 @@ gallery-overlays-note-menu = Keys: Down and Up move, Home and End jump, Enter or
 gallery-overlays-note-popover = Keys: Escape closes, a click outside closes, a click on another trigger switches. Near the window edge the popover flips to the other side.
 gallery-overlays-note-popup = Right-click the box, or focus it and press the menu key or Shift+F10. The menu opens a little away from the pointer. Keys are those of Menu.
 gallery-overlays-note-tooltip = Rest the pointer on the button. The label shows after the tooltip delay and hides when the pointer leaves. It is not focusable.
+gallery-overlays-state-leave = Closes when not hovered
+gallery-overlays-popup-leave = Right-click here, then move the pointer off the menu

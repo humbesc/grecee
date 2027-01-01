@@ -28,6 +28,7 @@ mod row;
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
@@ -45,6 +46,8 @@ use nav::TypeBuffer;
 const MIN_WIDTH_CONTROLS: f32 = 6.0;
 
 type Callback = Rc<dyn Fn(&mut Window, &mut App)>;
+/// Told whether the pointer is over the menu surface.
+type HoverCallback = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// One selectable row of a [`Menu`].
 #[derive(Clone)]
@@ -154,8 +157,10 @@ pub struct Menu {
     autofocus: bool,
     on_close: Option<Callback>,
     on_back: Option<Callback>,
+    on_hover: Option<HoverCallback>,
     pointer: Option<Point<Pixels>>,
     pick_on_release: bool,
+    close_on_leave: bool,
 }
 
 impl Menu {
@@ -168,8 +173,10 @@ impl Menu {
             autofocus: false,
             on_close: None,
             on_back: None,
+            on_hover: None,
             pointer: None,
             pick_on_release: false,
+            close_on_leave: false,
         }
     }
 
@@ -223,6 +230,14 @@ impl Menu {
         self
     }
 
+    /// Calls `on_close` when the pointer leaves the menu (and any open
+    /// submenu) for `metrics.motion.submenu_delay_ms`. Off by default. It only
+    /// reacts to a leave, so a menu the pointer never entered stays open.
+    pub fn close_on_leave(mut self, close: bool) -> Self {
+        self.close_on_leave = close;
+        self
+    }
+
     /// Picks the highlighted row when a tracked pointer goes back to `None`.
     pub fn pick_on_release(mut self, pick: bool) -> Self {
         self.pick_on_release = pick;
@@ -230,6 +245,14 @@ impl Menu {
     }
 
     /// Runs on Left or Escape when the menu is a submenu of another.
+    /// Reports pointer enter and leave on the menu surface. Set on the
+    /// surface itself: it occludes what is behind it, so an outer element
+    /// would never see the pointer as over it.
+    fn on_hover(mut self, handler: HoverCallback) -> Self {
+        self.on_hover = Some(handler);
+        self
+    }
+
     fn on_back(mut self, handler: Callback) -> Self {
         self.on_back = Some(handler);
         self
@@ -241,6 +264,21 @@ struct MenuState {
     focus: FocusHandle,
     active: Option<usize>,
     open_sub: Option<usize>,
+    /// The open submenu was opened by hovering its row, not by a click or key.
+    /// It then keeps focus in this menu and closes when the pointer leaves it.
+    sub_by_hover: bool,
+    /// Bumped on every row hover. A pending hover-open only fires if nothing
+    /// was hovered since it was scheduled.
+    hover_gen: u64,
+    /// The row under the pointer, if any.
+    row_hover: Option<usize>,
+    /// The pointer is over the open submenu.
+    sub_hovered: bool,
+    /// The pointer is over this menu's own surface.
+    self_hovered: bool,
+    /// `on_close` when `close_on_leave` is set, so a submenu leaving can run
+    /// this menu's leave check too.
+    leave_close: Option<Callback>,
     typed: TypeBuffer,
     focused: bool,
     /// A tracked pointer was down on the last frame.
@@ -278,6 +316,47 @@ impl Menu {
             .collect()
     }
 }
+/// The wait before a submenu opens on hover, and the grace time before a
+/// menu or submenu closes after the pointer leaves it.
+fn leave_delay(theme: &Theme) -> Duration {
+    Duration::from_millis(theme.metrics.motion.submenu_delay_ms.into())
+}
+
+/// Runs `f` after `delay` on the window's thread.
+fn after(
+    delay: Duration,
+    window: &mut Window,
+    cx: &mut App,
+    f: impl FnOnce(&mut Window, &mut App) + 'static,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor().timer(delay).await;
+            cx.update(|window, cx| f(window, cx)).ok();
+        })
+        .detach();
+}
+
+/// After `delay`, calls `close` when neither the menu nor its open submenu
+/// is hovered (for `close_on_leave`).
+fn check_leave(
+    state: &Entity<MenuState>,
+    close: Callback,
+    delay: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let state = state.clone();
+    after(delay, window, cx, move |window, cx| {
+        let left = {
+            let s = state.read(cx);
+            !s.self_hovered && !s.sub_hovered
+        };
+        if left {
+            close(window, cx);
+        }
+    });
+}
 
 /// Picks row `ix`: opens its submenu, or runs its handler and closes the menu.
 fn pick(
@@ -295,6 +374,8 @@ fn pick(
         state.update(cx, |s, cx| {
             s.open_sub = Some(ix);
             s.active = Some(ix);
+            s.sub_by_hover = false;
+            s.sub_hovered = false;
             cx.notify();
         });
         return;
@@ -314,6 +395,12 @@ impl RenderOnce for Menu {
                 focus: cx.focus_handle(),
                 active: None,
                 open_sub: None,
+                sub_by_hover: false,
+                hover_gen: 0,
+                row_hover: None,
+                sub_hovered: false,
+                self_hovered: false,
+                leave_close: None,
                 typed: TypeBuffer::default(),
                 focused: false,
                 held: false,
@@ -321,9 +408,9 @@ impl RenderOnce for Menu {
             });
         let slots = Rc::new(self.slots());
         self.follow_pointer(&state, &slots, window, cx);
-        let (focus, active, open_sub) = {
+        let (focus, active, open_sub, sub_by_hover) = {
             let s = state.read(cx);
-            (s.focus.clone(), s.active, s.open_sub)
+            (s.focus.clone(), s.active, s.open_sub, s.sub_by_hover)
         };
         if self.autofocus && !state.read(cx).focused {
             state.update(cx, |s, _| s.focused = true);
@@ -344,8 +431,23 @@ impl RenderOnce for Menu {
             close: self.on_close.clone(),
             back: self.on_back.clone(),
         };
-        let list = container(&self.id, self.label.resolve(), &theme, &focus, cx)
+        let mut list = container(&self.id, self.label.resolve(), &theme, &focus, cx)
             .on_key_down(move |event, window, cx| keys.handle(event, window, cx));
+        let leave = self.on_close.clone().filter(|_| self.close_on_leave);
+        state.update(cx, |s, _| s.leave_close = leave.clone());
+        let report = self.on_hover.clone();
+        if report.is_some() || leave.is_some() {
+            let (hover_state, delay) = (state.clone(), leave_delay(&theme));
+            list = list.on_hover(move |hovered, window, cx| {
+                hover_state.update(cx, |s, _| s.self_hovered = *hovered);
+                if let Some(report) = &report {
+                    report(*hovered, window, cx);
+                }
+                if !*hovered && let Some(close) = &leave {
+                    check_leave(&hover_state, close.clone(), delay, window, cx);
+                }
+            });
+        }
 
         let mut position = 0;
         let mut rows = Vec::with_capacity(self.entries.len());
@@ -364,6 +466,7 @@ impl RenderOnce for Menu {
                         bounds: &bounds,
                         active: active == Some(ix),
                         sub_open: open_sub == Some(ix),
+                        sub_by_hover,
                     };
                     row::item_row(&ctx, item, cx).into_any_element()
                 }
