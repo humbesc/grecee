@@ -47,7 +47,7 @@ pub struct OptionCard {
     icon: Option<IconSource>,
     position: Option<(usize, usize)>,
     disabled: bool,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
     focus_handle: Option<FocusHandle>,
     style: StateStyle,
     on_select: Option<OnSelect>,
@@ -187,7 +187,7 @@ impl RenderOnce for OptionCard {
         let (selected, disabled) = (self.selected, self.disabled);
         let title = self.title.resolve();
         let style = self.state_style(theme);
-        let name = self.aria_label.unwrap_or_else(|| title.clone());
+        let name = self.aria_label.as_ref().map_or_else(|| title.clone(), Msg::resolve);
 
         let mut card = interactive(
             div()

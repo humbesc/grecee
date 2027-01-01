@@ -38,7 +38,7 @@ use super::input::edit::{Command, Selection, apply};
 use super::input::keys::{KeyAction, action_for};
 use super::input::{clipboard_text, set_clipboard_text};
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive};
+use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -139,7 +139,7 @@ impl TextInput {
         self
     }
 
-    named_props!();
+    props!();
 
     /// Reports the next value after an edit. Without it the input is read-only.
     pub fn on_change(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {

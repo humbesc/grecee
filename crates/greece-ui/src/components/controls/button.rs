@@ -33,7 +33,7 @@ pub use super::button_style::{ButtonShape, ButtonSize, ButtonVariant};
 use super::button_style::{Flags, Look, clear, layer, resolve_style};
 use crate::components::style::{StateStyle, apply_state_style};
 use crate::components::{Icon, IconSource, Tooltip};
-use crate::interactive::{Interaction, interactive};
+use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::surface::Glass;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -247,7 +247,7 @@ impl Button {
         self
     }
 
-    named_props!();
+    props!();
 
     /// Registers a click handler.
     pub fn on_click(

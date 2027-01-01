@@ -23,6 +23,7 @@ use gpui::{App, ElementId, Role, StyleRefinement, Window, div, px};
 use super::toggle::Toggle;
 use crate::components::style::StateStyle;
 use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
+use crate::interactive::props;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -75,7 +76,7 @@ impl Switch {
         }
     }
 
-    named_props!(delegate toggle);
+    props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {

@@ -22,7 +22,7 @@ use gpui::{App, ElementId, FocusHandle, Role, SharedString, Window, div, px};
 
 use super::input::clipboard_text;
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive};
+use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -107,7 +107,7 @@ impl OtpInput {
         self
     }
 
-    named_props!();
+    props!();
 
     /// Reports the next code after every edit.
     pub fn on_change(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {

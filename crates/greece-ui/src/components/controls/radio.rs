@@ -28,7 +28,7 @@ use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Win
 
 use super::toggle::Toggle;
 use crate::components::style::StateStyle;
-use crate::interactive::{Interaction, interactive};
+use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -53,7 +53,7 @@ impl Radio {
         }
     }
 
-    named_props!(delegate toggle);
+    props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
