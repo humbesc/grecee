@@ -10,10 +10,12 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     App, Div, ElementId, FocusHandle, Role, SharedString, Stateful, Toggled, Window, div, px,
+    transparent_black,
 };
 
 use crate::components::style::{StateStyle, apply_state_style};
 use crate::interactive::{Interaction, interactive, props};
+use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
 /// Callback that receives the next on/off value.
@@ -23,8 +25,9 @@ pub(super) type OnChange = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 pub(super) struct Toggle {
     id: ElementId,
     role: Role,
-    on: bool,
-    label: Option<SharedString>,
+    state: Toggled,
+    label: Option<Msg>,
+    position: Option<(usize, usize)>,
     aria_label: Option<SharedString>,
     disabled: bool,
     focus_handle: Option<FocusHandle>,
@@ -37,8 +40,9 @@ impl Toggle {
         Self {
             id: id.into(),
             role,
-            on,
+            state: Toggled::from(on),
             label: None,
+            position: None,
             aria_label: None,
             disabled: false,
             focus_handle: None,
@@ -49,8 +53,26 @@ impl Toggle {
 
     props!();
 
-    pub(super) fn label(mut self, label: impl Into<SharedString>) -> Self {
+    pub(super) fn id(&self) -> &ElementId {
+        &self.id
+    }
+
+    pub(super) fn label(mut self, label: impl Into<Msg>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Marks the control as partly on (a checkbox with some children checked).
+    pub(super) fn mixed(mut self, mixed: bool) -> Self {
+        if mixed {
+            self.state = Toggled::Mixed;
+        }
+        self
+    }
+
+    /// Announces the control as item `position` of `size` (both 1-based).
+    pub(super) fn position_in_set(mut self, position: usize, size: usize) -> Self {
+        self.position = Some((position, size));
         self
     }
 
@@ -64,6 +86,7 @@ impl Toggle {
 
     /// Builds the row. `mark_style` is the component's own layers, overlaid
     /// with the caller's style; `fill_mark` adds the mark's children and learns whether the control is disabled.
+    /// The row has a transparent border that turns `border_focused` on keyboard focus.
     pub(super) fn render(
         self,
         mark_name: &'static str,
@@ -73,10 +96,11 @@ impl Toggle {
     ) -> Stateful<Div> {
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let (on, disabled) = (self.on, self.disabled);
+        let (state, disabled) = (self.state, self.disabled);
+        let visible = self.label.as_ref().map(Msg::resolve);
         let label = self
             .aria_label
-            .or_else(|| self.label.clone())
+            .or_else(|| visible.clone())
             .unwrap_or_else(|| SharedString::from(self.id.to_string()));
         let mark_id = ElementId::NamedChild(Arc::new(self.id.clone()), mark_name.into());
         let state_style = mark_style.overlay(&self.style);
@@ -87,6 +111,9 @@ impl Toggle {
                 .flex_row()
                 .items_center()
                 .gap(px(metrics.spacing_2))
+                .rounded(px(metrics.radius_sm))
+                .border(px(metrics.border_width))
+                .border_color(transparent_black())
                 .cursor_pointer(),
             Interaction {
                 id: self.id,
@@ -97,10 +124,17 @@ impl Toggle {
                 focusable: true,
             },
         )
-        .aria_toggled(if on { Toggled::True } else { Toggled::False });
+        .aria_toggled(state)
+        .focus_visible(|style| style.border_color(theme.border_focused));
+        if let Some((position, size)) = self.position {
+            element = element
+                .aria_position_in_set(position)
+                .aria_size_of_set(size);
+        }
 
         if !disabled && let Some(on_change) = self.on_change {
-            let next = !on;
+            // A partly-on control turns fully on, as native checkboxes do.
+            let next = state != Toggled::True;
             element = element.on_click(move |_event, window, cx| on_change(next, window, cx));
         }
 
@@ -110,7 +144,7 @@ impl Toggle {
             disabled,
         );
         element = element.child(mark);
-        if let Some(label) = self.label {
+        if let Some(label) = visible {
             element = element.child(
                 div()
                     .text_color(if disabled {
