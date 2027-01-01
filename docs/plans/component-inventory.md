@@ -1414,3 +1414,24 @@ Components NOT animated by any helper: everything in interaction/*, Button/IconB
 - interactive.rs: `Interaction`, `interactive`, `props!` (all pub(crate)).
 
 Not checked: tests (`motion/tests.rs`), lines of interaction/mod.rs beyond :14, whether gallery/other crates use HoverFade/Cascade/Flight, Carousel/PageDots keyboard claims.
+
+---
+
+## 7. Owner decisions (2027-01-01)
+
+| # | Question | Decision |
+|---|----------|----------|
+| 1 | Layer for text fields | FieldBox has two variants: `ground` (control_quiet) and `surface` |
+| 2 | Focus token | One token |
+| 3 | Selected vs toggled | One `Chosen` state; the role picks aria_toggled or aria_selected |
+| 4 | Roving focus | Follow WAI-ARIA: composite widgets (Tabs, NavBar, OptionCard group, PageDots, RadioGroup) are one tab stop with arrow keys inside |
+| 5 | Motion default | Pressable gains a hover transition by default |
+| 6 | Sizes | TextInput, Dropdown, Slider, Switch and Tabs get `Size {Sm, Md, Lg}` like Button |
+| 7 | Trait vs macro | A derive (e.g. `#[derive(Control)]`) generates the accessors |
+| 8 | Overlay level | Add a parallel `Overlay` level (Floating + Dismiss + Disclosure + focus claim) |
+| 9 | Disclosure state | Unify: one controlled `open` with a keyed default |
+| 10 | Who animates open/close | Hybrid: the component animates by default (Disclosure + Presence, theme durations); `.transition(..)` / `.presence(..)` let a caller take control. Modal moves to this model |
+| 11 | Public API | Blocks are public |
+| 12 | greece-core | Blocks live in greece-ui; greece-core uses them (resizer grip, shell middle row) |
+
+Open: a single motion model for all components (how transitions are defined and attached), since 5 and 10 add motion across the library.
