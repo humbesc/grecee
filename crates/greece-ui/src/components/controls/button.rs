@@ -449,6 +449,8 @@ impl Button {
 
 impl RenderOnce for Button {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Before `fill_content` takes the label out of `self.content`.
+        self.base.control.name = self.accessible_name();
         let (root, ring) = {
             let theme = cx.theme();
             if self.shape != ButtonShape::Standard {
@@ -459,7 +461,6 @@ impl RenderOnce for Button {
             let root = self.root_box(theme);
             (self.fill_content(root, theme), theme.focus_ring)
         };
-        self.base.control.name = self.accessible_name();
         debug_assert!(
             self.base.control.name.is_some(),
             "button `{}` has no spoken name",
