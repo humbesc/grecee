@@ -190,6 +190,8 @@ impl RenderOnce for Carousel {
     }
 }
 
+type PressFn = Box<dyn Fn(&mut Window, &mut App)>;
+
 /// One of the two round buttons beside the row.
 #[derive(IntoElement)]
 struct NavButton {
@@ -197,7 +199,7 @@ struct NavButton {
     glyph: &'static str,
     label: Msg,
     disabled: bool,
-    on_press: Box<dyn Fn(&mut Window, &mut App)>,
+    on_press: PressFn,
 }
 
 impl NavButton {
