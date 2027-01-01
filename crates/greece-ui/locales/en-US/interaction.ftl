@@ -7,3 +7,4 @@ greece-window-minimize = Minimize
 greece-window-maximize = Maximize
 greece-window-restore = Restore
 greece-window-close = Close
+greece-interaction-draggable = Draggable item
