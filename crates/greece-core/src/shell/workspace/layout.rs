@@ -12,7 +12,7 @@ use super::nav::NAV_RAIL_WIDTH;
 use super::{SIDE_REGION_MIN_SIZE, WorkspaceShell};
 
 /// Number of [`Room`] variants. A room must repeat within this many steps.
-const ROOM_VARIANT_COUNT: usize = 4;
+const ROOM_VARIANT_COUNT: usize = Room::COUNT;
 
 /// A region's size contribution when computing dynamic available limits.
 #[derive(Clone, Copy, Debug)]
@@ -52,7 +52,7 @@ impl WorkspaceShell {
     /// regions never get a handle.
     pub(in crate::shell) fn resize_handle_visible(&self, region: Region, _room: Room) -> bool {
         if region == Region::Left && self.nav_active() {
-            if self.app_width != AppWidth::Wide && self.app_width != AppWidth::Spacious {
+            if !self.app_width.classic().at_least(AppWidth::Wide) {
                 return false;
             }
             return self.resizer.is_resizable(region);
@@ -80,7 +80,7 @@ impl WorkspaceShell {
         let Some(panel) = self.regions.get(&region) else {
             return RegionBehavior::Hidden;
         };
-        match app_width {
+        match app_width.classic() {
             AppWidth::Narrow => RegionBehavior::Hidden,
             AppWidth::Regular => {
                 let current = self
@@ -95,7 +95,7 @@ impl WorkspaceShell {
                     RegionBehavior::Visible
                 }
             }
-            AppWidth::Wide | AppWidth::Spacious => RegionBehavior::Visible,
+            _ => RegionBehavior::Visible,
         }
     }
 
@@ -319,11 +319,10 @@ impl WorkspaceShell {
     ) -> AvailableRegionSize {
         if region == Region::Left && self.nav_active() {
             let size = self.nav_inline_size(app_width);
-            return match app_width {
-                AppWidth::Wide | AppWidth::Spacious => {
-                    AvailableRegionSize::flexible(size, NAV_RAIL_WIDTH)
-                }
-                AppWidth::Narrow | AppWidth::Regular => AvailableRegionSize::fixed(size),
+            return if app_width.at_least(AppWidth::Wide) {
+                AvailableRegionSize::flexible(size, NAV_RAIL_WIDTH)
+            } else {
+                AvailableRegionSize::fixed(size)
             };
         }
         let Some(panel) = self.regions.get(&region) else {
@@ -467,7 +466,7 @@ impl WorkspaceShell {
         // which means the layout oscillates between inline and compact panel
         // behaviors. Pick the most compact room in that cycle so panels move
         // toward compact behavior instead of keeping content squeezed.
-        let mut visited = [Room::Narrow; ROOM_VARIANT_COUNT];
+        let mut visited = [Room::Tiny; ROOM_VARIANT_COUNT];
         let mut visited_len = 0;
 
         for step in 0..=ROOM_VARIANT_COUNT {
@@ -481,7 +480,7 @@ impl WorkspaceShell {
                 break;
             }
 
-            // Four distinct rooms fill the array; a fifth step must repeat.
+            // All distinct rooms fill the array; a fifth step must repeat.
             // This guard keeps the fixed-size bookkeeping panic-free.
             if step == ROOM_VARIANT_COUNT {
                 break;

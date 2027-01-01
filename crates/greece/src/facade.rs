@@ -2,7 +2,7 @@
 //!
 //! The core crate owns application orchestration but must not depend on the
 //! UI crate. The facade installs the small callbacks that connect core
-//! extension points (Fluent directory loading and theme cross-fades) to their
+//! extension points (Fluent directory loading and the nav bar renderer) to their
 //! `greece-ui` implementations. `greece::App` wraps `greece_core::App` so the
 //! callbacks are installed automatically for application code.
 
@@ -16,7 +16,7 @@ use std::sync::Once;
 ///
 /// This is idempotent and is called automatically by [`App::new`],
 /// [`App::run`], [`App::run_with`], and [`App::run_in`]. Call it directly when
-/// using `greece_core::App` and you still want `ftl_dir` and theme cross-fades
+/// using `greece_core::App` and you still want `ftl_dir` and the nav bar
 /// to use `greece-ui`.
 pub fn install() {
     static INSTALL: Once = Once::new();
@@ -25,14 +25,6 @@ pub fn install() {
             greece_ui::i18n::register_ftl_dir(path)
                 .map(|_| ())
                 .map_err(|error| error.to_string())
-        });
-
-        greece_ui::theme::set_crossfade_driver(|cx, crossfade| {
-            greece_core::motion::crossfade_opacity(
-                cx,
-                crossfade.started_at.elapsed(),
-                crossfade.duration,
-            )
         });
 
         greece_core::set_nav_bar_renderer_factory(|| {
@@ -80,7 +72,7 @@ pub fn install() {
 ///
 /// Every method delegates to [`greece_core::App`]. The wrapper exists so
 /// constructing an application through `greece` installs the Fluent loader
-/// and motion-backed theme cross-fade without requiring the caller to know
+/// and nav bar renderer without requiring the caller to know
 /// about the bridge.
 pub struct App {
     inner: greece_core::App,

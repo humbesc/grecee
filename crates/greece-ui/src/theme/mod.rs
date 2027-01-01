@@ -1,141 +1,30 @@
 //! Theme and metrics globals.
 //!
-//! `Theme` holds color tokens and `Metrics` holds spacing, radius, row-height,
-//! and typography scales. Both are exposed through the [`ThemeState`] GPUI
-//! global via [`ThemeContextExt`]. Runtime switching through
-//! [`set_theme`] bumps a generation counter and records a cross-fade that
-//! callers can sample with [`ThemeContextExt::theme_crossfade_opacity`]. The
-//! `greece` facade installs a `greece-core` motion driver for that hook, so
-//! the opacity curve uses the same motion primitives as other transitions
-//! without making `greece-ui` depend on core.
+//! `Theme` holds color tokens, window state and `Metrics` (spacing, radius,
+//! row-height, and typography scales). The tokens are declared once in
+//! [`tokens`]; layer tunables are in [`layers`] and metrics in [`metrics`].
+//! Both are exposed through the [`ThemeState`] GPUI global via
+//! [`ThemeContextExt`]. Runtime switching through [`set_theme`] bumps a
+//! generation counter and records a cross-fade that callers can sample with
+//! [`ThemeContextExt::theme_crossfade_opacity`]. The opacity curve uses the
+//! motion primitives of [`crate::motion`].
+
+mod layers;
+mod metrics;
+mod overrides;
+mod tokens;
 
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use gpui::{App, Global, Hsla, Pixels, px};
+use gpui::{App, Global};
 
-/// Name of the built-in light theme.
-pub const LIGHT_THEME: &str = "light";
-/// Name of the built-in dark theme.
-pub const DARK_THEME: &str = "dark";
+pub use layers::Layers;
+pub use metrics::{MAX_SCALE, MIN_SCALE, Metrics, MotionDurations, Rounding, RowSize};
+pub use tokens::{DARK_THEME, LIGHT_THEME, Theme, ThemeOverrides};
+
 /// Default duration of the theme cross-fade.
 pub const DEFAULT_CROSSFADE_DURATION: Duration = Duration::from_millis(180);
-
-fn color(hex: u32) -> Hsla {
-    gpui::rgb(hex).into()
-}
-
-/// Spacing, radii, row heights, and typography scales.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Metrics {
-    pub spacing_0: f32,
-    pub spacing_1: f32,
-    pub spacing_2: f32,
-    pub spacing_3: f32,
-    pub spacing_4: f32,
-    pub spacing_5: f32,
-    pub spacing_6: f32,
-    pub radius_sm: f32,
-    pub radius_md: f32,
-    pub radius_lg: f32,
-    pub radius_full: f32,
-    pub border_width: f32,
-    pub row_height_sm: f32,
-    pub row_height_md: f32,
-    pub row_height_lg: f32,
-    pub control_height_sm: f32,
-    pub control_height_md: f32,
-    pub font_size_xs: f32,
-    pub font_size_sm: f32,
-    pub font_size_md: f32,
-    pub font_size_lg: f32,
-    pub font_size_xl: f32,
-    pub font_size_title: f32,
-}
-
-impl Default for Metrics {
-    fn default() -> Self {
-        Self {
-            spacing_0: 0.0,
-            spacing_1: 4.0,
-            spacing_2: 8.0,
-            spacing_3: 12.0,
-            spacing_4: 16.0,
-            spacing_5: 24.0,
-            spacing_6: 32.0,
-            radius_sm: 4.0,
-            radius_md: 8.0,
-            radius_lg: 12.0,
-            radius_full: 9999.0,
-            border_width: 1.0,
-            row_height_sm: 28.0,
-            row_height_md: 36.0,
-            row_height_lg: 44.0,
-            control_height_sm: 28.0,
-            control_height_md: 36.0,
-            font_size_xs: 11.0,
-            font_size_sm: 12.0,
-            font_size_md: 14.0,
-            font_size_lg: 16.0,
-            font_size_xl: 20.0,
-            font_size_title: 28.0,
-        }
-    }
-}
-
-impl Metrics {
-    /// Returns a spacing step in logical pixels.
-    pub fn spacing(&self, step: u8) -> f32 {
-        match step {
-            0 => self.spacing_0,
-            1 => self.spacing_1,
-            2 => self.spacing_2,
-            3 => self.spacing_3,
-            4 => self.spacing_4,
-            5 => self.spacing_5,
-            6 => self.spacing_6,
-            _ => self.spacing_6,
-        }
-    }
-
-    /// Returns a spacing step as GPUI pixels.
-    pub fn spacing_px(&self, step: u8) -> Pixels {
-        px(self.spacing(step))
-    }
-}
-
-/// Color tokens for a Greece theme.
-///
-/// Components should read every color, radius, and spacing value from
-/// `cx.theme()` / `cx.metrics()` rather than hardcoding literals.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Theme {
-    pub name: String,
-    pub is_dark: bool,
-    pub metrics: Metrics,
-    pub background: Hsla,
-    pub surface: Hsla,
-    pub surface_hover: Hsla,
-    pub surface_active: Hsla,
-    pub border: Hsla,
-    pub border_focused: Hsla,
-    /// Line drawn along a resize handle at rest. Defaults to the border color.
-    pub resize_handle: Hsla,
-    /// Fill of a resize handle while hovered or dragged.
-    pub resize_handle_hover: Hsla,
-    pub text_primary: Hsla,
-    pub text_secondary: Hsla,
-    pub text_disabled: Hsla,
-    pub accent: Hsla,
-    pub accent_hover: Hsla,
-    pub accent_foreground: Hsla,
-    pub destructive: Hsla,
-    pub destructive_foreground: Hsla,
-    pub success: Hsla,
-    pub warning: Hsla,
-    pub overlay: Hsla,
-    pub focus_ring: Hsla,
-}
 
 impl Default for Theme {
     fn default() -> Self {
@@ -144,64 +33,6 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// Built-in light theme.
-    pub fn light() -> Self {
-        Self {
-            name: LIGHT_THEME.to_string(),
-            is_dark: false,
-            metrics: Metrics::default(),
-            background: color(0xF5F5F7),
-            surface: color(0xFFFFFF),
-            surface_hover: color(0xEEEEF1),
-            surface_active: color(0xE2E2E7),
-            border: color(0xD7D7DD),
-            border_focused: color(0x2F6FEB),
-            resize_handle: color(0xD7D7DD),
-            resize_handle_hover: color(0x2F6FEB).opacity(0.35),
-            text_primary: color(0x1B1B1F),
-            text_secondary: color(0x5D5D66),
-            text_disabled: color(0xA0A0A8),
-            accent: color(0x2F6FEB),
-            accent_hover: color(0x255FCC),
-            accent_foreground: color(0xFFFFFF),
-            destructive: color(0xD92D20),
-            destructive_foreground: color(0xFFFFFF),
-            success: color(0x12805C),
-            warning: color(0xB54708),
-            overlay: gpui::rgba(0x00000066).into(),
-            focus_ring: color(0x2F6FEB),
-        }
-    }
-
-    /// Built-in dark theme.
-    pub fn dark() -> Self {
-        Self {
-            name: DARK_THEME.to_string(),
-            is_dark: true,
-            metrics: Metrics::default(),
-            background: color(0x101013),
-            surface: color(0x19191D),
-            surface_hover: color(0x232329),
-            surface_active: color(0x2D2D35),
-            border: color(0x34343C),
-            border_focused: color(0x7AA2FF),
-            resize_handle: color(0x34343C),
-            resize_handle_hover: color(0x7AA2FF).opacity(0.35),
-            text_primary: color(0xF2F2F5),
-            text_secondary: color(0xA7A7B2),
-            text_disabled: color(0x63636D),
-            accent: color(0x7AA2FF),
-            accent_hover: color(0x97B6FF),
-            accent_foreground: color(0x101426),
-            destructive: color(0xFF6B61),
-            destructive_foreground: color(0x240D0A),
-            success: color(0x57D39C),
-            warning: color(0xFDB022),
-            overlay: gpui::rgba(0x00000099).into(),
-            focus_ring: color(0x7AA2FF),
-        }
-    }
-
     /// Looks up a built-in theme by name (`light` or `dark`).
     pub fn by_name(name: &str) -> Option<Self> {
         match name {
@@ -219,88 +50,6 @@ impl Theme {
     /// Installs this theme as the active GPUI global.
     pub fn register(self, cx: &mut App) {
         cx.set_global(ThemeState::new(self));
-    }
-}
-
-/// A partial theme override.
-///
-/// Every field is optional. `apply_to` leaves tokens without an override at
-/// their base-theme values, so a user can customize a single accent color
-/// without clobbering the rest of the light or dark palette.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ThemeOverrides {
-    pub metrics: Option<Metrics>,
-    pub background: Option<Hsla>,
-    pub surface: Option<Hsla>,
-    pub surface_hover: Option<Hsla>,
-    pub surface_active: Option<Hsla>,
-    pub border: Option<Hsla>,
-    pub border_focused: Option<Hsla>,
-    pub resize_handle: Option<Hsla>,
-    pub resize_handle_hover: Option<Hsla>,
-    pub text_primary: Option<Hsla>,
-    pub text_secondary: Option<Hsla>,
-    pub text_disabled: Option<Hsla>,
-    pub accent: Option<Hsla>,
-    pub accent_hover: Option<Hsla>,
-    pub accent_foreground: Option<Hsla>,
-    pub destructive: Option<Hsla>,
-    pub destructive_foreground: Option<Hsla>,
-    pub success: Option<Hsla>,
-    pub warning: Option<Hsla>,
-    pub overlay: Option<Hsla>,
-    pub focus_ring: Option<Hsla>,
-}
-
-impl ThemeOverrides {
-    /// Creates an empty override set.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Merges the set fields into `base`, leaving every unset field untouched.
-    pub fn apply_to(&self, base: &Theme) -> Theme {
-        let mut theme = base.clone();
-        macro_rules! apply {
-            ($($field:ident),+ $(,)?) => {
-                $(
-                    if let Some(value) = self.$field {
-                        theme.$field = value;
-                    }
-                )+
-            };
-        }
-        apply!(
-            background,
-            surface,
-            surface_hover,
-            surface_active,
-            border,
-            border_focused,
-            resize_handle,
-            resize_handle_hover,
-            text_primary,
-            text_secondary,
-            text_disabled,
-            accent,
-            accent_hover,
-            accent_foreground,
-            destructive,
-            destructive_foreground,
-            success,
-            warning,
-            overlay,
-            focus_ring,
-        );
-        if let Some(metrics) = &self.metrics {
-            theme.metrics = metrics.clone();
-        }
-        theme
-    }
-
-    /// Alias for [`ThemeOverrides::apply_to`].
-    pub fn merge(&self, base: &Theme) -> Theme {
-        self.apply_to(base)
     }
 }
 
@@ -336,15 +85,16 @@ impl ThemeCrossfade {
         self.progress() >= 1.0
     }
 
-    /// Samples the cross-fade through the installed motion driver.
+    /// Samples the cross-fade through the motion system.
     ///
-    /// Falls back to the built-in smooth-step easing when no driver is
-    /// installed. The result is clamped to `0.0..=1.0`.
+    /// Uses [`crate::motion::crossfade_opacity`] unless a driver was
+    /// installed with [`set_crossfade_driver`], so reduced motion lands on
+    /// the end state at once. The result is clamped to `0.0..=1.0`.
     pub fn opacity_with(&self, cx: &App) -> f32 {
-        let Some(driver) = crossfade_driver() else {
-            return self.opacity();
+        let opacity = match crossfade_driver() {
+            Some(driver) => driver(cx, self),
+            None => crate::motion::crossfade_opacity(cx, self.started_at.elapsed(), self.duration),
         };
-        let opacity = driver(cx, self);
         if opacity.is_finite() {
             opacity.clamp(0.0, 1.0)
         } else {
@@ -355,18 +105,18 @@ impl ThemeCrossfade {
 
 /// Computes cross-fade opacity from the active motion settings.
 ///
-/// The facade installs a driver backed by `greece-core` motion primitives. The
-/// driver receives the cross-fade snapshot and returns an opacity in
-/// `0.0..=1.0`; when no driver is installed, [`ThemeCrossfade::opacity`] is
-/// used directly.
+/// Installing a driver is optional: without one the opacity comes from
+/// [`crate::motion::crossfade_opacity`]. A driver receives the cross-fade snapshot and returns an opacity in
+/// `0.0..=1.0`; a non-finite result falls back to
+/// [`ThemeCrossfade::opacity`].
 pub type CrossfadeDriver = dyn Fn(&App, &ThemeCrossfade) -> f32 + Send + Sync + 'static;
 
 static CROSSFADE_DRIVER: RwLock<Option<Arc<CrossfadeDriver>>> = RwLock::new(None);
 
 /// Installs the process-wide cross-fade driver.
 ///
-/// This is the bridge that lets `greece-ui` use `greece-core` motion without
-/// depending on it. Installing a new driver replaces the previous one.
+/// Replaces the default motion-backed curve. Installing a new driver replaces
+/// the previous one.
 pub fn set_crossfade_driver(driver: impl Fn(&App, &ThemeCrossfade) -> f32 + Send + Sync + 'static) {
     let mut slot = CROSSFADE_DRIVER
         .write()
@@ -459,6 +209,11 @@ pub trait ThemeContextExt {
     /// Returns the active theme state, if a theme has been registered.
     fn theme_state(&self) -> Option<&ThemeState>;
 
+    /// Whether frosted surfaces are painted. The one way to read `Theme::blur`.
+    fn blurring(&self) -> bool {
+        self.theme().blur
+    }
+
     /// Returns the generation counter, incremented on every theme switch.
     fn theme_generation(&self) -> u64;
 
@@ -532,6 +287,39 @@ mod tests {
         assert_eq!(Theme::by_name("light"), Some(light.clone()));
         assert_eq!(Theme::by_name("dark"), Some(dark));
         assert_eq!(Theme::by_name("unknown"), None);
+    }
+
+    #[test]
+    fn window_state_defaults_and_overrides() {
+        let base = Theme::dark();
+        assert_eq!((base.opacity, base.transparent, base.blur), (1.0, false, true));
+        assert_eq!(base.tint, None);
+        let tint = gpui::rgb(0x336699).into();
+        let overrides = ThemeOverrides {
+            opacity: Some(0.5),
+            blur: Some(false),
+            tint: Some(Some(tint)),
+            ..ThemeOverrides::default()
+        };
+        let merged = overrides.apply_to(&base);
+        assert_eq!((merged.opacity, merged.blur, merged.tint), (0.5, false, Some(tint)));
+        let cleared = ThemeOverrides {
+            tint: Some(None),
+            ..ThemeOverrides::default()
+        }
+        .apply_to(&merged);
+        assert_eq!(cleared.tint, None);
+    }
+
+    #[test]
+    fn new_layer_tokens_differ_between_themes() {
+        let (light, dark) = (Theme::light(), Theme::dark());
+        assert_ne!(light.control, dark.control);
+        assert_ne!(light.popover, dark.popover);
+        assert_ne!(light.scrim, dark.scrim);
+        assert_ne!(light.scrollbar_thumb, dark.scrollbar_thumb);
+        assert_ne!(light.shadow, dark.shadow);
+        assert_eq!(light.layers, dark.layers);
     }
 
     #[test]

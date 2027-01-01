@@ -187,10 +187,13 @@ impl BehaviorMap {
 
     /// Looks up the behavior for `region` at `room`.
     ///
-    /// Returns [`RegionBehavior::Visible`] when the pair is undeclared.
+    /// `Tiny` and `Grand` use the entry of `Narrow` and `Spacious` unless they
+    /// are declared themselves. Returns [`RegionBehavior::Visible`] when the
+    /// pair is undeclared.
     pub fn get(&self, region: Region, room: Room) -> RegionBehavior {
         self.entries
             .get(&(region, room))
+            .or_else(|| self.entries.get(&(region, room.classic())))
             .copied()
             .unwrap_or(RegionBehavior::Visible)
     }

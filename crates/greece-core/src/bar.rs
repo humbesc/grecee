@@ -176,6 +176,7 @@ impl BarContent {
     pub fn center_min_for(&self, app_width: AppWidth) -> Pixels {
         self.center_min_widths
             .get(&app_width)
+            .or_else(|| self.center_min_widths.get(&app_width.classic()))
             .copied()
             .unwrap_or(self.center_min_width)
     }

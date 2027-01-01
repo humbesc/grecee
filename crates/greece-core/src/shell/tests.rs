@@ -959,7 +959,7 @@ fn panel_spring_drives_layout_width_not_transform(cx: &mut TestAppContext) {
 fn fullscreen_shell_uses_configured_breakpoints(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
-    let breakpoints = Breakpoints::new(0.0, 700.0, 900.0, 1200.0);
+    let breakpoints = Breakpoints::new(0.0, 0.0, 700.0, 900.0, 1200.0, f32::INFINITY);
     let shell = cx.update(|cx| {
         FullscreenShell::new()
             .breakpoints(breakpoints)

@@ -26,20 +26,20 @@ impl WorkspaceShell {
     }
 
     pub(super) fn nav_inline_size(&self, app_width: AppWidth) -> Pixels {
-        match app_width {
+        match app_width.classic() {
             AppWidth::Narrow => NAV_RAIL_WIDTH,
             AppWidth::Regular => NAV_EXPANDED_WIDTH,
-            AppWidth::Wide | AppWidth::Spacious => self
+            _ => self
                 .resizer
                 .resolved_inline_size(Region::Left, NAV_EXPANDED_WIDTH),
         }
     }
 
     pub(super) fn nav_behavior(&self, app_width: AppWidth) -> RegionBehavior {
-        match app_width {
+        match app_width.classic() {
             AppWidth::Narrow => RegionBehavior::Collapsed(NAV_RAIL_WIDTH),
             AppWidth::Regular => RegionBehavior::Collapsed(NAV_EXPANDED_WIDTH),
-            AppWidth::Wide | AppWidth::Spacious => RegionBehavior::Visible,
+            _ => RegionBehavior::Visible,
         }
     }
 
@@ -114,7 +114,7 @@ impl WorkspaceShell {
         let active = cx
             .try_global::<crate::routing::RouterHandle>()
             .and_then(|handle| handle.entity().read(cx).current_key());
-        let collapsed = self.app_width == AppWidth::Narrow && !self.nav_hovered;
+        let collapsed = self.app_width.classic() == AppWidth::Narrow && !self.nav_hovered;
         let navigation_registry = registry.clone();
         let on_navigate: Rc<dyn Fn(crate::routing::RouteKey, &mut Window, &mut App)> =
             Rc::new(move |key, _, cx| {
@@ -168,7 +168,7 @@ impl WorkspaceShell {
                     });
                 });
             });
-        if self.app_width == AppWidth::Narrow && self.nav_hovered {
+        if self.app_width.classic() == AppWidth::Narrow && self.nav_hovered {
             wrapper = wrapper.child(
                 div()
                     .debug_selector(|| "greece-nav-expanded-overlay".to_string())

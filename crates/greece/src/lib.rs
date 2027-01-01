@@ -15,6 +15,12 @@ pub use greece_macros::*;
 #[allow(unused_imports)]
 pub use greece_ui::*;
 
+// Both crates export `layout` and `motion` modules; pick one explicitly so the
+// glob re-exports above are not ambiguous. Core's `motion` is a re-export of
+// the UI one.
+pub use greece_core::layout;
+pub use greece_ui::motion;
+
 mod facade;
 
 pub use facade::{App, install};

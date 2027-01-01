@@ -37,7 +37,7 @@ pub use nav::{
     RouteFactory, clear_nav_bar_renderer_factory, set_nav_bar_renderer_factory,
 };
 pub use overlay::{AnyOverlay, IntoDialog, Overlay, Overlays};
-pub use room::{AppWidth, Breakpoints, Room};
+pub use room::{AppWidth, Breakpoints, Room, Steady};
 pub use routing::{
     AnyRoute, NavigationEvent, Route, RouteKey, RouteRegistration, Router, RouterHandle, amend,
     back, can_go_back, can_go_forward, forward, navigate, navigate_boxed, replace,

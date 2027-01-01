@@ -222,7 +222,7 @@ impl WorkspaceShell {
             .try_global::<NavRegistry>()
             .is_some_and(|registry| !registry.is_empty());
         self.nav_visible = self.nav_bar && has_nav_entries && !self.user_left_supplied();
-        if self.app_width != AppWidth::Narrow {
+        if self.app_width.classic() != AppWidth::Narrow {
             self.nav_hovered = false;
         }
 

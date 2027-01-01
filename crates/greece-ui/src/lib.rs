@@ -5,6 +5,8 @@
 pub mod a11y;
 pub mod components;
 pub mod i18n;
+pub mod layout;
+pub mod motion;
 #[cfg(feature = "test-support")]
 pub mod testing;
 pub mod theme;
