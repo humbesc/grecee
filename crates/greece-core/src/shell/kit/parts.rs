@@ -21,8 +21,9 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// Parts with nothing in them. The host fills what the shell has.
-    pub(super) fn new(room: Room, app_width: AppWidth, insets: Edges<Pixels>) -> Self {
+    /// Parts with nothing in them. The host fills what the shell has; tests and
+    /// previews fill them with the `with_*` methods.
+    pub fn new(room: Room, app_width: AppWidth, insets: Edges<Pixels>) -> Self {
         Self {
             content: None,
             nav: None,
@@ -35,6 +36,42 @@ impl Parts {
             app_width,
             insets,
         }
+    }
+
+    /// Sets the content element.
+    pub fn with_content(mut self, element: AnyElement) -> Self {
+        self.content = Some(element);
+        self
+    }
+
+    /// Sets the nav element.
+    pub fn with_nav(mut self, element: AnyElement) -> Self {
+        self.nav = Some(element);
+        self
+    }
+
+    /// Sets the inline Left panel element.
+    pub fn with_left(mut self, element: AnyElement) -> Self {
+        self.left = Some(element);
+        self
+    }
+
+    /// Sets the inline Right panel element.
+    pub fn with_right(mut self, element: AnyElement) -> Self {
+        self.right = Some(element);
+        self
+    }
+
+    /// Sets the footing element.
+    pub fn with_footing(mut self, element: AnyElement) -> Self {
+        self.footing = Some(element);
+        self
+    }
+
+    /// Sets the floating element.
+    pub fn with_floating(mut self, element: AnyElement) -> Self {
+        self.floating = Some(element);
+        self
     }
 
     /// The content slot.

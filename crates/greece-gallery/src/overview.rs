@@ -1,8 +1,7 @@
 //! The status board: every catalogue entry with its status, and a search box.
 
 use greece::gpui::{
-    Context, IntoElement, ParentElement, Render, SharedString,
-    Styled, Window, div, px,
+    Context, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px,
 };
 use greece::{Msg, ScrollArea, TextInput, ThemeContextExt as _};
 

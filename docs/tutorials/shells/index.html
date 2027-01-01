@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Learn Greece shells: route-to-shell selection, WorkspaceShell regions, panels, RegionBehavior, content-area rooms, LayoutContext, and FullscreenShell.">
+    <meta name="description" content="Learn Greece shells: route-to-shell selection, WorkspaceShell regions, panels, RegionBehavior, content-area rooms, LayoutContext, FullscreenShell, and the shell authoring kit.">
     <title>Shells - Greece tutorials</title>
     <link rel="stylesheet" href="../../assets/site.css">
 </head>
@@ -49,6 +49,7 @@
                 <a href="#region-behavior">RegionBehavior</a>
                 <a href="#rooms-layout">Rooms and LayoutContext</a>
                 <a href="#fullscreen-shell">FullscreenShell</a>
+                <a href="#shell-kit">Build your own shell</a>
                 <a href="#complete-example">Complete example</a>
                 <a href="#next-steps">Next steps</a>
                 <a href="../styles/">Next: Estilos reutilizables &rarr;</a>
@@ -265,6 +266,50 @@ let can_go_back = layout.can_go_back;</code></pre>
                 <pre><code>let app = App::new("dev.example.shells")
     .initial(AppRoute::Home);</code></pre>
                 <p>Use it for routes that should own the whole window, such as a player or an onboarding flow. The route's <code>#[route(shell = "Fullscreen")]</code> attribute selects the built-in shell automatically. Register <code>.shell(FullscreenShell::new())</code> only to replace it with a customized instance.</p>
+            </section>
+
+            <section class="doc-section" id="shell-kit">
+                <h2>Build your own shell</h2>
+                <p>A shell is a list of parts plus, optionally, how to arrange them. You never write rooms, springs, layout context or routing: the host (<code>ShellHost</code>) does that once for every shell. The parts live in <code>greece::shell::kit::modules</code>: <code>TitleBar</code>, <code>Content</code>, <code>Sides</code>, <code>Nav</code>, <code>FootingBar</code>, <code>Floating</code> and <code>Resize</code>.</p>
+
+                <h3>1. Use a preset</h3>
+                <p>Presets are <code>ShellSpec</code> values: <code>fullscreen()</code>, <code>centered(max_width)</code>, <code>sidebar()</code>, <code>split()</code> and <code>workspace()</code>. Call <code>build()</code> and register the result.</p>
+                <pre><code>use greece::shell::kit::workspace;
+
+let app = App::new("dev.example.shells")
+    .shell(workspace().build());</code></pre>
+                <p><code>WorkspaceShell</code> is exactly this preset, so <code>WorkspaceShell::new().region(..)</code> keeps working.</p>
+
+                <h3>2. Change a preset</h3>
+                <p>Replace one part, then build. Here the content is capped at 900 px and centered:</p>
+                <pre><code>let shell = workspace()
+    .content(Content::new().scroll(true).max_width(px(900.0)))
+    .build()
+    .region(Region::Left, Panel::new(left_view));</code></pre>
+
+                <h3>3. Write a bespoke shell</h3>
+                <p>Pick the parts, then arrange them in <code>compose</code>. Each accessor on <code>parts</code> hands out its element once and returns <code>None</code> when the shell does not have that part.</p>
+                <pre><code>pub fn centered(max_width: Pixels) -> ShellSpec {
+    ShellSpec::new("Centered")
+        .title_bar(TitleBar::controls_only())
+        .content(Content::new().scroll(true))
+        .compose(move |parts, _cx| {
+            div().size_full().flex().justify_center().child(
+                div().w_full().max_w(max_width).h_full().child(parts.content()),
+            ).into_any_element()
+        })
+}</code></pre>
+                <p>Without <code>compose</code> the standard frame is used: a row of nav or left panel, content and right panel, then the footing, with side overlays and the floating region on top.</p>
+
+                <h3>What fills each part</h3>
+                <ul>
+                    <li><strong>Content</strong>: the active screen. The router calls <code>set_content</code>.</li>
+                    <li><strong>Left, Right, Floating</strong>: panels from <code>.region(..)</code> on the shell, or from a screen's <code>RegionOverrides</code>.</li>
+                    <li><strong>Footing</strong>: the <code>BarContent</code> of the active screen, plus panel toggles.</li>
+                    <li><strong>Nav</strong>: the nav metadata of the registered screens.</li>
+                </ul>
+                <p>There is one content slot. To show several views in the middle, let the screen draw them, or add a module for it: a module is one file and nothing else in the kit changes.</p>
+                <p>The gallery's Shells group shows every preset's arrangement and a custom <code>compose</code> shell.</p>
             </section>
 
             <section class="doc-section" id="complete-example">

@@ -135,6 +135,16 @@ impl ShellSpec {
         self
     }
 
+    /// Arranges `parts` the way the built shell would, without building it.
+    ///
+    /// Used by previews and tests to see a layout with stand-in parts.
+    pub fn arrange(&mut self, parts: &mut Parts, cx: &mut ShellCx) -> AnyElement {
+        match &mut self.compose {
+            Some(compose) => compose(parts, cx),
+            None => standard_frame(parts),
+        }
+    }
+
     /// The modules chosen so far, for presets that adjust them.
     pub fn modules_mut(&mut self) -> &mut Modules {
         &mut self.modules

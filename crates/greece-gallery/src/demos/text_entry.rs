@@ -111,8 +111,7 @@ fn text_input(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-text-entry-state-readonly",
-            column([TextInput::new("te-readonly", "Read only")
-                .into_any_element()]),
+            column([TextInput::new("te-readonly", "Read only").into_any_element()]),
         )
         .state(
             "gallery-text-entry-state-long",
@@ -172,7 +171,10 @@ fn otp_input(window: &mut Window, cx: &mut App) -> AnyElement {
     let states = StateRow::new()
         .state(
             "gallery-text-entry-state-live",
-            column([bind("otp-live-input", &live, 6, cx).into_any_element(), readout(&live_text, cx)]),
+            column([
+                bind("otp-live-input", &live, 6, cx).into_any_element(),
+                readout(&live_text, cx),
+            ]),
         )
         .state(
             "gallery-text-entry-state-full",
@@ -212,27 +214,27 @@ fn field(window: &mut Window, cx: &mut App) -> AnyElement {
     let states = StateRow::new()
         .state(
             "gallery-text-entry-state-hint",
-            column([Field::new("fd-plain", TextInput::new("fd-plain-input", "Ada"))
-                .label("gallery-text-entry-field-name")
-                .hint("gallery-text-entry-field-hint")
-                .into_any_element()]),
+            column([
+                Field::new("fd-plain", TextInput::new("fd-plain-input", "Ada"))
+                    .label("gallery-text-entry-field-name")
+                    .hint("gallery-text-entry-field-hint")
+                    .into_any_element(),
+            ]),
         )
         .state(
             "gallery-text-entry-state-error",
-            column([Field::new(
-                "fd-error",
-                bound("fd-email-input", &email, cx).invalid(bad),
-            )
-            .label("gallery-text-entry-field-email")
-            .hint("gallery-text-entry-field-hint")
-            .error_if(bad, "gallery-text-entry-field-error")
-            .required(true)
-            .into_any_element()]),
+            column([
+                Field::new("fd-error", bound("fd-email-input", &email, cx).invalid(bad))
+                    .label("gallery-text-entry-field-email")
+                    .hint("gallery-text-entry-field-hint")
+                    .error_if(bad, "gallery-text-entry-field-error")
+                    .required(true)
+                    .into_any_element(),
+            ]),
         )
         .state(
             "gallery-text-entry-state-short",
-            column([Field::new("fd-bare", TextInput::new("fd-bare-input", ""))
-                .into_any_element()]),
+            column([Field::new("fd-bare", TextInput::new("fd-bare-input", "")).into_any_element()]),
         );
     DemoFrame::new("Field", Status::Done)
         .child(states)

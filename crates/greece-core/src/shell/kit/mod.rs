@@ -15,6 +15,8 @@ pub mod modules;
 mod parts;
 pub mod presets;
 mod spec;
+#[cfg(test)]
+mod tests;
 mod updater;
 mod width;
 
