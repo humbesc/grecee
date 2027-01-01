@@ -9,7 +9,9 @@
 //! window of dots around the current page is drawn, and the dots at the cut
 //! edges are smaller. States: default, hover, current, focus-visible.
 //!
-//! Keyboard: Tab moves between dots, Enter or Space picks the focused dot.
+//! Keyboard: the group is one tab stop (the current dot). Left, Up, Right and
+//! Down move to the neighbor page and pick it, Home and End pick the first and
+//! last page, Enter or Space picks the focused dot.
 //!
 //! ```ignore
 //! PageDots::new("pages", 12, page)
@@ -20,7 +22,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, Role, Window, div, px};
+use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, Window, div, px};
 
 use super::child_id;
 use crate::interactive::{Interaction, interactive};
@@ -32,13 +34,25 @@ const DEFAULT_MAX_VISIBLE: usize = 7;
 
 /// The pages drawn when there are `count` pages, `current` is chosen and at most `max` fit.
 /// The window is centered on `current` and stays inside `0..count`.
-fn window(count: usize, current: usize, max: usize) -> Range<usize> {
+fn window_range(count: usize, current: usize, max: usize) -> Range<usize> {
     let max = max.max(1);
     if count <= max {
         return 0..count;
     }
     let start = current.saturating_sub(max / 2).min(count - max);
     start..start + max
+}
+
+/// The page a key asks for, or `None` when the key is not one of ours.
+fn key_target(key: &str, focused: usize, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    match key {
+        "left" | "up" => Some(focused.saturating_sub(1)),
+        "right" | "down" => Some((focused + 1).min(last)),
+        "home" => Some(0),
+        "end" => Some(last),
+        _ => None,
+    }
 }
 
 /// A row of page dots.
@@ -77,10 +91,34 @@ impl PageDots {
 }
 
 impl RenderOnce for PageDots {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // One focus handle per drawn slot, so focus stays put while the window slides.
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            (0..self.max_visible.max(1).min(self.count))
+                .map(|slot| {
+                    window
+                        .use_keyed_state((self.id.clone(), format!("focus-{slot}")), cx, |_, cx| {
+                            cx.focus_handle()
+                        })
+                        .read(cx)
+                        .clone()
+                })
+                .collect(),
+        );
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let shown = window(self.count, self.current, self.max_visible);
+        let shown = window_range(self.count, self.current, self.max_visible);
+        let current_slot =
+            self.current.clamp(shown.start, shown.end.saturating_sub(1)) - shown.start;
+        // Roving tab stop: only the current dot is reachable with Tab. The
+        // element registers the handle's own flag, so track the updated copies.
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            handles
+                .iter()
+                .enumerate()
+                .map(|(slot, h)| h.clone().tab_stop(slot == current_slot))
+                .collect(),
+        );
         let mut row = div()
             .flex()
             .flex_row()
@@ -89,7 +127,26 @@ impl RenderOnce for PageDots {
             .id(child_id(&self.id, "dots"))
             .role(Role::Group)
             .aria_label(Msg::key("greece-page-dots-label").resolve());
-        for page in shown.clone() {
+        if let Some(on_select) = self.on_select.clone() {
+            let (count, max, start, handles) =
+                (self.count, self.max_visible, shown.start, handles.clone());
+            row = row.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let Some(slot) = handles.iter().position(|h| h.is_focused(window)) else {
+                    return;
+                };
+                let Some(target) = key_target(&event.keystroke.key, start + slot, count) else {
+                    return;
+                };
+                // The caller will slide the window to `target`; focus the slot it lands in.
+                let landing = target - window_range(count, target, max).start;
+                if let Some(handle) = handles.get(landing) {
+                    window.focus(handle, cx);
+                }
+                on_select(target, window, cx);
+                cx.stop_propagation();
+            });
+        }
+        for (slot, page) in shown.clone().enumerate() {
             let current = page == self.current;
             let at_cut = (page == shown.start && shown.start > 0)
                 || (page + 1 == shown.end && shown.end < self.count);
@@ -118,7 +175,7 @@ impl RenderOnce for PageDots {
                     role: Role::Button,
                     label,
                     disabled: false,
-                    focus: None,
+                    focus: Some(handles[slot].clone()),
                     focusable: true,
                 },
             )
@@ -151,11 +208,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keys_pick_neighbor_first_and_last() {
+        assert_eq!(key_target("left", 0, 5), Some(0));
+        assert_eq!(key_target("right", 4, 5), Some(4));
+        assert_eq!(key_target("right", 1, 5), Some(2));
+        assert_eq!(key_target("home", 3, 5), Some(0));
+        assert_eq!(key_target("end", 3, 5), Some(4));
+        assert_eq!(key_target("a", 3, 5), None);
+        assert_eq!(key_target("end", 0, 0), None);
+    }
+
+    #[test]
     fn window_centers_on_current_and_stays_inside() {
-        assert_eq!(window(3, 1, 7), 0..3);
-        assert_eq!(window(20, 0, 7), 0..7);
-        assert_eq!(window(20, 10, 7), 7..14);
-        assert_eq!(window(20, 19, 7), 13..20);
-        assert_eq!(window(20, 5, 0), 5..6);
+        assert_eq!(window_range(3, 1, 7), 0..3);
+        assert_eq!(window_range(20, 0, 7), 0..7);
+        assert_eq!(window_range(20, 10, 7), 7..14);
+        assert_eq!(window_range(20, 19, 7), 13..20);
+        assert_eq!(window_range(20, 5, 0), 5..6);
     }
 }
