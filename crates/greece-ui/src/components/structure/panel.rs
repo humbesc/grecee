@@ -167,7 +167,7 @@ impl RenderOnce for SidePanel {
         let reported = reported.read(cx).clone();
         let target = self.width.as_f32();
         let user_made = (reported.get() - target).abs() < 0.5;
-        let drawn = layout_spring::width(&self.id, target, user_made, window, cx);
+        let drawn = layout_spring::width(&self.id, "width", target, user_made, window, cx);
         let width = drawn.map_or(self.width, px);
         if let Some(inner) = self.on_resize.take() {
             let reported = reported.clone();
