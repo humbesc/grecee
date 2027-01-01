@@ -20,10 +20,13 @@
 //! page moves glide through [`SmoothScroll`] when one is given, and jump
 //! otherwise, and always jump when motion is reduced.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Axis, Div, ElementId, FocusHandle, KeyDownEvent, Point, Refineable, Role,
-    ScrollEvent, ScrollHandle, StyleRefinement, Window, div, px,
+    AnyElement, App, Axis, Div, ElementId, FocusHandle, KeyDownEvent, Pixels, Point, Refineable,
+    Role, ScrollEvent, ScrollHandle, StyleRefinement, Window, div, px,
 };
 
 use super::notch::WheelNotch;
@@ -218,6 +221,30 @@ fn key_handler(
     }
 }
 
+/// Stops a wheel event at this area when this area can scroll, so a parent
+/// scroll area never moves while the pointer is over this one. This holds at
+/// the edge too: reaching the end of a child does not hand the wheel to the
+/// parent (no scroll chaining). An area with nothing to scroll on its axes
+/// lets the event pass.
+fn consume_wheel(
+    handle: ScrollHandle,
+    last: Rc<Cell<Point<Pixels>>>,
+    vertical: bool,
+    horizontal: bool,
+) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    move |_event, _window, cx| {
+        let now = handle.offset();
+        let moved = now != last.get();
+        last.set(now);
+        let max = handle.max_offset();
+        let can_scroll = (vertical && max.y > Pixels::ZERO)
+            || (horizontal && max.x > Pixels::ZERO);
+        if moved || can_scroll {
+            cx.stop_propagation();
+        }
+    }
+}
+
 /// The wheel handler: moves the region by whole notches.
 fn wheel_handler(
     notch: WheelNotch,
@@ -311,6 +338,21 @@ impl RenderOnce for ScrollArea {
         if horizontal {
             viewport = horizontal_scroll(viewport);
         }
+        // The offset GPUI last drew, kept across frames. Synced every frame so
+        // keys, scrollbar drags and code moves do not look like wheel moves.
+        let last_offset = window
+            .use_keyed_state((id.clone(), "wheel-last"), cx, |_, _| {
+                Rc::new(Cell::new(handle.offset()))
+            })
+            .read(cx)
+            .clone();
+        last_offset.set(handle.offset());
+        viewport = viewport.on_scroll(consume_wheel(
+            handle.clone(),
+            last_offset,
+            vertical,
+            horizontal,
+        ));
         if keyboard {
             viewport = viewport.on_key_down(key_handler(
                 handle.clone(),
