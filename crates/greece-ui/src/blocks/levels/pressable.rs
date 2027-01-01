@@ -1,1 +1,109 @@
-//! Level `pressable`. Stub from phase 0; filled in phase 1 (B3).
+//! Level `pressable`: click, Enter/Space, tooltip and expanded (design 2.6).
+
+use std::rc::Rc;
+
+use gpui::{AnyElement, App, ClickEvent, Div, IntoElement, Window, prelude::*};
+
+use super::control::{Control, ControlData};
+use super::frame::FrameData;
+use crate::components::Tooltip;
+use crate::msg::Msg;
+
+/// `Fn(A, &mut Window, &mut App)`, the handler alias components redeclared.
+pub type Callback<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
+
+/// Click handler of a pressable.
+pub type ClickCallback = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// Data every Pressable carries.
+pub struct PressData {
+    /// The control level.
+    pub control: ControlData,
+    /// Click handler. Taken by [`PressData::root`].
+    pub on_click: Option<ClickCallback>,
+    /// Tooltip text. Also the accessible name of an icon-only control.
+    pub tooltip: Option<Msg>,
+    /// `aria_expanded` for triggers.
+    pub expanded: Option<bool>,
+}
+
+impl AsMut<PressData> for PressData {
+    fn as_mut(&mut self) -> &mut PressData {
+        self
+    }
+}
+
+impl AsMut<ControlData> for PressData {
+    fn as_mut(&mut self) -> &mut ControlData {
+        &mut self.control
+    }
+}
+
+impl AsMut<FrameData> for PressData {
+    fn as_mut(&mut self) -> &mut FrameData {
+        &mut self.control.frame
+    }
+}
+
+impl PressData {
+    /// A pressable on the given control data.
+    pub fn new(control: ControlData) -> Self {
+        Self {
+            control,
+            on_click: None,
+            tooltip: None,
+            expanded: None,
+        }
+    }
+
+    /// `ControlData::wire`, then click (blocked when disabled), `aria_expanded`
+    /// and the tooltip wrapper. Returns the element; the caller adds children
+    /// before with `base`.
+    ///
+    /// shortcut: no press-scale and no inert-without-handler rule (Card) yet,
+    /// both come with the motion phase.
+    pub fn root(&mut self, base: Div, window: &mut Window, cx: &mut App) -> AnyElement {
+        if self.control.name.is_none() {
+            self.control.name = self.tooltip.clone();
+        }
+        let mut element = self.control.wire(base, window, cx);
+        if let Some(open) = self.expanded {
+            element = element.aria_expanded(open);
+        }
+        if !self.control.disabled
+            && let Some(on_click) = self.on_click.take()
+        {
+            element = element.on_click(move |event, window, cx| on_click(event, window, cx));
+        }
+        match self.tooltip.as_ref().map(Msg::resolve) {
+            Some(text) => Tooltip::with_id(self.control.child_id("tip"), text)
+                .child(element)
+                .into_any_element(),
+            None => element.into_any_element(),
+        }
+    }
+}
+
+/// Builders of the pressable level. Implemented by `#[derive(Block)]`.
+pub trait Pressable: Control {
+    /// Accessor to the press data.
+    fn press_mut(&mut self) -> &mut PressData;
+
+    /// Sets the click handler.
+    fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.press_mut().on_click = Some(Rc::new(f));
+        self
+    }
+
+    /// Sets the tooltip.
+    fn tooltip(mut self, tip: impl Into<Msg>) -> Self {
+        self.press_mut().tooltip = Some(tip.into());
+        self
+    }
+
+    /// Sets `aria_expanded`.
+    fn expanded(mut self, open: bool) -> Self {
+        self.press_mut().expanded = Some(open);
+        self
+    }
+}

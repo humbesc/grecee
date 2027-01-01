@@ -7,7 +7,9 @@
 //! signatures differ.
 
 use gpui::prelude::*;
-use gpui::{Div, ElementId, FocusHandle, Role, SharedString, Stateful};
+use gpui::{
+    App, Div, ElementId, FocusHandle, HoverListenerMode, Role, SharedString, Stateful, Window,
+};
 
 /// What [`interactive`] wires onto a control's root element.
 pub(crate) struct Interaction {
@@ -54,6 +56,18 @@ pub(crate) fn interactive(base: Div, interaction: Interaction) -> Stateful<Div> 
         element = element.aria_disabled(true);
     }
     element
+}
+
+/// Installs the ONE gpui hover listener of an element. gpui allows one per
+/// element, so every hover subscriber goes through the caller's closure.
+pub(crate) fn with_hover(
+    element: Stateful<Div>,
+    mode: HoverListenerMode,
+    handler: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    element
+        .hover_listener_mode(mode)
+        .on_hover(move |hovered, window, cx| handler(*hovered, window, cx))
 }
 
 /// Generates the builder methods every control shares: `disabled`,
