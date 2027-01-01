@@ -3,6 +3,9 @@ mod transition;
 mod animator;
 mod content;
 
+#[allow(unused_imports)]
 pub use transition::*;
+#[allow(unused_imports)]
 pub use animator::*;
+#[allow(unused_imports)]
 pub use content::*;
