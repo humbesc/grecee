@@ -8,7 +8,9 @@
 //! ```
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, ImageSource, ObjectFit, Pixels, Role, Window, div, img, px};
+use gpui::{
+    App, ElementId, ImageSource, ObjectFit, Pixels, Role, Window, div, img, px,
+};
 
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;

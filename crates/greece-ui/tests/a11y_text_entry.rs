@@ -10,32 +10,26 @@ struct Host;
 
 impl Render for Host {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(gpui::px(400.0)).child(
-            Form::new("form")
-                .child(
-                    Field::new(
-                        "email-field",
-                        TextInput::new("email", "ada@example.org")
-                            .label(Msg::literal("Email"))
-                            .clearable()
-                            .on_change(|_, _, _| {}),
+        div()
+            .w(gpui::px(400.0))
+            .child(
+                Form::new("form")
+                    .child(
+                        Field::new(
+                            "email-field",
+                            TextInput::new("email", "ada@example.org")
+                                .label(Msg::literal("Email"))
+                                .clearable()
+                                .on_change(|_, _, _| {}),
+                        )
+                        .label(Msg::literal("Email"))
+                        .hint(Msg::literal("We never share it"))
+                        .required(true),
                     )
-                    .label(Msg::literal("Email"))
-                    .hint(Msg::literal("We never share it"))
-                    .required(true),
-                )
-                .child(
-                    TextInput::new("bio", "one\ntwo")
-                        .multiline(3)
-                        .aria_label("Bio"),
-                )
-                .child(
-                    TextInput::new("off", "")
-                        .aria_label("Locked")
-                        .disabled(true),
-                )
-                .child(OtpInput::new("code", "12", 6).on_change(|_, _, _| {})),
-        )
+                    .child(TextInput::new("bio", "one\ntwo").multiline(3).aria_label("Bio"))
+                    .child(TextInput::new("off", "").aria_label("Locked").disabled(true))
+                    .child(OtpInput::new("code", "12", 6).on_change(|_, _, _| {})),
+            )
     }
 }
 

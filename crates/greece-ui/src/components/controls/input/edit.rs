@@ -105,10 +105,7 @@ pub(crate) fn apply(
             let clean: String = if multiline {
                 inserted.replace("\r\n", "\n").replace('\r', "\n")
             } else {
-                inserted
-                    .chars()
-                    .filter(|c| !matches!(c, '\n' | '\r'))
-                    .collect()
+                inserted.chars().filter(|c| !matches!(c, '\n' | '\r')).collect()
             };
             replace(text, sel.range(), &clean)
         }
@@ -262,7 +259,12 @@ mod tests {
 
     #[test]
     fn single_line_drops_breaks() {
-        let (text, _) = apply("", Selection::END, &Command::Insert("a\nb".into()), false);
+        let (text, _) = apply(
+            "",
+            Selection::END,
+            &Command::Insert("a\nb".into()),
+            false,
+        );
         assert_eq!(text, "ab");
     }
 
@@ -311,11 +313,7 @@ mod tests {
 
     #[test]
     fn clamp_keeps_boundaries() {
-        let sel = Selection {
-            anchor: 2,
-            head: 99,
-        }
-        .clamp("aé");
+        let sel = Selection { anchor: 2, head: 99 }.clamp("aé");
         assert_eq!((sel.anchor, sel.head), (1, 3));
         assert_eq!(Selection::END.clamp("ab"), Selection::caret(2));
     }

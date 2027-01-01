@@ -170,11 +170,7 @@ fn modal(window: &mut Window, cx: &mut App) -> AnyElement {
             "gallery-modal-state-medium",
             stage(
                 ModalSize::Medium,
-                sample(
-                    "modal-medium",
-                    ModalSize::Medium,
-                    "gallery-modal-body-short",
-                ),
+                sample("modal-medium", ModalSize::Medium, "gallery-modal-body-short"),
             ),
         )
         .state(

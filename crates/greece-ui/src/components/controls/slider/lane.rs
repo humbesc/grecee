@@ -14,8 +14,8 @@ use std::sync::Arc;
 use gpui::accesskit::{Action, Orientation};
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, ElementId, Empty, FocusHandle, KeyDownEvent, MouseButton, Pixels, Role, Stateful,
-    Window, canvas, div, px, relative,
+    App, Bounds, ElementId, Empty, FocusHandle, KeyDownEvent, MouseButton, Pixels, Role,
+    Stateful, Window, canvas, div, px, relative,
 };
 
 use super::scale::{Scale, limits, nearest};
@@ -110,11 +110,7 @@ impl Lane {
             [] => (0.0, 0.0),
         };
         let (track_color, fill_color, edge_color) = if disabled {
-            (
-                theme.surface_active,
-                theme.text_disabled,
-                theme.text_disabled,
-            )
+            (theme.surface_active, theme.text_disabled, theme.text_disabled)
         } else {
             (theme.surface_active, theme.progress, theme.progress)
         };
@@ -167,11 +163,7 @@ impl Lane {
                         .rounded(px(metrics.radius_full))
                         .border(px(metrics.border_width * 2.0))
                         .border_color(edge_color)
-                        .bg(if disabled {
-                            theme.surface_hover
-                        } else {
-                            theme.surface
-                        }),
+                        .bg(if disabled { theme.surface_hover } else { theme.surface }),
                     Interaction {
                         id: handle_id(&self.id, count, i),
                         role: Role::Slider,
@@ -243,10 +235,7 @@ impl Lane {
             }));
 
         let mut root = div()
-            .id(ElementId::NamedChild(
-                Arc::new(self.id.clone()),
-                "lane".into(),
-            ))
+            .id(ElementId::NamedChild(Arc::new(self.id.clone()), "lane".into()))
             .flex()
             .items_center()
             .w_full()

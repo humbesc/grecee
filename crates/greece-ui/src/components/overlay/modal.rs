@@ -29,7 +29,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ElementId, FocusHandle, MouseButton, Role, Window, div, px};
+use gpui::{
+    AnyElement, App, ElementId, FocusHandle, MouseButton, Role, Window, div, px,
+};
 
 use crate::msg::Msg;
 use crate::surface::{Glass as _, Occluder};
@@ -232,10 +234,7 @@ impl Modal {
     /// A function that runs a dismissal from `source`, or `None` when the
     /// policy or the missing handler means it does nothing.
     fn dismisser(&self, source: DismissSource) -> Option<impl Fn(&mut Window, &mut App) + 'static> {
-        let handler = self
-            .on_dismiss
-            .clone()
-            .filter(|_| self.policy.allows(source))?;
+        let handler = self.on_dismiss.clone().filter(|_| self.policy.allows(source))?;
         let back = self.return_focus.clone();
         Some(move |window: &mut Window, cx: &mut App| {
             if let Some(back) = &back {
@@ -279,11 +278,7 @@ impl RenderOnce for Modal {
         let card = div()
             .id(part(&self.id, "card"))
             .accessibility_id(format!("{}/card", self.id))
-            .role(if self.alert {
-                Role::AlertDialog
-            } else {
-                Role::Dialog
-            })
+            .role(if self.alert { Role::AlertDialog } else { Role::Dialog })
             .aria_label(title)
             .flex()
             .flex_col()
@@ -300,7 +295,11 @@ impl RenderOnce for Modal {
             .child(body)
             .child(footer);
 
-        let trap = FocusTrap::with_tab_stops(part(&self.id, "trap"), self.tab_stops).child(card);
+        let trap = FocusTrap::with_tab_stops(
+            part(&self.id, "trap"),
+            self.tab_stops,
+        )
+        .child(card);
 
         let mut root = Occluder::new(self.id)
             .absolute()
