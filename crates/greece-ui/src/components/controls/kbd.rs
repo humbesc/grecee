@@ -63,8 +63,8 @@ fn named(token: &str, mac: bool) -> Option<&'static str> {
 fn parse(shortcut: &str, mac: bool) -> Vec<KeyCap> {
     let shortcut = shortcut.trim();
     let (head, plus) = match shortcut.strip_suffix('+') {
-        Some(head) if !head.is_empty() => (head, true),
-        _ => (shortcut, false),
+        Some(head) => (head, true),
+        None => (shortcut, false),
     };
     let mut caps: Vec<KeyCap> = head
         .split('+')
