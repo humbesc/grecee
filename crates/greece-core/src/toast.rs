@@ -6,10 +6,10 @@
 //! entity handle.
 
 use gpui::{
-    App, AppContext, Context, Entity, Global, IntoElement, ParentElement, Render, SharedString,
-    Styled, Task, WeakEntity, Window, div,
+    App, AppContext, Context, ElementId, Entity, Global, IntoElement, ParentElement, Render,
+    SharedString, Styled, Task, WeakEntity, Window, div,
 };
-use greece_ui::ThemeContextExt;
+use greece_ui::{Msg, ToastCard};
 use std::time::Duration;
 
 /// Default time a toast remains visible.
@@ -131,21 +131,18 @@ impl ToastStack {
 
 impl Render for ToastStack {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        div()
-            .flex()
-            .flex_col()
-            .items_end()
-            .gap_2()
-            .children(self.toasts.iter().map(|entry| {
-                div()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .bg(theme.popover)
-                    .text_color(theme.popover_foreground)
-                    .child(entry.toast.message.clone())
+        let cards = self.toasts.iter().map(|entry| {
+            let id = entry.id;
+            ToastCard::new(
+                ElementId::NamedInteger("greece-toast".into(), id),
+                Msg::literal(entry.toast.message.clone()),
+            )
+            .on_dismiss(cx.listener(move |stack, _, _, cx| {
+                stack.toasts.retain(|entry| entry.id != id);
+                cx.notify();
             }))
+        });
+        div().flex().flex_col().items_end().gap_2().children(cards)
     }
 }
 
