@@ -1,10 +1,18 @@
 //! Theme-aware image primitive.
+//!
+//! Responsibility: draw one image at a themed size, named for assistive
+//! technology by a [`Msg`]. Not interactive, so it has no states. Role: `Image`.
+//!
+//! ```ignore
+//! Image::new(source).size(px(64.0)).alt(Msg::literal(photo.title));
+//! ```
 
 use gpui::prelude::*;
 use gpui::{
-    App, ElementId, ImageSource, ObjectFit, Pixels, Role, SharedString, Window, div, img, px,
+    App, ElementId, ImageSource, ObjectFit, Pixels, Role, Window, div, img, px,
 };
 
+use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
 /// An accessible GPUI image.
@@ -15,7 +23,7 @@ pub struct Image {
     width: Option<Pixels>,
     height: Option<Pixels>,
     object_fit: ObjectFit,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
 }
 
 impl Image {
@@ -71,13 +79,13 @@ impl Image {
     }
 
     /// Sets the accessible name.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<Msg>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
 
     /// Alias for [`Image::aria_label`].
-    pub fn alt(self, label: impl Into<SharedString>) -> Self {
+    pub fn alt(self, label: impl Into<Msg>) -> Self {
         self.aria_label(label)
     }
 }
@@ -89,7 +97,8 @@ impl RenderOnce for Image {
         let height = self.height.unwrap_or_else(|| px(metrics.row_height_lg));
         let aria_label = self
             .aria_label
-            .unwrap_or_else(|| crate::t!("greece-image").into());
+            .unwrap_or_else(|| Msg::key("greece-image"))
+            .resolve();
         let accessibility_id = self.id.to_string();
 
         let image = img(self.source)

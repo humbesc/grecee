@@ -6,8 +6,8 @@ mod icon;
 mod image;
 mod label;
 
-pub use avatar::Avatar;
+pub use avatar::{Avatar, AvatarSize, initials};
 pub use clipped_text::ClippedText;
-pub use icon::{Icon, IconSource, icon};
+pub use icon::{Icon, IconSize, IconSource, icon};
 pub use image::{Image, image};
-pub use label::{Label, label};
+pub use label::{Label, LabelSize, label};

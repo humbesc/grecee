@@ -1,11 +1,43 @@
 //! Icon primitive backed by GPUI SVG or image sources.
+//!
+//! Responsibility: draw one icon at a themed size and color, named for
+//! assistive technology by a [`Msg`]. Not interactive, so it has no states.
+//! Role: `Image`.
+//!
+//! ```ignore
+//! Icon::new("icons/star.svg").size(IconSize::Lg).alt("greece-favorite");
+//! ```
 
 use gpui::prelude::*;
 use gpui::{
     App, ElementId, Hsla, ImageSource, Pixels, Role, SharedString, Window, div, img, px, svg,
 };
 
-use crate::theme::ThemeContextExt as _;
+use crate::msg::Msg;
+use crate::theme::{Metrics, ThemeContextExt as _};
+
+/// Icon sizes, each read from [`Metrics`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IconSize {
+    /// `icon_size_sm`.
+    Sm,
+    /// `icon_size_md`. The default.
+    #[default]
+    Md,
+    /// `icon_size_lg`.
+    Lg,
+}
+
+impl IconSize {
+    /// The size in logical pixels for these metrics.
+    pub fn pixels(self, metrics: &Metrics) -> Pixels {
+        px(match self {
+            Self::Sm => metrics.icon_size_sm,
+            Self::Md => metrics.icon_size_md,
+            Self::Lg => metrics.icon_size_lg,
+        })
+    }
+}
 
 /// A source accepted by [`Icon`].
 #[derive(Clone)]
@@ -59,7 +91,8 @@ pub struct Icon {
     source: IconSource,
     size: Option<Pixels>,
     color: Option<Hsla>,
-    aria_label: Option<SharedString>,
+    scale: IconSize,
+    aria_label: Option<Msg>,
 }
 
 impl Icon {
@@ -75,6 +108,7 @@ impl Icon {
             source,
             size: None,
             color: None,
+            scale: IconSize::Md,
             aria_label: None,
         }
     }
@@ -93,7 +127,13 @@ impl Icon {
         self
     }
 
-    /// Sets the logical-pixel size.
+    /// Picks a themed size.
+    pub fn sized(mut self, size: IconSize) -> Self {
+        self.scale = size;
+        self
+    }
+
+    /// Overrides the themed size with an exact logical-pixel size.
     pub fn size(mut self, size: Pixels) -> Self {
         self.size = Some(size);
         self
@@ -106,13 +146,13 @@ impl Icon {
     }
 
     /// Sets the accessible name.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<Msg>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
 
     /// Alias for [`Icon::aria_label`].
-    pub fn alt(self, label: impl Into<SharedString>) -> Self {
+    pub fn alt(self, label: impl Into<Msg>) -> Self {
         self.aria_label(label)
     }
 }
@@ -120,11 +160,12 @@ impl Icon {
 impl RenderOnce for Icon {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let size = self.size.unwrap_or_else(|| px(theme.metrics.font_size_lg));
+        let size = self.size.unwrap_or_else(|| self.scale.pixels(&theme.metrics));
         let color = self.color.unwrap_or(theme.text_primary);
         let aria_label = self
             .aria_label
-            .unwrap_or_else(|| crate::t!("greece-icon").into());
+            .unwrap_or_else(|| Msg::key("greece-icon"))
+            .resolve();
         let accessibility_id = self.id.to_string();
         let icon = match self.source {
             IconSource::SvgPath(path) => svg()
