@@ -2,4 +2,4 @@
 
 mod appearance;
 
-pub use appearance::{AppearanceSettings, AppearanceSettingsPanel};
+pub use appearance::{AppearanceSettings, AppearanceSettingsPanel, ThemeChoice};
