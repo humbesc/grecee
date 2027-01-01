@@ -103,12 +103,10 @@ impl Selection {
 /// A key the table understands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TableKey {
-    Up,
-    Down,
+    /// Move the cursor to this row; the `Roving` block chose it (arrows, Home, End).
+    Move(usize),
     PageUp,
     PageDown,
-    Home,
-    End,
     SelectAll,
     Toggle,
     Activate,
@@ -117,8 +115,8 @@ pub(crate) enum TableKey {
 impl TableKey {
     /// The table key for a GPUI key name and modifiers, or `None` if it is not one.
     ///
-    /// Movement and activation come from [`KeyIntent`]; select-all and toggle
-    /// are table-only and stay here.
+    /// Page keys and activation come from [`KeyIntent`]; select-all and toggle
+    /// are table-only and stay here. Arrows, Home and End are the `Roving` block's.
     pub(crate) fn parse(name: &str, mods: Modifiers, secondary: bool) -> Option<Self> {
         match (name, secondary) {
             ("a", true) => return Some(Self::SelectAll),
@@ -126,12 +124,8 @@ impl TableKey {
             _ => {}
         }
         Some(match KeyIntent::from_key(name, mods, Axis::Vertical, TextDir::Ltr)? {
-            KeyIntent::Prev => Self::Up,
-            KeyIntent::Next => Self::Down,
             KeyIntent::PagePrev => Self::PageUp,
             KeyIntent::PageNext => Self::PageDown,
-            KeyIntent::First => Self::Home,
-            KeyIntent::Last => Self::End,
             KeyIntent::Activate => Self::Activate,
             _ => return None,
         })
@@ -176,12 +170,9 @@ pub(crate) fn step(
     let last = grid.count - 1;
     let page = grid.page.max(1);
     let target = match key {
-        TableKey::Up => Some(cursor.map_or(last, |c| c.saturating_sub(1))),
-        TableKey::Down => Some(cursor.map_or(0, |c| (c + 1).min(last))),
+        TableKey::Move(row) => Some(row.min(last)),
         TableKey::PageUp => Some(cursor.map_or(0, |c| c.saturating_sub(page))),
         TableKey::PageDown => Some(cursor.map_or(0, |c| (c + page).min(last))),
-        TableKey::Home => Some(0),
-        TableKey::End => Some(last),
         _ => None,
     };
     if let Some(row) = target {
@@ -273,24 +264,20 @@ mod tests {
     #[test]
     fn arrows_clamp_and_start_from_the_ends() {
         let none = Selection::none();
-        assert_eq!(step(TableKey::Down, false, None, &none, GRID).cursor, Some(0));
-        assert_eq!(step(TableKey::Up, false, None, &none, GRID).cursor, Some(9));
-        assert_eq!(step(TableKey::Up, false, Some(0), &none, GRID).cursor, Some(0));
-        assert_eq!(step(TableKey::Down, false, Some(9), &none, GRID).cursor, Some(9));
+        assert_eq!(step(TableKey::Move(0), false, None, &none, GRID).cursor, Some(0));
+        assert_eq!(step(TableKey::Move(99), false, Some(1), &none, GRID).cursor, Some(9));
         assert_eq!(step(TableKey::PageDown, false, Some(8), &none, GRID).cursor, Some(9));
         assert_eq!(step(TableKey::PageUp, false, Some(5), &none, GRID).cursor, Some(1));
-        assert_eq!(step(TableKey::Home, false, Some(5), &none, GRID).cursor, Some(0));
-        assert_eq!(step(TableKey::End, false, Some(5), &none, GRID).cursor, Some(9));
     }
 
     #[test]
     fn shift_extends_from_the_row_the_cursor_started_on() {
         let none = Selection::none();
-        let one = step(TableKey::Down, true, Some(2), &none, GRID);
+        let one = step(TableKey::Move(3), true, Some(2), &none, GRID);
         assert_eq!(rows(&one.selection), vec![2, 3]);
-        let two = step(TableKey::Down, true, one.cursor, &one.selection, GRID);
+        let two = step(TableKey::Move(4), true, one.cursor, &one.selection, GRID);
         assert_eq!(rows(&two.selection), vec![2, 3, 4]);
-        let back = step(TableKey::Up, true, two.cursor, &two.selection, GRID);
+        let back = step(TableKey::Move(3), true, two.cursor, &two.selection, GRID);
         assert_eq!(rows(&back.selection), vec![2, 3]);
     }
 
@@ -300,7 +287,7 @@ mod tests {
             mode: SelectionMode::Single,
             ..GRID
         };
-        let moved = step(TableKey::Down, false, Some(1), &Selection::only(1), grid);
+        let moved = step(TableKey::Move(2), false, Some(1), &Selection::only(1), grid);
         assert_eq!(rows(&moved.selection), vec![2]);
         let all = step(TableKey::SelectAll, false, Some(1), &moved.selection, grid);
         assert_eq!(rows(&all.selection), vec![2]);
@@ -320,12 +307,12 @@ mod tests {
     #[test]
     fn no_rows_means_no_cursor_and_none_mode_never_selects() {
         let empty = Grid { count: 0, ..GRID };
-        assert_eq!(step(TableKey::Down, false, None, &Selection::none(), empty).cursor, None);
+        assert_eq!(step(TableKey::Move(0), false, None, &Selection::none(), empty).cursor, None);
         let grid = Grid {
             mode: SelectionMode::None,
             ..GRID
         };
-        let moved = step(TableKey::Down, false, Some(1), &Selection::none(), grid);
+        let moved = step(TableKey::Move(2), false, Some(1), &Selection::none(), grid);
         assert!(moved.selection.is_empty());
     }
 
@@ -345,6 +332,8 @@ mod tests {
         assert_eq!(TableKey::parse("a", Modifiers::default(), true), Some(TableKey::SelectAll));
         assert_eq!(TableKey::parse("a", Modifiers::default(), false), None);
         assert_eq!(TableKey::parse("space", Modifiers::default(), false), Some(TableKey::Toggle));
+        // Arrows are not parsed here: the table asks `Roving`.
+        assert_eq!(TableKey::parse("down", Modifiers::default(), false), None);
         assert_eq!(TableKey::parse("x", Modifiers::default(), false), None);
     }
 }

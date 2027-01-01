@@ -34,6 +34,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
+use unic_langid::CharacterDirection;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Role, SharedString, Stateful,
     Window,
@@ -45,6 +46,7 @@ use super::delegate::TableDelegate;
 use super::selection::{ClickKeys, Grid, Selection, SelectionMode, TableKey, click, step};
 use crate::a11y::{compound_accessibility_id, compound_id};
 use crate::blocks::RowTint;
+use crate::blocks::behavior::{Axis, Edge, Roving, RovingMode, TextDir};
 use crate::components::feedback::EmptyState;
 use crate::components::list::{EdgeFade, FadeEdge, VirtualListState};
 use crate::msg::Msg;
@@ -214,6 +216,14 @@ fn cell_box(column: &ColumnSpec, theme: &Theme) -> Div {
     }
 }
 
+/// The text direction of the first requested locale.
+fn locale_dir() -> TextDir {
+    match crate::i18n::locale_chain().first() {
+        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
+        _ => TextDir::Ltr,
+    }
+}
+
 /// Id prefixes built once per render, so a row only clones a `SharedString`.
 struct Ids {
     head: SharedString,
@@ -378,13 +388,28 @@ impl Shared {
 
     fn key(&self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App) {
         let modifiers = event.keystroke.modifiers;
-        let Some(key) = TableKey::parse(&event.keystroke.key, modifiers, modifiers.secondary(cx)) else {
+        let count = self.delegate.row_count();
+        // Focus stays on the table; `Roving` only says which row the cursor moves to.
+        let roving = Roving {
+            id: self.ids.head_row.clone(),
+            len: count,
+            axis: Axis::Vertical,
+            mode: RovingMode::ActiveDescendant,
+            edge: Edge::Clamp,
+            follow: self.mode == SelectionMode::Single,
+            typeahead: false,
+        };
+        let moved = roving.on_key(event, self.state.cursor(), &vec![true; count], locale_dir());
+        let Some(key) = moved
+            .map(TableKey::Move)
+            .or_else(|| TableKey::parse(&event.keystroke.key, modifiers, modifiers.secondary(cx)))
+        else {
             return;
         };
         let row_h = px(cx.theme().metrics.row_height_md);
         let viewport = self.state.rows.list_state().viewport_bounds().size.height;
         let grid = Grid {
-            count: self.delegate.row_count(),
+            count,
             page: ((viewport / row_h) as usize).saturating_sub(1),
             mode: self.mode,
         };

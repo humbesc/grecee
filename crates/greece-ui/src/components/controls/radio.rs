@@ -10,7 +10,8 @@
 //! Keyboard (WAI-ARIA radio group): Tab enters the group on the selected radio
 //! (or the first enabled one). Down and Right select the next enabled radio,
 //! Up and Left the previous one, wrapping at the ends. Space selects the
-//! focused radio. Disabled radios are skipped.
+//! focused radio. Disabled radios are skipped. In a right-to-left locale Left and
+//! Right swap. Home and End pick the first and last enabled radio.
 //!
 //! ```ignore
 //! RadioGroup::new("size", Some(selected))
@@ -28,8 +29,11 @@ use gpui::{
     App, ElementId, FocusHandle, KeyDownEvent, Modifiers, Role, StyleRefinement, Window, div, px,
 };
 
+use unic_langid::CharacterDirection;
+
 use super::toggle::Toggle;
 use crate::Block;
+use crate::blocks::behavior::TabStop as RovingStop;
 use crate::blocks::levels::TabStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
@@ -206,32 +210,11 @@ impl RadioGroup {
     }
 }
 
-/// Radios wrap at the ends and skip disabled ones.
-fn stepper(enabled: &[bool]) -> Stepper<'_> {
-    Stepper {
-        enabled,
-        edge: Edge::Wrap,
-        page: 1,
-    }
-}
-
-impl RadioGroup {
-    /// One focus handle per option, kept between frames.
-    fn focus_handles(&self, window: &mut Window, cx: &mut App) -> Rc<Vec<FocusHandle>> {
-        Rc::new(
-            (0..self.options.len())
-                .map(|i| {
-                    window
-                        .use_keyed_state(
-                            (self.base.id.clone(), format!("focus-{i}")),
-                            cx,
-                            |_, cx| cx.focus_handle(),
-                        )
-                        .read(cx)
-                        .clone()
-                })
-                .collect(),
-        )
+/// The text direction of the first requested locale.
+fn locale_dir() -> TextDir {
+    match crate::i18n::locale_chain().first() {
+        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
+        _ => TextDir::Ltr,
     }
 }
 
@@ -245,12 +228,27 @@ impl RenderOnce for RadioGroup {
                 .map(|o| !(o.disabled || self.base.disabled))
                 .collect(),
         );
-        let handles = self.focus_handles(window, cx);
-        let stop = stepper(&enabled).tab_stop(self.selected);
-        for (i, handle) in handles.iter().enumerate() {
-            // Roving tab stop: only one radio is reachable with Tab.
-            handle.clone().tab_stop(Some(i) == stop);
-        }
+        // Radios wrap at the ends, skip disabled ones, and the choice follows focus.
+        let roving = Roving {
+            id: ElementId::NamedChild(Arc::new(self.base.id.clone()), "roving".into()),
+            len: count,
+            axis: Axis::Both,
+            mode: RovingMode::Handles,
+            edge: Edge::Wrap,
+            follow: true,
+            typeahead: false,
+        };
+        let state = roving.state(window, cx);
+        // Roving tab stop: only one radio is reachable with Tab. The element
+        // registers the handle's own flag, so keep the updated copies.
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            (0..count)
+                .filter_map(|i| {
+                    let own = roving.tab_stop(i, self.selected, &enabled) == RovingStop::Own;
+                    state.read(cx).handle(i).map(|h| h.clone().tab_stop(own))
+                })
+                .collect(),
+        );
 
         debug_assert!(
             self.base.name.is_some(),
@@ -273,21 +271,18 @@ impl RenderOnce for RadioGroup {
         if let Some(on_change) = self.on_change.clone() {
             let (selected, enabled, handles) = (self.selected, enabled.clone(), handles.clone());
             root = root.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                let intent = KeyIntent::from_key(
-                    &event.keystroke.key,
-                    Modifiers::default(),
-                    Axis::Both,
-                    TextDir::Ltr,
-                );
-                let Some(intent @ (KeyIntent::Next | KeyIntent::Prev)) = intent else {
-                    return;
-                };
                 let current = handles
                     .iter()
                     .position(|h| h.is_focused(window))
                     .or(selected)
                     .unwrap_or(0);
-                let next = stepper(&enabled).apply(Some(current), intent);
+                let next = roving.target(
+                    &event.keystroke.key,
+                    Modifiers::default(),
+                    Some(current),
+                    &enabled,
+                    locale_dir(),
+                );
                 if let Some(next) = next.filter(|&n| n != current) {
                     window.focus(&handles[next], cx);
                     on_change(next, window, cx);
