@@ -1,6 +1,6 @@
 # greece-ui: blocks, levels and motion (design for approval)
 
-Status: design v2, revised after the review in `/tmp/greece-reports/blocks-design-review.md` (B1, B2, M1 to M11, m1 to m10). No code changed. Branch `unestable-dev`, worktree `wt-integ`, 2027-01-01.
+Status: **APPROVED by the owner (2027-01-01 15:54). Implementation not started; waiting for owner questions.** Design v2, revised after the review in `/tmp/greece-reports/blocks-design-review.md` (B1, B2, M1 to M11, m1 to m10). No code changed. Branch `unestable-dev`, worktree `wt-integ`, 2027-01-01.
 The owner decisions on the review are **D13 to D19** (section 1.4). They are binding and override any older sentence in this document.
 Inputs: `docs/plans/component-inventory.md` (the evidence, sections 7 and 8 are binding, cited here as **D1 to D12** for section 7 and **M1 to M4** for the four bullets of section 8), `docs/plans/framework-gaps.md` (cited as **G1 to G6** by section), `docs/plans/ui-design-system.md` (cited as **P n.n**).
 Cites are `path:line` relative to `crates/`. Paths of the form `greece-ui/src/...` are abbreviated to `ui/...`.
