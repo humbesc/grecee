@@ -1,7 +1,9 @@
-# Persistence of store and UI state (design for approval)
+# Persistence of store and UI state (design v2, for approval)
 
 Branch `unestable-dev`, worktree `wt-integ`. Binding input: `docs/plans/persistence-decisions.md`
-(decisions **D1 to D12**, cited as "D#"). Also read: `framework-gaps.md` sections 2 and 3,
+(decisions **D1 to D19**, cited as "D#"; D13 to D19 were added after the review
+`/tmp/greece-reports/persistence-design-review.md`, whose finding ids B1-B7, M1-M8, m1-m10 are cited in
+brackets where a section changed). Changes in this version: `/tmp/greece-reports/persistence-design-v2-changes.md`. Also read: `framework-gaps.md` sections 2 and 3,
 `blocks-and-motion-design.md` section 5 (state conventions), `ui-design-system.md` section 2.1
 (SOLID rules, cited "R#" for 2.1.2 rule #). Paths are relative to `crates/`. "UI" = `greece-ui/src`,
 "CORE" = `greece-core/src`.
@@ -23,7 +25,7 @@ the lines cited.
 | Derive | `greece-macros/src/store.rs:7-109` | Struct only (`:9`), no generics (`:18`). `create` is `Default::default()` (`:41`) or `init = "path"` (`:29-36`). |
 | Derive attributes | `greece-macros/src/store.rs:111-153` | Only `#[greece(init = "..", on_session_end = "..")]`. **Any other key is a hard error** (`:146`). `deps` has no attribute (gap 3, `framework-gaps.md:59-61`), although `Store::deps()` exists (`CORE/store.rs:52`). |
 | Registration | `CORE/app/mod.rs:312-315`, facade `greece/src/facade.rs:226-229` | `App::store::<S>()` pushes `S::store_def()`. |
-| Session end | `CORE/store.rs:286-291`, `312-326`, `378-386`; `CORE/app/root.rs:112-116`; `CORE/app/bootstrap.rs:182-188` | `end_session` emits `SessionEndEvent`; `Root::session_ended` runs the hooks. **Nothing in production calls `end_session`**: a grep of `core`, `greece` and `gallery` finds only the definition and the re-export (`CORE/lib.rs:56`). So "flush on close" has no trigger today. |
+| Session end | `CORE/store.rs:286-291`, `312-326`, `378-386`; `CORE/app/root.rs:112-116`; `CORE/app/bootstrap.rs:182-188` | `end_session` emits `SessionEndEvent`; `Root::session_ended` runs the hooks. **Nothing in production calls `end_session`**: a grep of `core`, `greece` and `gallery` finds only the definition and the re-export (`CORE/lib.rs:56`). Nothing calls `quit` either, and `grep quit` in core, greece and gallery is empty. The only close trigger is gpui's `on_app_quit`, which runs from `App::shutdown`; see 4.6. |
 | Bootstrap order | `CORE/app/bootstrap.rs:31-55` | `install_globals` (theme runs here, `:129-131`), router, `init_stores` (`:48`), then `Io::new()` (`:51-52`), then shells (`:55`), then screens and window (`:79-99`). **`Io` does not exist yet when stores are created.** |
 | `Io` | `CORE/io.rs:18-106` | tokio runtime. `spawn(future, cx, apply)` runs a `Send` future off-thread and applies the result on the main thread; dropping the `Task` aborts both. Gives us the async write path. It calls `notify_root` after every apply (`:103`), so a finished save would redraw the root; the design avoids that (see 4.5). |
 | No persistence today | `framework-gaps.md:62` | Stores live in memory for one session. |
@@ -54,16 +56,16 @@ the lines cited.
 | 6 | NavBar folded groups | `NavBar::folded_groups(impl IntoIterator<usize>)` `UI/components/structure/nav_bar.rs:179-183`; `FoldState.folded: Vec<usize>` `UI/components/structure/nav_group.rs:21-33` | **controlled**, caller keeps `Vec<usize>` (`nav_bar.rs:16-17`, gallery `greece-gallery/src/demos/structure.rs:445-446`) | **No: group *position*, not a name.** Groups have a label `NavMetadata.group: Option<SharedString>` (`CORE/nav.rs:70`, `103`) that can serve as id | **Yes** (D7: NavBar folded groups) |
 | 7 | Nav overlay hover, collapsed at Narrow | `Nav` `CORE/shell/kit/modules/nav.rs:218` (`collapsed` is computed from width and `hovered`) | derived | no | **No** |
 | 8 | Footing overflow open | `FootingBar.overflow_open` `CORE/shell/kit/modules/footing.rs:26` | transient | no | **No** |
-| 9 | Active route / trail | `Router` `CORE/routing.rs:162-` (`trail`, `at`); boot route from `App::initial` `CORE/app/mod.rs:129-138` | framework entity | `RouteKey = (TypeId, variant_index)` `CORE/routing.rs:15-19` | **Not required** by D1-D12. **`TypeId` is not stable between builds**, so it cannot be stored. See 6.4 (open question Q3). |
-| 10 | Theme and appearance | `AppearanceSettings` (theme, scale, rounding, row size, opacity, blur, reduce motion, motion pace) `UI/components/settings/appearance.rs:55-88`, its doc says "It has no persistence: the application stores and restores it" (`:52-53`); applied by `apply` `:135-151` through `set_theme` `UI/theme/mod.rs:174-197` into global `ThemeState` `UI/theme/mod.rs:141-150`. The panel is controlled (`AppearanceSettingsPanel::new(id, value)` `:161`) | controlled value; derived global | Panel has an id. The value has no owner in the framework | **Yes** (D7: theme) |
-| 11 | Window bounds | `Bounds::centered(.., DEFAULT_BOUNDS_SIZE)` `CORE/app/bootstrap.rs:210-213` | none | n/a | Not in D1-D12. **Not proposed**; see Q4 |
-| 12 | Content scroll offset | `Content::render` wraps the view in one `ScrollArea::new("greece-scroll-center")` `CORE/shell/kit/modules/content.rs:80`; `ScrollArea` keeps a keyed `ScrollHandle` at `(id, "handle")` `UI/components/scroll/scroll_area.rs:340-343`, or takes a caller handle `:99-102` | **keyed** (or caller handle) | **One constant id for all screens.** All screens share one keyed handle, so it cannot be per screen as D12 needs | **Yes** (D12: scroll per screen) |
-| 13 | Tabs selected index | `TabBar::selected(index)` `UI/components/structure/tabs.rs:142-144`, field `:114` | **controlled** (caller owns `usize`), default 0 | `TabBar::new(id)` has an id (`:123`), tab `id` per tab (`:65`) | **Yes** (D12: open tab per screen) |
+| 9 | Active route / trail | `Router` `CORE/routing.rs:162-` (`trail`, `at`); boot route from `App::initial` `CORE/app/mod.rs:129-138` | framework entity | `RouteKey = (TypeId, variant_index)` `CORE/routing.rs:15-19` | **Not saved** (D18: later). **`TypeId` is not stable between builds**, so it cannot be stored; see 6.4. |
+| 10 | Theme and appearance | `AppearanceSettings` (theme, scale, rounding, row size, opacity, blur, reduce motion, motion pace) `UI/components/settings/appearance.rs:55-88`, its doc says "It has no persistence: the application stores and restores it" (`:52-53`); applied by `apply` `:135-151` through `set_theme` `UI/theme/mod.rs:174-197` into global `ThemeState` `UI/theme/mod.rs:141-150`. The panel is controlled (`AppearanceSettingsPanel::new(id, value)` `:161`) | controlled value; derived global | Panel has an id. The value has no owner in the framework | **Yes** (D7, D13): however it is set (8.4) |
+| 11 | Window bounds | `Bounds::centered(.., DEFAULT_BOUNDS_SIZE)` `CORE/app/bootstrap.rs:210-213` | none | n/a | **Yes** (D18: size and position). Last route is **not** (D18) |
+| 12 | Content scroll offset | `Content::render` wraps the view in one `ScrollArea::new("greece-scroll-center")` `CORE/shell/kit/modules/content.rs:80`; `ScrollArea` keeps a keyed `ScrollHandle` at `(id, "handle")` `UI/components/scroll/scroll_area.rs:340-343`, or takes a caller handle `:99-102` | **keyed** (or caller handle) | **One constant id for all screens.** All screens share one keyed handle, so it cannot be per screen as D12 needs | **Yes, automatically** (D12, D13): every `ScrollArea` with a stable id |
+| 13 | Tabs selected index | `TabBar::selected(index)` `UI/components/structure/tabs.rs:142-144`, field `:114` | **controlled** (caller owns `usize`), default 0 | `TabBar::new(id)` has an id (`:123`), tab `id` per tab (`:65`) | **Yes, automatically** (D12, D13): every `TabBar`/`Tabs` with a stable id |
 | 14 | Tabs "More" menu | keyed `(id, "more")` `tabs.rs:325` | keyed, transient | id | **No** |
 | 15 | SidePanel width | `SidePanel::new(id, width)` `UI/components/structure/panel.rs:101-106`; reports via `on_resize` (`:146`); doc: "The width stays with the caller" (`:5-6`) | **controlled** | id (`:101`) | **Yes when the caller is an app panel**; the value sits in the caller's store (a `#[persist]` field) |
 | 16 | Dropdown/Menu/Popup/Popover open, select state | keyed `(id, "select-state" / "menu-state" / "popup-state" / "popover-state")` `UI/components/overlay/dropdown.rs:279`, `menu/mod.rs:415`, `popup.rs:123`, `popover.rs:280` | keyed, transient | id | **No**. A popup restored open at boot would surprise. D7 "open/closed" means panels and groups, not floating surfaces |
 | 17 | Text input selection, focus, Slider lane, Switch thumb, press, swipe, ticker, carousel handle | keyed: `text_input.rs:328-330`, `slider/lane.rs:71`, `switch.rs:102`, `long_press.rs:245`, `swipe.rs:129`, `ticker.rs:45`, `carousel.rs:123` | keyed, transient | id | **No** |
-| 18 | Other `ScrollArea` with an app id | `scroll_area.rs:340-350` | keyed | app-chosen | **Opt-in only** through `.remember()` (see 8.5) |
+| 18 | Other `ScrollArea` with an app id | `scroll_area.rs:340-350` | keyed | app-chosen | **Yes, automatically** (D13), same rule as row 12 |
 | 19 | Toast stack, dialog open | `CORE/toast.rs:160-187`, `CORE/app/chrome.rs` | transient | no | **No** |
 | 20 | Screen entity fields | `Screen` trait `CORE/screen.rs:40-`, `ScreenReg` `:82-98`; screens are created lazily (`eager` flag `:92`) | app state in a screen | `ScreenReg.key: RouteKey` (not stable); **no name field** | App-owned. Persisted through `#[derive(Persist)]` on a store, or the `ui.json` facts below |
 | 21 | `ShellId` | `CORE/shell/identity.rs:10-18` | name (`"Workspace"`, `"Fullscreen"`) | **Yes**, string | Used as key prefix |
@@ -93,11 +95,11 @@ encryption of the JSON, no undo history. Secrets never touch the file (D8).
 
 | Layer | Crate | Adds |
 |---|---|---|
-| C2 State | `greece-core` new module `persist/` | `Persist` trait, `PersistDef`, `Storage` trait, `FileStorage`, envelope, autosave engine, `SecretStore`, `UiState` store. This is the only place that knows about files and GPUI stores. |
+| C2 State | `greece-core` new module `persistence/` (not `persist/`, so it does not read like the `#[persist]` attribute and the `Persist` trait, m2) | `Persist` trait, `PersistDef`, `Storage` trait, `FileStorage`, envelope, autosave engine, `SecretStore`, `UiState` store. This is the only place that knows about files and GPUI stores. |
 | macros | `greece-macros` new `persist.rs` | `#[derive(Persist)]` |
 | UI (U1 foundations) | `greece-ui` new file `UI/ui_memory.rs` | A tiny trait `UiMemory` and a `UiKey` type. **No dependency on core.** Core installs the implementation as a GPUI global (dependency inversion, R8). |
 | shell kit (U4, in core) | `greece-core` shell modules | Read and write their own facts through `UiState`. |
-| facade | `greece` | re-export, `App::persisted::<S>()`, `App::storage(..)`. |
+| facade | `greece` | re-export of `greece_core` at that path (for the generated serde code, 2.2), `App::persisted::<S>()`, `App::storage(..)`. |
 
 ### 2. `#[derive(Persist)]`
 
@@ -122,39 +124,48 @@ Struct attribute `#[persist(...)]`:
 
 | Key | Required | Meaning |
 |---|---|---|
-| `key = "cart"` | yes | File stem (`cart.json`, D10) and keyring namespace. `[a-z0-9_-]+`, checked at compile time. Unique per storage; a duplicate panics at startup (like the duplicate node assert at `CORE/store.rs:112-115`). |
+| `key = "cart"` | yes | File stem (`cart.json`, D10) and keyring namespace. Rule (B6): `[a-z0-9_]+` plus single `-`; **`--` is banned** (it is the part separator); lowercase only (case-insensitive file systems); length 1-48; Windows reserved names (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`) are rejected. All checked at compile time by the derive. The `ui` key is reserved for the framework. Unique per storage; a duplicate panics at startup (like the duplicate node assert at `CORE/store.rs:112-115`). |
 | `version = N` | no, default 1 | Schema version (D5). |
 | `migrate = "path"` | no | `fn(from: u32, data: serde_json::Value) -> Result<serde_json::Value, MigrateError>`. Called when the stored version is lower than `version`. |
-| `scope = "app"` (default) `\| "user" \| "screen"` | no | See section 6 (D6). `"user"` and `"screen"` add a runtime part to the file name. |
-| `storage = "name"` | no, default `"default"` | Name of a `Storage` registered with `App::storage(name, impl Storage)` (D3). |
+| `scope = "app"` (default) `\| "user"` | no | See section 6 (D6). `"user"` adds a runtime part to the file name. **`"screen"` is dropped in v1 (D19)**: per-screen UI state lives in `ui.json` (6.5). The derive rejects `scope = "screen"` with a message that says so. |
+| `crate = "path"` | no, default `::greece_core` | Path of the core crate for generated code (2.2). |
+| `storage = "name"` | no, default `"default"` | Name of a `Storage` registered with `App::storage(name, impl Storage)` (D3). A name that is not registered **fails at startup** with a panic that names the store (m9); there is no silent fallback. |
 
-Field attribute: `#[persist]` or `#[persist(secret)]`. Optional `#[persist(rename = "old_name")]` is
-**not** proposed (YAGNI; serde's own `#[serde(alias)]` works inside the generated type only via the
-migrate function).
+Field attribute: `#[persist]` or `#[persist(secret)]`. `secret` is allowed only on `String` and
+`Option<String>` (B3): `Vec<u8>` is dropped because `SecretStore::set` takes `&str` (7.1). An app
+with binary secrets base64-encodes them into a `String` field itself. Optional
+`#[persist(rename = "old_name")]` is **not** proposed (YAGNI).
 
 Compile errors (same style as `greece-macros/src/store.rs:11-23`): not a struct; generics (see 2.4);
-no `#[persist]` field (an empty file is useless); `secret` on a type that is not `String`,
-`Option<String>` or `Vec<u8>`; missing `key`.
+no `#[persist]` field (an empty file is useless); `secret` on a type other than `String` or
+`Option<String>`; missing or invalid `key`; `scope = "screen"`.
 
 #### 2.2 What it generates
 
 Only the marked fields need serde. The derive does **not** require the whole store to be
-`Serialize`. It generates a hidden mirror struct:
+`Serialize`. It generates two hidden structs, a borrowed one to write and an owned one with every
+field wrapped in `Option` to read (B3):
 
 ```rust
 #[doc(hidden)]
-#[derive(::greece_core::serde::Serialize, ::greece_core::serde::Deserialize)]
-struct __CartPersisted {                 // borrowed twin for writing is generated too
-    #[serde(default)] items: Vec<Item>,  // every field `default`: a field added later loads as default
+#[derive(::greece_core::serde::Serialize)]
+#[serde(crate = "::greece_core::serde")]
+struct __CartWrite<'a> { items: &'a Vec<Item> }
+
+#[doc(hidden)]
+#[derive(::greece_core::serde::Deserialize)]
+#[serde(crate = "::greece_core::serde")]
+struct __CartRead {
+    #[serde(default)] items: Option<Vec<Item>>,   // Option mirror: a missing field is `None`
 }
 
-impl ::greece_core::persist::Persist for Cart {
+impl ::greece_core::persistence::Persist for Cart {
     const KEY: &'static str = "cart";
     const VERSION: u32 = 2;
     const SCOPE: Scope = Scope::App;
     const STORAGE: &'static str = "default";
     fn snapshot(&self) -> serde_json::Value;                    // persisted fields -> JSON
-    fn restore(&mut self, data: serde_json::Value) -> Result<(), PersistError>;  // JSON -> fields
+    fn restore(&mut self, data: serde_json::Value) -> Result<(), PersistError>;  // all-or-nothing
     fn migrate(from: u32, data: Value) -> Result<Value, MigrateError>;           // calls the user fn, or Err(NoMigration)
     fn secrets() -> &'static [SecretField];                     // names of `secret` fields
     fn take_secrets(&self) -> Vec<(&'static str, Option<String>)>;
@@ -162,8 +173,27 @@ impl ::greece_core::persist::Persist for Cart {
 }
 ```
 
-`#[serde(default)]` on every mirror field is what makes "add a field without a version bump" work.
-A version bump is needed only for a rename, a type change or a meaning change.
+Rules (B3):
+
+* **Option mirror, not `#[serde(default)]` on the field.** A field-level `#[serde(default)]` would
+  need `T: Default` and would give a missing field `T::default()`, not the value `create` or `init`
+  gave the store (which 2.3 promises to keep). With `Option<T>`, `None` means "keep the current
+  value". Adding a field without a version bump still works: the old file has no key, the field is
+  `None`, the store keeps its created value. A version bump is needed only for a rename, a type
+  change or a meaning change.
+* **`restore` is all-or-nothing.** It deserializes the whole `__CartRead` first. Only when that
+  succeeds does it assign the fields, one after another, with no further failure point. A type
+  error in field 3 therefore leaves fields 1 and 2 untouched, and the store is exactly the
+  "start from scratch" state of D11.
+* **serde path.** The generated code uses `#[serde(crate = "<core>::serde")]`, so the user crate
+  needs no direct `serde` dependency for the generated structs (it still needs serde for its own
+  field types). `<core>` defaults to `::greece_core`, the same path the Store derive already emits
+  (`greece-macros/src/store.rs:32`). `greece_core` re-exports `serde` and `serde_json`. A crate that
+  depends only on the `greece` facade (as `greece-gallery` does, `Cargo.toml` `[dependencies]`) has
+  no `::greece_core` name, so the facade adds `#[doc(hidden)] pub mod __private { pub use greece_core; }`
+  and the struct attribute accepts `crate = "::greece::__private::greece_core"`. P2 first checks how
+  the Store derive resolves `::greece_core` for facade-only crates and reuses that answer; P2 adds a
+  test crate that depends on the facade only.
 
 #### 2.3 How it composes with `#[derive(Store)]`
 
@@ -202,7 +232,8 @@ does.
 
 #### 2.4 serde requirements and generics limits
 
-* Marked field types: `Serialize + DeserializeOwned`. Nothing on the store itself.
+* Marked field types: `Serialize + DeserializeOwned` (for the read mirror, plain `Deserialize`).
+  **No `Default` bound** (B3). Nothing on the store itself.
 * Non-serde GPUI types (`Pixels`, `SharedString`, `Entity<_>`) are not persisted directly. Use `f32`,
   `String`, or a small serde struct. `greece-ui` enums that the UI needs (`ThemeChoice`, `Rounding`,
   `RowSize`, `MotionPace`) get `serde` derives (section 8.4).
@@ -210,8 +241,9 @@ does.
   Reason: one `KEY` per type; a generic type would give many types one key.
 * Enums and structs in marked fields should carry `#[serde(default)]`/`#[serde(other)]` for forward
   compatibility. Documented, not enforced.
-* Floats: NaN and infinity do not round-trip in JSON. The mirror rejects them on write (`snapshot`
-  maps non-finite to the type default), so a bad value cannot create an unreadable file.
+* Floats: NaN and infinity do not round-trip in JSON. `snapshot` maps a non-finite float to `null`
+  (so the file stays valid) and the read mirror treats `null` for a float as a type error, which
+  means "damaged" (5). A bad value therefore cannot create an unreadable file.
 
 ### 3. `Storage` trait and the default file backend
 
@@ -227,12 +259,12 @@ pub trait Storage: Send + Sync + 'static {
     fn remove(&self, key: &StoreKey) -> Result<(), StorageError>;
 }
 
-pub struct StoreKey { pub name: String /* "cart" */, pub part: Option<String> /* user or screen id */ }
+pub struct StoreKey { pub name: String /* "cart", validated by 3.2 */, pub part: Option<String> /* user id, raw; the backend encodes it */ }
 pub enum StorageError { Io(std::io::Error), Unavailable(String), Other(String) }
 ```
 
-Why blocking and `Send + Sync`: the autosave runs it inside `Io::spawn` (tokio worker,
-`CORE/io.rs:59-68`), and the close flush must be synchronous (3.4). One trait, two callers, no
+Why blocking and `Send + Sync`: the autosave runs it inside `tokio::task::spawn_blocking` started
+from `Io` (3.4; M6a), and the close flush must be synchronous (3.4). One trait, two callers, no
 async trait. Object-safe, so it is stored as `Arc<dyn Storage>`. A second backend (DB, remote) can
 implement it later without touching the derive (D3). Interface has three methods (R1, R6: two real
 users: `FileStorage` and a test `MemoryStorage`).
@@ -243,16 +275,19 @@ users: `FileStorage` and a test `MemoryStorage`).
 
 | Item | Choice |
 |---|---|
-| Directory | OS app-data dir by OS: Linux `$XDG_DATA_HOME/<bundle_id>/` (fallback `~/.local/share/<bundle_id>/`); macOS `~/Library/Application Support/<bundle_id>/`; Windows `%APPDATA%\<bundle_id>\`. Config-like state arguably fits the "config" dir on Linux (`~/.config`); the design uses **one** dir (data) to keep "where is my state" to one answer. Recommendation, cheap to flip. |
+| Directory | OS app-data dir by OS: Linux `$XDG_DATA_HOME/<bundle_id>/` (fallback `~/.local/share/<bundle_id>/`); macOS `~/Library/Application Support/<bundle_id>/`; Windows `%APPDATA%\<bundle_id>\`. One dir (data) keeps "where is my state" to one answer (Q2, recommendation, cheap to flip). |
 | Resolution | The `dirs` crate (`dirs 6.0.0` already in the lock through gpui). `dirs::data_dir().join(bundle_id)`. An app may override: `App::state_dir(path)` (tests, portable mode). |
-| File name | `<key>.json`; with a part: `<key>--<part>.json` (part is sanitized to `[A-Za-z0-9_.-]`, other bytes become `_`, no `/` or `..`). D10: one file per store. |
+| File name (B6) | `<key>.json`; with a part: `<key>--<enc(part)>.json`. **Key**: validated by the derive (2.1): lowercase `[a-z0-9_-]`, no `--`, not a Windows reserved name. `FileStorage` re-checks the same rule at runtime for hand-made `StoreKey`s and fails with `StorageError::Other`. **Part** (user id): encoded by `enc`. `enc` keeps `[a-z0-9_]` and turns every other byte (`-`, `.`, `/`, upper-case letters, any non-ASCII byte) into `%xx` (lowercase hex). So `enc` is injective (two ids never share a file, unlike the old "everything else becomes `_`"), never contains `-` (so `--` cannot appear inside a part), and is safe on case-insensitive file systems (`User-A` becomes `%55ser%2d%41`, `user-a` becomes `user%2da`). If `enc(part)` is longer than 64 bytes it is replaced by `h_` plus 32 hex chars of SHA-256 of the raw id. The raw id is also written inside the envelope as `"part"`; a mismatch at load is treated as damaged (5.2). Because `--` is banned in keys and never occurs in a part, a name like `a--user-x` belongs to one (key, part) pair only. Tests in 10.2. D10: one file per store. |
 | Read | `std::fs::read`. `NotFound` gives `Ok(None)`. |
-| Write | Atomic: write `<file>.tmp` in the **same directory**, `sync_all`, then `rename` over the target (atomic on the same filesystem on POSIX and on Windows through `MoveFileEx` replace semantics of `std::fs::rename`). Create the dir with `create_dir_all` first. |
+| Write | Atomic: write a **unique** temp file `<file>.<pid>.<counter>.tmp` in the **same directory** (a process-wide `AtomicU64` counter, so two writers never open the same temp file, B1), `sync_all`, then `rename` over the target. Create the dir with `create_dir_all` first. On any failure after the temp file was created, it is removed. The write runs under the per-store lock and generation rule of 3.4. |
+| Directory fsync | Not done after the rename. A power loss right after a save can lose that one rename and leave the previous file. Accepted for UI state (M7), because the previous file is a complete older state. |
+| Windows rename | `std::fs::rename` over a target that an antivirus or indexer has open can fail with access denied. `FileStorage` retries 3 times with 20, 60 and 180 ms pauses, then returns the error (which keeps the store dirty, 3.5). Test: a held-open target in a Windows-only test (M7). |
 | Permissions | Files `0600` and dir `0700` on Unix. Not secret, but user-private. |
-| Crash leftovers | A stale `.tmp` is overwritten by the next write; never read as data. |
+| Crash leftovers | Stale `*.tmp` files are ignored by load and deleted at startup when older than 1 minute (they carry our name pattern only). |
+| Damaged or newer file | Damaged: `quarantine` keeps `.bad` (5.2). Newer than the app: left untouched (5.3). |
 | Concurrent instances | Not handled: two processes of one app would last-writer-win. Out of scope; noted as risk R5. |
 
-New dependencies for this: `dirs` (declared in workspace), `tempfile` only in dev-deps for tests.
+New dependencies for this: `dirs`, `sha2` (for the long-part hash; or reuse a hash already in the lock, verify in P1), `tempfile` only in dev-deps for tests.
 
 #### 3.3 Envelope on disk
 
@@ -264,21 +299,52 @@ New dependencies for this: `dirs` (declared in workspace), `tempfile` only in de
 the store's own (D5). `data` is the mirror struct. One file, one store (D10). Example for the UI
 store is in 8.3.
 
-#### 3.4 Async writes via `Io`, sync flush on exit
+#### 3.4 One writer per store: lock, generation, async and blocking paths (B1)
 
-* **Autosave write**: the main thread serializes the snapshot (cheap, small) into `Vec<u8>`, then
-  `io.spawn(async move { storage.save(..) }, cx, |result, cx| { record result })`. The `Task` is
-  kept in the store's `Saver` state (dropping it would abort the write, `CORE/io.rs:57-58`).
-* **Flush on close and `save()`**: blocking `storage.save` on the calling thread. Reason: on quit the
-  runtime is going away; a spawned write could be cut (`on_app_quit` gives a future
-  `gpui app.rs:3149-3160` but the process ends when it returns). Files are small (KBs), so a
-  blocking write is a few ms.
-* **`save()` on demand** (D4): `persist::save::<S>(cx)` and `persist::save_all(cx)`: serialize now,
-  write blocking, cancel the pending timer.
-* **Errors** (`StorageError`): a failed autosave is logged with `log::error!` (the crate already uses
-  `log`), keeps the store dirty and retries at the next change or flush. No panic, no user dialog
-  (non-goal). The app can read `Persistence::last_error(key)` and show its own message. A failed
-  **load** is not an error of this type, see section 5.
+Every store has one `Writer` (in the `Saver`) shared as `Arc<Writer>` between the async path and the
+blocking path:
+
+```rust
+struct Writer {
+    lock: Mutex<()>,          // held around every storage.save for this store
+    latest: AtomicU64,        // generation handed out to the newest snapshot
+    written: AtomicU64,       // generation of the last write that reached storage (under `lock`)
+}
+// snapshot time (main thread): let gen = latest.fetch_add(1) + 1; bytes = serialize();
+fn write(&self, storage: &dyn Storage, key: &StoreKey, gen: u64, bytes: &[u8]) -> Result<Wrote, StorageError> {
+    let _g = self.lock.lock();                       // serializes async and blocking writers
+    if gen <= self.written.load() { return Ok(Wrote::Stale); }   // a newer write already landed: do nothing
+    storage.save(key, bytes)?;                       // unique temp name (3.2), then rename
+    self.written.store(gen);
+    Ok(Wrote::Done)
+}
+```
+
+* **Autosave**: the main thread serializes the snapshot (small) into a `Vec<u8>` with its
+  generation, then starts `tokio::task::spawn_blocking(move || writer.write(..))` through `Io`
+  (blocking `std::fs` must not run on a tokio worker future, M6a). The `JoinHandle` and the
+  `Task` that awaits it are kept in the `Saver` (`in_flight`).
+* **Flush on close and `save()`**: snapshot with a new generation on the calling thread, then
+  `writer.write(..)` on the same thread. It blocks on `lock` while an async write is running
+  (**wait for the in-flight write**), then writes its own newer generation. Result: torn files are
+  impossible (unique temp plus one lock), and an old write that was queued behind the flush sees
+  `gen <= written` and does nothing, so stale data never renames over newer data.
+* **Dropping the `Task`** (`CORE/io.rs:57`) does not stop a `spawn_blocking` closure that has
+  started. With the lock and generation that is harmless: it finishes, or it finds itself stale.
+* **`save()` on demand** (D4): `persistence::save::<S>(cx)` and `persistence::save_all(cx)`: serialize
+  now, write blocking, cancel the pending timer.
+* **Test (P1, required)**: `MemoryStorage` with a gated `save` (a barrier). Start an async write for
+  generation 1 and hold it inside `save`; call `flush` for generation 2 on another thread; release the
+  gate. Assert: flush returned only after write 1 ended; the final stored bytes are generation 2; no
+  interleaving (each `save` call saw the lock held); a third, older generation queued late is
+  `Stale` and never stored. A second test uses `FileStorage` in a temp dir with two threads and
+  checks no file other than the target remains.
+
+#### 3.5 Errors
+
+A failed autosave is logged with `log::error!`, keeps the store dirty and retries at the next change
+or flush. No panic, no user dialog (non-goal). The app can read `Persistence::last_error(key)` and
+show its own message. A failed **load** is not an error of this type, see section 5.
 
 ### 4. Dirty tracking and batching autosave (D4, D9)
 
@@ -306,24 +372,21 @@ is `cx.background_executor().timer(Duration::from_secs(1))` (`gpui executor.rs:2
 
 `notify()` also fires when an **unmarked** field changes (`loading`, a spinner). Without a guard
 each would cause a write. At timer expiry the saver serializes the snapshot and **compares the
-bytes with the last bytes written or loaded**; equal means skip. Cost: one small serialize per
+bytes with the last bytes written or loaded**; equal means skip. After a damaged or newer-version load the "last bytes" are the damaged or foreign bytes, so the defaults snapshot never equals them and is written, with one exception: a downgrade (5.3) never writes. Without this the reset would never reach disk (m1). Cost: one small serialize per
 quiet period (not per change). No per-field dirty bit is needed (simpler, cannot drift out of sync
 with the field list).
 
 #### 4.4 Rules
 
-* One write in flight per store. A change during a write sets `dirty` again and a new timer starts;
-  the next write runs after the current one finishes. Writes for one store never overlap, so the
-  rename order is the change order.
-* Stores are independent: each has its own timer and file (D10).
+* One write at a time per store, enforced by the lock and generation of 3.4 (not only by
+  convention). A change during a write sets `dirty` again and a new timer starts; the next write
+  runs after the current one finishes. The rename order is the generation order.
+* Stores are independent: each has its own timer, lock and file (D10).
 * No maximum wait (D9). **Consequence** (not a bug): a continuous stream of changes, for example a
-  long drag, writes only after it stops. A crash in that window loses that window. Acceptable by
-  D9; the close flush covers a normal exit.
-* `on close`: `cx.on_app_quit(|cx| { persist::flush_all(cx); async {} })` (`gpui app.rs:3149`),
-  installed in bootstrap. Also call `flush_all` in `Root::session_ended` after the hooks run
-  (`CORE/app/root.rs:112-116`) so a session-end hook that mutates a store is saved. Because
-  nothing calls `end_session` today (A.1), the design relies on `on_app_quit` and keeps
-  `end_session` as the programmatic route.
+  long drag, writes only after it stops. A crash in that window loses that window.
+* **Accepted crash window (D15, B5)**: up to 1 s of changes after the last change, plus one
+  write in flight, is lost on a crash, SIGKILL, power loss or a platform kill that skips the quit
+  path. A normal quit flushes everything (4.6).
 
 #### 4.5 Do not redraw on save
 
@@ -331,41 +394,87 @@ with the field list).
 every finished write. A save changes nothing visible. Phase 1 adds `Io::spawn_silent` (same as
 `spawn`, no `notify_root`) and the saver uses it. Without this, each autosave costs one frame.
 
-### 5. Load path (D11)
+#### 4.6 Closing the app: quit mode, window close, flush (D15, B5)
+
+gpui runs `on_app_quit` observers from `App::shutdown`, synchronously and before it closes the
+windows (`gpui app.rs:1289-1300`); only the future they return has the 200 ms `SHUTDOWN_TIMEOUT`
+(`app.rs:3149`). So a blocking flush inside the closure runs to the end (the review settled this).
+But `shutdown` only runs when the app quits, and nothing in Greece quits it today. Design:
+
+1. **Quit on last window (D15).** `App::run` builds the gpui application with
+   `gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed)` (`gpui app.rs:272`,
+   enum at `:499`). gpui's default is `Explicit` on macOS and `LastWindowClosed` elsewhere
+   (`:500`), so the explicit call changes macOS: closing the window quits the app. `run_with` takes a
+   caller-made `Application`, so `run_in` also asserts the mode is `LastWindowClosed` and logs a
+   `log::warn!` if not (the mode has no public getter, so `run_in` instead installs the window-close
+   flush of point 2, which covers `Explicit` too). P1 verifies on Linux, macOS and Windows that
+   closing the only window reaches `on_app_quit`.
+2. **Flush on window close.** Bootstrap registers `cx.on_window_closed(|cx| persistence::flush_all(cx))`
+   (gpui `App::on_window_closed`; P1 confirms the name), so state is written on the close itself even
+   if quit is later skipped (tray apps that switch to `Explicit` keep working).
+3. **Flush on quit.** `cx.on_app_quit(|cx| { persistence::flush_all(cx); async {} })`, installed in
+   bootstrap. Blocking, per 3.4 (it waits for any in-flight write). Also `flush_all` in
+   `Root::session_ended` after the hooks (`CORE/app/root.rs:112-116`), so a session-end hook that
+   mutates a store is saved. `end_session` stays a programmatic route.
+4. **Accepted loss (D15)**: SIGTERM, Windows logoff, a kill, a crash or power loss may skip 1-3.
+   The loss is bounded by 1 s of changes plus one in-flight write (4.4). Not mitigated in v1.
+5. **Manual test (P1)** on Linux, macOS and Windows: change a persisted field, close the window within
+   1 s, relaunch, value present. Repeat with quit from the menu.
+
+### 5. Load path (D11, D14)
 
 Order, inside `init_stores` (`CORE/store.rs:309-326`), before any window (`open_main_window`
 is the last bootstrap step, `bootstrap.rs:99`):
 
+#### 5.1 Steps
+
 1. `App::run_in` builds `Persistence` (storage map, secret store, state dir) and installs it as a
-   global **before** `init_stores` (new step between `install_globals` and the stores).
+   global **before** `init_stores` (a new step between `install_globals` and the stores). It also
+   moves `Io::new()`/`set_global` above `init_stores` (`bootstrap.rs:48` vs `:51`) because writes
+   need it. **Unregistered `storage = "name"`: panic at this step** (m9).
 2. For each store in dependency order: factory creates the entity; then `PersistDef::load`:
    1. `storage.load(key)`. `Ok(None)` means first run: keep defaults, done.
-   2. Parse the envelope. Parse error means **damaged**.
+   2. Parse the envelope. Parse error, or an empty file, or a `"part"` mismatch means **damaged**.
    3. If `version == S::VERSION`: `restore(data)`.
-   4. If `version < S::VERSION`: `S::migrate(version, data)` then `restore`. No migrate fn means
-      failed migration.
-   5. If `version > S::VERSION` (a downgrade): treated as failed migration.
-   6. `restore` error (a value of the wrong type) means damaged.
-   7. Secrets are read from the keyring and applied (section 7).
-3. **Damaged file or failed migration: start from scratch** (D11). The store keeps the values
-   `create` gave it, the file is left as is until the first autosave replaces it, and one
-   `log::warn!` says which key and why.
-4. Only then `watch` (observer) is installed, so the restore itself does not schedule a write.
+   4. If `version < S::VERSION`: `S::migrate(version, data)` then `restore`. No migrate fn, or
+      `Err` from it, means **failed migration**.
+   5. If `version > S::VERSION` (a **downgrade**): see 5.3. Not a reset.
+   6. `restore` error (a value of the wrong type) means damaged. `restore` is all-or-nothing (2.2),
+      so the store is still exactly what `create` made.
+   7. Secrets are read from the keyring (7.4).
+3. Only then `watch` (observer) is installed, so the restore itself does not schedule a write (R12).
+4. `UiState` loads like any store (it is registered first, see 8.3), and **theme restore runs after
+   it**, see 8.4 (B2).
 
-Loading is **synchronous** and uses plain `std::fs` (not `Io`): `Io` is not created yet
-(`bootstrap.rs:48` vs `:51`), the files are small, and the window must not open with default
-values and then jump. Phase 1 moves `Io::new()`/`set_global` above `init_stores` anyway (writes
-need it); loads stay sync.
+Loading is **synchronous** and uses plain `std::fs`: the files are small and the window must not
+open with default values and then jump. Secret reads are not synchronous (7.4).
 
-**Keeping a `.bad` copy (discussion).** D11 says reset. Risk: the first autosave after a reset
-overwrites the damaged file, so a *migration bug in a new release* silently deletes every user's
-old state with no recovery. The typical cause of "damaged" is not disk corruption but our own
-schema change or a downgrade. **Recommendation: before the first overwrite, rename the unreadable
-file to `<key>.json.bad` (one copy, replaced next time, never read by the framework).** It keeps
-D11's behavior (the app starts from defaults) and adds one rename and up to one extra file per
-store. Not in D1-D12, so it is flagged Q1 for the owner; the design works either way (one
-`if` in `FileStorage::quarantine`, no trait change needed beyond an optional default method
-`fn quarantine(&self, key) {}` on `Storage`).
+#### 5.2 Damaged file or failed migration (D11, D14)
+
+**D14: keep a copy as `<key>.json.bad`, then start from scratch.** The store keeps the values
+`create` gave it, one `log::warn!` names the key and the reason, and `FileStorage::quarantine(key)`
+(an optional default method `fn quarantine(&self, key: &StoreKey) -> Result<(), StorageError> { Ok(()) }`
+on `Storage`) runs **before** the first autosave can overwrite the file:
+
+* It renames `<file>` to `<file>.bad` with `rename`, which replaces an older `.bad` atomically
+  (one copy kept, never read by the framework). With a part: `<key>--<enc>.json.bad`.
+* An **empty** (0 byte) damaged file is not kept: nothing to recover, so it is simply replaced.
+* If the rename fails, the error is logged and the file stays; the first write still proceeds.
+* The reset to defaults is written (4.3), so the reset reaches disk.
+
+#### 5.3 File newer than the app: downgrade (D14)
+
+If `version > S::VERSION` the file came from a newer build. The framework **does not touch it**:
+
+* The store runs on its `create` defaults, in memory.
+* The store is marked `read_only_on_disk`: the saver does not write, the flush skips it, and
+  `persistence::save::<S>` returns `Err(NewerFile)`. No `.bad` copy is made (the file is intact).
+* One `log::warn!` says the file is from a newer version and saving is off for this run.
+* When the user upgrades again, the file loads normally (nothing was lost).
+* `persistence::reset::<S>` is the only way to overwrite it (explicit, app-initiated).
+
+The same rule applies to the envelope number: `"greece"` greater than the known envelope format is
+treated like a newer file.
 
 ### 6. Scopes (D6)
 
@@ -376,8 +485,11 @@ D6: global (app), per user/session, per screen; "the key names the scope".
 | Scope | File | Used by |
 |---|---|---|
 | `app` | `<key>.json` | config, theme, window-wide UI (`ui.json`) |
-| `user` | `<key>--user-<id>.json` | per account or session: the app calls `persist::select_user::<S>(id, cx)` (or `Persistence::set_user(id)` for all `scope = "user"` stores) after login |
-| `screen` | `<key>--screen-<name>.json` for app stores; UI facts of a screen live inside `ui.json` (6.4) | per-screen app stores |
+| `user` | `<key>--<enc(id)>.json` (3.2) | per account or session: the app calls `persistence::set_user(id, cx)` after login (applies to every `scope = "user"` store) |
+
+**No `screen` scope for app stores in v1 (D19).** Per-screen UI state (scroll, tab) lives in
+`ui.json` (6.5). An app that needs its own per-screen data keeps it in a normal store with its own
+key, or a `user`-scope store. `Scope` stays an enum so a later scope is additive.
 
 `Scope` is part of `Persist` (2.2). The file name is built by `StoreKey { name, part }`
 (3.1). The path rule is in one function, so a backend that is not a file maps `name`+`part` to a
@@ -386,8 +498,11 @@ row key.
 #### 6.2 `user` scope at runtime
 
 The user id is unknown at startup. A `scope = "user"` store:
-* at boot has **no user**: it loads defaults and does not save (no file name yet);
-* when `set_user(id)` runs it (a) flushes the previous user's file, (b) loads the new one,
+* at boot has **no user**: it loads defaults and does not save (no file name yet). Changes made
+  before `set_user` are **not saved and are lost when `set_user` resets the fields** (m3); the app
+  must call `set_user` before it lets the user edit, or copy what it needs after (documented, and
+  the store logs one `debug!` when it drops pre-login changes);
+* when `set_user(id)` runs it (a) flushes the previous user's file **under the store's lock** (3.4), so a pending timer for the old user cannot write into the new user's file and a timer of the old key is cancelled (m4), (b) loads the new one,
   (c) resets the mutable fields to defaults if the file is absent (so user A's values never show
   for user B).
 
@@ -399,25 +514,40 @@ Stores notify after `restore`, so observers redraw. Persisted *controlled* value
 store update automatically. UI facts in `ui.json` are `app` scope, so they do not change with the
 user (a user-specific layout would need a `scope = "user"` app store, left to the app).
 
-#### 6.4 Per-screen keys (D12)
+#### 6.4 Per-screen keys (D12, M1, M2)
 
 `ScreenReg.key` is a `RouteKey(TypeId, variant_index)` (`CORE/routing.rs:15-19`); `TypeId` changes
-between compilations, so it cannot name a file or a map key. The route macro already has a stable
-name at compile time, `"Enum::Variant"` (`greece-macros/src/route.rs:38`, and
-`RouteRegistration::route_entries` `CORE/routing.rs:61-`). Design:
+between compilations (its doc says "must remain stable"; that holds inside one build only), so it
+cannot name a file or a map key. The route macro already has a stable name at compile time,
+`"Enum::Variant"` (`greece-macros/src/route.rs:38`, `RouteRegistration::route_entries`
+`CORE/routing.rs:61-`). Design:
 
 * `ScreenReg` gets `name: &'static str` (set by `#[derive(Screen)]` from the route, overridable by
   `#[screen(id = "home")]` so a variant can be renamed without losing state).
-* The `ScreenHost` sets a global `ActiveScreen(SharedString)` when it activates a screen
-  (`CORE/app/screen_host.rs`, `Root::transition_to` `CORE/app/root.rs:133-`). Core code and
-  components build keys with `UiKey::screen("tab")`, which reads it (6.5).
-* Renaming a variant without `id =` orphans the old entries (8.6).
+* **Name collisions (M2).** `format!("{}::{}", name, variant)` uses the bare enum name, so two enums
+  with one name in different modules collide. The route macro adds `module_path!()` to the
+  *default* name: `"<module_path>::Enum::Variant"`. `#[screen(id = ..)]` replaces it. Bootstrap
+  asserts all `ScreenReg.name`s are unique (a manual `ScreenReg` that reuses a derived name panics
+  at startup with both names).
+* **Segment escaping (M2).** `UiKey` is built from segments, never from a raw joined string:
+  `UiKey::new([seg, seg, ..])`. Each segment is escaped (`/` becomes `%2f`, `%` becomes `%25`), then
+  joined with `/`. So a `ShellId` (a free string) or a screen name with `/` cannot break the path.
+* **Screen name passed down, not read from a global at render (M1).** `ActiveScreen`, `UiKey` and
+  `UiMemory` live in **greece-ui** (phase P4a), so ui can read them without importing core, and core
+  only sets them. A key is **not** computed from "the screen now active". Instead the `ScreenHost`
+  wraps the call of each screen's `render` in a guard, `UiScope::enter(name)`, that sets a
+  main-thread thread-local for the duration of that one synchronous call. Components read the scope
+  in their **constructor** (`ScrollArea::new`, `TabBar::new`, which run inside the screen's render),
+  and keep the resulting `UiKey` in the struct. So a transition, an eager screen or a cached
+  screen renders each with its own name, and the value cannot leak to the next screen. Elements built
+  later in a closure (for example a list row builder) run outside the guard and get the scope
+  `global` (`app/...`); that is documented and is the reason the shell passes its keys explicitly.
 
-#### 6.5 Decision on stores vs UI facts for screens
+#### 6.5 Stores vs UI facts for screens (D12, D19)
 
 D12's two items (scroll position and open tab) are UI facts, not app data, so they live in the
-framework `UiState` (section 8), keyed `screen/<name>/...`. An app that wants its own per-screen
-state in its own store uses `scope = "screen"`.
+framework `UiState` (section 8), keyed `screen/<name>/...`. D19: there is no `scope = "screen"`
+store in v1.
 
 ### 7. Secrets (D8)
 
@@ -434,98 +564,118 @@ pub trait SecretStore: Send + Sync + 'static {
 }
 ```
 
-`service` = `bundle_id` (`CORE/app/mod.rs:96`), `name` = `"<store key>/<field>"` (plus `--user-<id>`
-for user scope). Default impl `KeyringSecrets`. Replaceable for tests with `MemorySecrets`.
+`service` = `bundle_id` (`CORE/app/mod.rs:96`), `name` = `"<store key>/<field>"` (plus `/<enc(id)>`
+for user scope, 7.4). Default impl `KeyringSecrets`. Replaceable for tests with `MemorySecrets`.
 
-#### 7.2 Crate choice per OS
+#### 7.2 Crate choice per OS (M5)
 
-Crate `keyring` (v3 line; the maintained cross-platform crate), backends chosen by Cargo feature
-per target so no unused backend is built:
+Crate `keyring` (v3 line; the maintained cross-platform crate). **The backend features are not
+optional per target**, because `keyring` 3.x with no backend feature falls back to a mock store that
+silently keeps nothing, and every secret would be lost on restart:
 
-| OS | Backend | Feature (to verify against the crate docs when implementing) |
+| OS | Backend | Features (verified in P3 step 1 against the crate docs; names are from memory) |
 |---|---|---|
 | macOS | Keychain | `apple-native` |
 | Windows | Credential Manager | `windows-native` |
-| Linux | Secret Service (GNOME Keyring, KWallet) over D-Bus | `sync-secret-service` (sync keeps us off an extra async runtime; calls run through `Io` anyway) |
+| Linux | Secret Service (GNOME Keyring, KWallet) over D-Bus | `sync-secret-service` **plus** a crypto feature (`crypto-rust` or `crypto-openssl`), which the Linux backend requires |
+
+These are set in `[target.'cfg(..)'.dependencies]` of `greece-core/Cargo.toml`, so each target gets
+exactly its backend. A **build-time check** (a `const` assertion or a unit test in P3 that stores
+and reads back a value through `KeyringSecrets` when `GREECE_KEYRING_TEST=1`, and a `cfg` test that
+fails if the mock backend is the active one) guards against the silent mock. P3 step 1 is to pin
+the feature names and versions; the rest of P3 waits for that.
 
 Not in the lock today, so it is a new dependency and must be reviewed (build time, `dbus` system
 library on Linux CI). It is a **default feature** of core (`keyring` feature, on) so an embedder can
 turn it off and supply a `SecretStore`.
 
-#### 7.3 When there is no keyring
+#### 7.3 When there is no keyring (D16)
 
 Common on headless Linux, containers and CI. `set` and `get` return `SecretError::Unavailable`.
-Behavior, in order:
-1. The secret stays **in memory for the session** (the field holds it; the app works).
+**D16: secrets stay in memory for the session only.** Behavior, in order:
+1. The secret stays **in memory for the session** (the field holds it; the app works). It is gone
+   at exit.
 2. It is **never** written to the JSON or any fallback file (D8, and a plaintext fallback would
-   break the decision). `log::warn!` once per store.
+   break the decision). There is **one** `log::warn!` per store and then **no more `set`
+   retries**: after the first `Unavailable` the store's secret channel is marked `memory_only`
+   for the run, so later changes skip the keyring call (M5).
 3. `Persistence::secrets_available()` lets the app show "not saved".
 
-Recommendation: no encrypted-file fallback now (new crypto, key management: out of scope); the
-trait allows an app to plug one.
+No encrypted-file fallback (new crypto, key management: out of scope); the `SecretStore` trait
+lets an app plug one.
 
-#### 7.4 Timing
+#### 7.4 Timing (M5)
 
-Keyring calls can block (D-Bus prompt, unlock dialog). Reads happen at load, synchronously, with a
-timeout-free call (a locked keyring may prompt once at startup, which is the OS's normal behavior).
-Writes run on `Io`. Secrets are saved when the field changed since the last save (compared with
-the last stored value in memory), not on every autosave tick. Secrets do not take part in the
-JSON byte comparison (4.3).
+Keyring calls can block (a D-Bus prompt, an unlock dialog, a missing D-Bus that never answers), so
+**secret reads do not run on the main thread before the window opens**. Non-secret fields load
+synchronously (5.1). The secret fields are read through `Io` (`spawn_blocking`) with a **5 s
+timeout** right after the window opens; each result is applied on the main thread with
+`put_secret` and the store notifies (`cx.notify()`, and it is not marked dirty, because secrets do
+not take part in the JSON byte comparison, 4.3). A timeout counts as `Unavailable`
+(memory-only, 7.3). Until the value arrives the field holds its `create` value (`None` or empty), and
+the doc tells app authors to treat a secret as "may arrive a moment later". Writes run on `Io` too,
+and only when the field changed since the last save (compared with the last stored value in memory).
+
+Naming: `service` = `bundle_id`; `name` = `"<key>/<field>"`, plus `/<enc(part)>` for user scope (the
+same `enc` as 3.2, so two user ids cannot share a keyring entry). Other apps with the same
+`bundle_id` share the service; fine.
 
 ### 8. Framework UI state: `UiState`
 
 #### 8.1 Problem
 
 The UI facts are in components that cannot import core (R7) and are mostly controlled (A.3 rows 6,
-10, 13). D7 says the framework saves them automatically.
+10, 13). D7 and D13 say the framework saves them automatically, without an opt-in.
 
-#### 8.2 Seam in greece-ui: `UiMemory` (dependency inversion, R-D, R8)
+#### 8.2 Seam in greece-ui: `UiMemory` (dependency inversion, R-D, R8; M6b)
 
-One new file `UI/ui_memory.rs`, no serde types needed in the signature if we use JSON `Value`; the
-decision is to add `serde` and `serde_json` to `greece-ui` (small, already in the lock, generic,
-not core). Alternative (Q5): a tiny `UiFact` enum (`Size(f32)`, `Flag(bool)`, `Index(u32)`,
-`Offset(f32, f32)`, `Set(Vec<String>)`, `Text(String)`) so ui needs no serde; core converts to JSON.
-Fewer dependencies, more code. Recommendation: the enum is **not** worth it; use `serde_json::Value`.
+One new file `UI/ui_memory.rs`. The decision is to add `serde` and `serde_json` to `greece-ui`
+(small, already in the lock, generic, not core). A `UiFact` enum was considered (Q5) and rejected:
+more code, little gain.
 
 ```rust
 // greece-ui/src/ui_memory.rs
+/// Escaped segments joined with '/': "shell/Workspace/left/size", "screen/<name>/scroll/<id>".
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct UiKey(SharedString);            // "shell/Workspace/left/size", "screen/Home::Index/scroll"
+pub struct UiKey(SharedString);
 impl UiKey {
-    pub fn new(path: impl Into<SharedString>) -> Self;
-    pub fn screen(leaf: &str, cx: &App) -> Self;   // prefixes the ActiveScreen name (6.4); panics in debug with no screen
+    pub fn new<'a>(segments: impl IntoIterator<Item = &'a str>) -> Self;   // escapes '/' and '%' (6.4)
+    pub fn scoped(kind: &str, id: &str) -> Self;   // reads the UiScope thread-local (6.4); scope `app` when none
 }
 
-/// Where the UI reads and writes facts that should outlive the run. Installed by the host (greece-core).
+/// Where the UI reads and writes facts that outlive the run. Installed by the host (greece-core).
+/// `&App` is passed because the host keeps the facts in a GPUI entity, which cannot be read without cx.
 pub trait UiMemory: 'static {
-    fn recall(&self, key: &UiKey) -> Option<serde_json::Value>;
+    fn recall(&self, key: &UiKey, cx: &App) -> Option<serde_json::Value>;
     fn remember(&self, key: &UiKey, value: serde_json::Value, cx: &mut App);   // marks dirty, schedules the batch
     fn forget(&self, key: &UiKey, cx: &mut App);
 }
-
 pub struct UiMemoryHandle(Rc<dyn UiMemory>);   impl Global for UiMemoryHandle {}
+pub fn recall<T: DeserializeOwned>(key: &UiKey, cx: &App) -> Option<T>;   // None when not installed or wrong shape
+pub fn remember<T: Serialize>(key: &UiKey, value: &T, cx: &mut App);       // no-op when not installed
 
-pub trait UiMemoryExt { fn ui_memory(&self) -> Option<&dyn UiMemory>; }   // None when not installed (ui alone, tests, gallery)
-pub fn recall<T: DeserializeOwned>(key: &UiKey, cx: &App) -> Option<T>;
-pub fn remember<T: Serialize>(key: &UiKey, value: &T, cx: &mut App);
+pub struct UiScope;   // guard: UiScope::enter(name) sets the thread-local, drop restores the previous one
 ```
 
+`recall` takes `&App` (M6b): the handle holds the `Entity<UiState>` and reads it with `cx`, so no
+`Rc<RefCell<..>>` outside the entity is needed. The trait is `'static` and not `Send`: it is only used
+on the main thread.
+
 `None` when nothing is installed is required: `greece-ui` tests and the gallery run without core
-(R10 tests at the seam; a `FakeMemory` is the second implementer, so the trait is justified, R6).
+(a `FakeMemory` is the second implementer, so the trait is justified, R6).
 
 #### 8.3 `UiState` store in greece-core
 
 ```rust
-// CORE/persist/ui_state.rs
-#[derive(Store, Default)]                           // persisted by hand, not by the derive (see below)
+// CORE/persistence/ui_state.rs
 pub struct UiState { facts: BTreeMap<String, serde_json::Value>, touched: BTreeSet<String> }
 impl UiMemory for UiStateHandle { ... }             // recall/remember over `facts`
 ```
 
-It is registered automatically by bootstrap (D7: no opt-in): `ui.json`, `app` scope, version 1,
-through the same `Saver` (timer, compare, atomic write, flush). It does not use the derive
-because its data is an open map, not marked fields; it implements `Persist` by hand with the
-same trait (so the engine has one path).
+It is registered automatically by bootstrap, **first** in the store order (D7: no opt-in): `ui.json`,
+`app` scope, version 1, through the same `Saver` (timer, compare, lock, atomic write, flush). It
+does not use the derive because its data is an open map, not marked fields; it implements `Persist`
+by hand with the same trait (so the engine has one path).
 
 ```json
 { "greece": 1, "version": 1, "data": {
@@ -535,78 +685,140 @@ same trait (so the engine has one path).
   "nav/groups/folded": ["Tools", "Admin"],
   "theme/appearance": { "theme": "Dark", "scale": 1.0, "rounding": "Soft", "row_size": "Comfortable",
                         "opacity": 1.0, "blur": true, "reduce_motion": false, "motion_pace": "Normal" },
-  "screen/Home::Index/scroll": [0.0, 412.0],
-  "screen/Home::Index/tab/main": 2
+  "window/bounds": { "x": 120.0, "y": 80.0, "w": 1280.0, "h": 800.0, "mode": "windowed" },
+  "screen/app::routes::Home::Index/scroll/greece-scroll-center": [0.0, 412.0],
+  "screen/app::routes::Home::Index/tab/main": 2
 } }
 ```
 
 Keys are path-like strings. The map is flat on purpose: adding a fact needs no schema edit (open
 for extension, R4).
 
-`remember` only marks the store dirty if the value **differs** from the stored one, so
-scroll events that do not move the offset do not restart the timer.
+* `remember` only marks the store dirty if the value **differs** from the stored one, so scroll
+  events that do not move the offset do not restart the timer.
+* **Damage (M4).** `ui.json` is damaged as a whole on a parse error (D11/D14 apply): every panel
+  size, tab and scroll resets, and the bad file is kept as `ui.json.bad`. A single fact of the wrong
+  shape is not damage: that consumer ignores it (8.6).
+* **No key cap in v1 (M4).** The earlier "1000 keys, oldest written dropped" rule is removed:
+  the map keeps no order or time, so the cap could evict a panel size. Growth is bounded in practice
+  by the number of ids and screens; pruning is left to Q7.
 
 #### 8.4 Who registers which fact (no core import in ui)
 
 | Fact | Owner (writes and reads) | Key | Mechanism |
 |---|---|---|---|
-| Panel size (row 1) | `Resize`/`RegionResizer` in core | `shell/<ShellId>/<region>/size` | On `resize_region` (`resizer.rs:347-354`) core calls `remember`. At shell build it calls `recall` and `resize_region` to apply it (clamped by the existing `clamp_inline_size`, `resizer.rs:296-298`, so a saved size from a bigger screen is clamped). `RegionResizer` stays data-only; the **shell module** `Resize` (`resize.rs:49`) does the calls, so the resizer has no GPUI dependency added. |
+| Panel size (row 1) | `Resize`/`RegionResizer` in core | `shell/<ShellId>/<region>/size` | On `resize_region` (`resizer.rs:347-354`) core calls `remember`. At shell build it calls `recall` and `resize_region` to apply it (clamped by the existing `clamp_inline_size`, `resizer.rs:296-298`). `RegionResizer` stays data-only; the **shell module** `Resize` (`resize.rs:49`) does the calls. |
 | Panel open, hidden_by_drag (rows 2, 3) | `Sides` | `shell/<ShellId>/<region>/open`, `/hidden_by_drag` | On `set_panel_open` (`sides/mod.rs:215`). Restored before first render, springs start at the target (no animate on boot). |
-| NavBar folded groups (row 6) | The nav module in core (`CORE/shell/kit/modules/nav.rs`) keeps the `Vec`; today nobody keeps it for the default nav | `nav/groups/folded` as a **set of group labels** | See 8.6: switch from positions to labels. `NavBar` stays controlled (`nav_bar.rs:179-183`); the nav module owns the set and stores it. |
-| Theme (row 10) | core, on startup | `theme/appearance` | `AppearanceSettings` (ui) derives `Serialize/Deserialize` (and its enums `ThemeChoice` `appearance.rs:30`, `Rounding`, `RowSize`, `MotionPace`). Core restores it **in `install_globals`, at the place where the theme initializer runs** (`bootstrap.rs:129-131`): `recall::<AppearanceSettings>` then `.apply(cx)`. Changes: ui gets a tiny hook, `AppearanceSettings::apply` calls `remember(..)` (`appearance.rs:135`), so any app using the panel gets persistence (D7 automatic). Order with `App::theme(..)`: the app initializer runs first, then the saved appearance overrides it. If the app wants to force a theme it simply omits the settings panel; a saved value still applies. Flagged Q6. |
-| Content scroll per screen (row 12) | `Content` shell module | `screen/<name>/scroll` | `ScrollArea::remember(key)` (8.5). |
-| Open tab per screen (row 13) | `TabBar` | `screen/<name>/tab/<tabbar id>` | `TabBar::remember()` (8.5). |
+| NavBar folded groups (row 6) | The nav module in core (`CORE/shell/kit/modules/nav.rs`) keeps the `Vec` | `nav/groups/folded` as a **set of group labels** | See 8.7: switch from positions to labels. `NavBar` stays controlled (`nav_bar.rs:179-183`); the nav module owns the set and stores it. |
+| Theme and appearance (row 10) | core, in two parts below | `theme/appearance` | D13, D17, B2, m6. |
+| Content scroll, every `ScrollArea` with an id (rows 12, 18) | the component itself, through `UiMemory` | `screen/<name>/scroll/<id>` | 8.5. The shared id `"greece-scroll-center"` (`content.rs:80`) gets a per-screen handle, 8.7. |
+| Tab selection, every `TabBar`/`Tabs` with an id (row 13) | the component itself | `screen/<name>/tab/<id>` | 8.5. |
+| Window bounds (row 11) | `Root`/bootstrap in core | `window/bounds` | D18, below. |
 | App `SidePanel` width (row 15) | the app's own store | n/a | App marks the field `#[persist]`. Not a UI fact. |
 
-#### 8.5 Component changes (ui), kept small
+**Theme, saved however it is set (D13, m6).** `Theme` is a computed struct (colors, metrics), not a
+serializable value, and `set_theme` (`UI/theme/mod.rs:175`) is a free function that any app can call,
+as can `set_motion_pace` and `set_reduce_motion` (`UI/motion/settings.rs:181-190`). So the hook is on
+the **globals**, not on the settings panel:
 
-Rule from `blocks-and-motion-design.md` section 5, rule 3 (`open` is both) is reused: a component is
-**controlled when the caller passes the value, keyed-and-remembered when it does not**, and reports
-the change in both modes. No mode switch between frames.
+* `AppearanceSettings` (ui, `appearance.rs:55-88`) and its enums (`ThemeChoice` `:30`, `Rounding`,
+  `RowSize`, `MotionPace`) get `serde` derives. It gets the inverse of `apply`:
+  `AppearanceSettings::from_globals(cx) -> Option<Self>`, which reads the active `ThemeState`, the
+  metrics (`scale`, `rounding`, `row_size`, `opacity`, `blur`) and `MotionSettings`. It returns
+  `None` when the active theme is not one of the built-in choices (a custom `Theme` the app built
+  itself cannot be named; it is then not saved, and the app keeps its own).
+* Core installs `cx.observe_global::<ThemeState>()` and `cx.observe_global::<MotionSettings>()`
+  (gpui `App::observe_global`, `app.rs:2879`). Each callback calls `from_globals`, then
+  `remember(UiKey::new(["theme","appearance"]), ..)`. The store dedupes equal values (8.3). This
+  covers `set_theme`, `set_motion_pace`, `set_reduce_motion`, the settings panel and any app code.
+  **The key constant `THEME_KEY` lives in core** (`CORE/persistence/keys.rs`); ui does not know it,
+  and `AppearanceSettings::apply` does not call `remember` (m6). The panel needs no change beyond
+  serde.
+* **Restore order (B2).** `install_globals` runs first (`bootstrap.rs:35`) and runs the app's
+  `App::theme(..)` initializer; `UiState` is not loaded then. So restore is a **new bootstrap step
+  after `init_stores`** (which loads `UiState` first, 5.1): `recall::<AppearanceSettings>` then
+  `.apply(cx)`. `apply` needs `cx.window_appearance()` (`appearance.rs:137`), which is an `App`
+  method and needs no window, so it runs in that step. The observers of the point above are
+  installed **after** this restore, so it is not written back. Steps, in order: `install_globals`
+  (app theme) -> `init_stores` (UiState loaded) -> restore appearance -> install theme observers ->
+  shells and window.
+* **D17: the saved theme wins over `App::theme(..)`.** If `theme/appearance` exists it overrides
+  whatever the initializer set. If nothing is saved, the initializer's theme stays. An app that wants
+  to force a theme again calls `persistence::forget_ui(THEME_KEY)` or sets it after startup.
 
-* `ScrollArea::remember(key: UiKey)` (`scroll_area.rs`): on the first frame after the handle
-  exists, `recall` the offset and `handle.set_offset(..)`; on scroll end (the area already tracks
-  scroll state in `ScrollbarState`) `remember` the offset. Debounced by the store (4.2), so a
-  scroll burst is one write. Restoring runs after content layout has a size; if the saved offset is
-  past the new max it is clamped (GPUI clamps in the handle; verify in implementation).
-* `TabBar::remember(key)`: if `.selected(i)` was **not** given, the initial index comes from
-  `recall` (default 0) and a keyed `usize` holds it; `on_change` fires as before, and the new index
-  is `remember`ed. If `.selected(i)` is given, the caller owns it and `remember` is ignored
-  (debug-assert a conflict).
-* `NavBar`: unchanged API. The nav module (core) converts labels to positions for
-  `folded_groups(..)` and back in `on_group_toggle` (`nav_bar.rs:179-183`).
-* Components never call `UiMemory` unless they were given a key. No key, no persistence: no
-  surprise writes from demos or popups (A.3 rows 16-19).
+**Window bounds (D18).** `open_main_window` (`bootstrap.rs:210-213`) reads `window/bounds`. It
+is restored only if the rectangle still shows at least 120 x 60 logical pixels on a connected
+display (`cx.displays()`, `gpui app.rs:1779`); the size is clamped to `window_min_size`; otherwise
+`Bounds::centered(..)` as today. Mode `maximized` or `fullscreen` is restored as that
+`WindowBounds` variant, with the windowed rectangle kept. It is saved through
+`Context::observe_window_bounds` on the `Root` entity (gpui `window.rs:9945` shows the pattern); the
+store dedupes and debounces, so a drag is one write. **The last route is not saved (D18)**; it is a
+later item and would need the stable screen name of 6.4.
 
-"Automatic" (D7, D12) is from the **app author's** view: the shell (core) passes the keys for
-panels, nav, content scroll and tab bars it builds. An app's own `ScrollArea` or `TabBar` needs one
-`.remember()` call (a deliberate, greppable opt-in), because the framework cannot tell a screen's
-main tabs from a throwaway demo.
+#### 8.5 Components: automatic save, framework-owned default, caller values (D13, B4, B7)
 
-#### 8.6 Stable ids required, and what happens when ids change
+D13 is binding: **every `TabBar`/`Tabs` selection and every `ScrollArea` offset that has a stable id
+is saved automatically. There is no `.remember()`** (the method and `UiKey::screen` from v1 are
+removed). The key is `screen/<scope>/tab/<id>` and `screen/<scope>/scroll/<id>`, with the scope
+from 6.4. An element with **no id** (or one built from a counter) is not saved. Components stay
+**controlled for their value**; the rule is:
+
+| Caller | Initial value | Changes | Saved? |
+|---|---|---|---|
+| **Does not pass a value** (`TabBar::new(id)` without `.selected(..)`, `ScrollArea::new(id)` without a caller handle) | framework-owned default: `recall(key)` if present and valid, else today's default (tab 0, offset 0) | the component holds the value in its keyed state, and reports through `on_change` as before | **Yes, on user actions** |
+| **Passes a value** (`.selected(i)`, or `ScrollArea::handle(h)`, `scroll_area.rs:99-102`) | the caller's value, always. The saved value is **not** applied | the caller owns it | **No.** The framework saves nothing for this element (the app keeps its own state; a `debug_assert`-free `log::debug!` once names the id). A caller who wants the saved value can `recall`/`remember` itself with `UiKey::scoped("tab", id)` |
+| Passes a value in one frame and none in the next | switching mode between frames is a caller bug: documented, the keyed state is simply reused | | |
+
+So the component is "controlled when the caller passes the value, framework-held when it does not",
+the same shape as `open` in `blocks-and-motion-design.md` section 5, rule 3. **That document must be
+amended** (it lists `open` only): rule 3 now also covers `TabBar::selected` and `ScrollArea`
+offset, by decision D13, and its line "Keyed state is not persisted" (line 662) changes to "keyed
+state of an element with a stable id may be persisted through `UiMemory`".
+
+**Restore must not be overwritten by a clamp (B7).** Two rules:
+
+1. **Write only on user action.** The saved value is updated only from a user event: a tab click or
+   key, a wheel, drag, scrollbar or keyboard scroll. Programmatic offsets (restore, a clamp, a
+   content change, `scroll_to`) never write. So a clamp to 0 while async content has not arrived
+   cannot overwrite the saved offset.
+2. **Restore with retry.** `ScrollArea` keeps `pending: Option<Point>` (the recalled offset). Each
+   frame, while `pending` is set and no user scroll happened, it compares the content size with the
+   target; when `max_offset >= target` it calls `set_offset(target)` and clears `pending`. It gives
+   up (clears `pending`, keeps the saved value untouched on disk) when a user scrolls, or after the
+   content size has been stable for 1 s and is still too small (then it applies the clamped offset
+   **without writing it**). `TabBar` restores the same way: a recalled index `>= tabs.len()` is
+   shown as `min(index, len-1)` but is **not** written; when the tab list grows late and the index
+   fits, the saved index is applied.
+
+`NavBar` keeps its API. Components never call `UiMemory` for elements without an id, and never for
+popups, overlays or transient state (A.3 rows 16-19), so demos and popups do not write.
+
+#### 8.6 Wrong-shape values
+
+A recalled value of the wrong shape (a tab index past the last tab, a folded label that no longer
+exists, a size of NaN, a string where a number is expected) is **ignored** by that consumer; each
+consumer clamps or filters (`clamp_inline_size`, label filter, `min(len-1)` without writing). It
+never panics and never resets `ui.json`. A test feeds each consumer a wrong-shape value (10.2).
+
+#### 8.7 Stable ids required, and what happens when ids change
 
 | Fact | Stable id | Today | Change |
 |---|---|---|---|
-| Shell facts | `ShellId` name + `Region` | stable (A.3 rows 1, 21) | none |
-| Folded groups | group **label** string (`NavMetadata.group`, `nav.rs:70`) | position index (`nav_group.rs:25`) | nav module maps label to index; positions are never stored. Labels are translated text? `NavMetadata.group` is a `SharedString` set in code, not an i18n message (`nav.rs:84-86`), so the value is stable across locales. If it becomes a `Msg`, the store must use its id instead. |
-| Screens | `ScreenReg.name` from `"Enum::Variant"` or `#[screen(id = ..)]` | none (`RouteKey` only) | add field, phase 4 |
-| Content scroll | `screen/<name>/scroll` | one shared id `"greece-scroll-center"` (`content.rs:80`) | make the id `greece-scroll-center:<screen name>` so each screen has its own keyed `ScrollHandle` (also fixes the shared offset between screens today) |
-| TabBar | `TabBar::new(id)` (`tabs.rs:123`) | stable if the app chooses a fixed id | doc rule: ids of remembered elements are literals, never built from counters or addresses |
+| Shell facts | `ShellId` name + `Region` | stable (A.3 rows 1, 21) | none; the `ShellId` string is escaped as a segment (6.4) |
+| Folded groups | group **label** string (`NavMetadata.group`, `nav.rs:70`) | position index (`nav_group.rs:25`) | nav module maps label to index; positions are never stored. `NavMetadata.group` is a `SharedString` set in code, not an i18n message (`nav.rs:84-86`), so it is stable across locales. If it becomes a `Msg`, the store must use its id instead. |
+| Screens | `ScreenReg.name` from `"<module>::Enum::Variant"` or `#[screen(id = ..)]` | none (`RouteKey` only) | add field (P5) |
+| Content scroll | `screen/<name>/scroll/greece-scroll-center` | one shared id (`content.rs:80`) | the content id becomes `greece-scroll-center:<screen name>` so each screen has its own keyed `ScrollHandle` (also fixes the shared offset today). This creates a new `SharedString` per frame and keeps one keyed handle per visited screen alive for the window's life (m5); acceptable, the handle is small. |
+| TabBar, ScrollArea | the element's `id` (`tabs.rs:123`) | stable if the app chooses a fixed id | doc rule: ids of saved elements are literals, never built from counters or addresses |
 
-**When an id changes**: the old entry stays in `ui.json`, unused; the new id starts from defaults.
-No error. v1 never prunes and caps the file at 1000 keys (oldest-written dropped first); pruning is Q7. Renaming a screen variant
-loses that screen's scroll and tab: use `#[screen(id = "..")]` to pin it.
-
-A recalled value of the wrong shape (for example a tab index past the last tab, a folded label
-that no longer exists, a size of NaN) is **ignored**: each consumer clamps or filters
-(`clamp_inline_size`, label filter, `selected.min(len-1)`). It never panics and never triggers a
-reset of `ui.json`.
+**When an id changes**: the old entry stays in `ui.json`, unused; the new id starts from defaults. No
+error. v1 never prunes (8.3). Renaming a screen variant loses that screen's scroll and tab: pin it
+with `#[screen(id = "..")]`.
 
 ### 9. Example API for an app developer
 
 ```rust
 use greece::prelude::*;
-use serde::{Serialize, Deserialize};
+use serde::{Serialize, Deserialize};   // for the app's own field types
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 struct Filters { status: String, sort_desc: bool }
@@ -647,6 +859,8 @@ Builder surface:
 | `App::state_dir(path)` | override the default backend's directory |
 | `App::secrets(impl SecretStore)` | replace the keyring |
 
+`App::theme(..)` still sets the startup theme, but a saved theme wins over it (D17).
+
 Use at run time:
 
 ```rust
@@ -655,13 +869,14 @@ Use at run time:
 let inbox = Inbox::global(cx);
 inbox.update(cx, |inbox, cx| { inbox.filters.status = "open".into(); cx.notify(); });
 
-persist::save::<Inbox>(cx);        // D4: now, blocking
-persist::save_all(cx);             // D4: every persisted store
-persist::reset::<Inbox>(cx);       // defaults + delete the file (and secrets)
+persistence::save::<Inbox>(cx);  // D4: now, blocking (waits for an in-flight write)
+persistence::save_all(cx);       // D4: every persisted store
+persistence::reset::<Inbox>(cx);     // defaults + delete the file (and secrets)
 
-// a screen remembers its scroll and its tab (per-screen key is added for you)
-ScrollArea::new("inbox-list").remember(UiKey::screen("scroll", cx))
-TabBar::new("inbox-tabs").remember(UiKey::screen("tab/main", cx))
+// a screen's scroll and tab are saved for you: no call, just a stable id
+ScrollArea::new("inbox-list")          // offset saved under screen/<name>/scroll/inbox-list
+TabBar::new("inbox-tabs")              // selection saved under screen/<name>/tab/inbox-tabs
+TabBar::new("inbox-tabs").selected(i)  // caller owns the value: nothing saved by the framework
 ```
 
 Custom backend for one store (D3):
@@ -678,75 +893,113 @@ App::new("com.acme.inbox").storage("db", SqliteStorage::open()?)
 
 ### 10. Breaking changes, migration phases, tests, risks, open questions
 
-#### 10.1 Breaking or visible changes
+#### 10.1 Breaking or visible changes (complete list, m7)
 
 | Change | Who is affected |
 |---|---|
-| `StoreDef` gains `persist: Option<PersistDef>` (`CORE/store.rs:17`) | Any code building `StoreDef` by hand (tests in `CORE/tests/store_system.rs`). Use a constructor; add field with `None`. |
-| `Io` created before stores, new `Io::spawn_silent` | Bootstrap only. |
-| `ScreenReg.name` new field (`CORE/screen.rs:82`) | Hand-built `ScreenReg` (`ScreenReg::new(..)`) needs a name. Keep `new(..)` signature and add `.name(..)`; default name from `type_name` of the route so nothing breaks. |
-| `AppearanceSettings::apply` now writes to `UiMemory` when installed (`appearance.rs:135`) | Apps that stored it themselves keep working; their value and the saved one may disagree (Q6). |
-| Content scroll id per screen (`content.rs:80`) | Tests that look for `"greece-scroll-center"`. |
-| New deps: `serde`, `serde_json`, `dirs`, `keyring`, dev `tempfile` | workspace `Cargo.toml` and lock. |
+| `StoreDef` gains `persist: Option<PersistDef>` (`CORE/store.rs:17-26`); all its fields are `pub` | Any struct-literal `StoreDef` (tests in `CORE/tests/store_system.rs`, and any app). Add `StoreDef::new(..)`/builder, keep fields, add the field with `None` in every literal. |
+| `ScreenReg` gains `name` (`CORE/screen.rs:82-98`, all fields `pub`) | Struct-literal `ScreenReg`s break. `ScreenReg::new(..)` keeps its signature and defaults the name from the route; `.name(..)` overrides. Unique names asserted at startup. |
+| `Io` created before stores; new `Io::spawn_silent` and a `spawn_blocking` helper | Bootstrap only. |
+| `App` gains fields (storage map, state dir, secrets) in the struct `bootstrap.rs:25-30` destructures | Internal. `App` builders: `persisted`, `storage`, `state_dir`, `secrets`. |
+| gpui application built with `QuitMode::LastWindowClosed` (D15) | **macOS apps now quit when the last window closes** (gpui default there is `Explicit`). Tray-style apps must opt out (a later `App::keep_running()`; not in v1). |
+| Theme saved and restored; a saved theme beats `App::theme(..)` (D13, D17) | Apps that set a fixed theme at startup see the user's saved one after the first change. Apps that stored `AppearanceSettings` themselves: two values may disagree; remove the app's copy. |
+| `AppearanceSettings` and its enums gain serde derives; `from_globals` added | Additive. |
+| Every `TabBar`/`ScrollArea` with an id now saves and restores (D13) | **Behavior change for existing apps**: a tab bar with an id and no `.selected(..)` now starts on its saved tab, not tab 0. Callers that pass `.selected(..)` or a scroll handle are unchanged. Gallery demos that use `TabBar::new(id)` without `selected` now write `ui.json`; the gallery sets a test `UiMemory` or `state_dir` to keep demos from persisting (P6). |
+| `TabBar::remember`, `ScrollArea::remember`, `UiKey::screen` from v1 of this doc | Never shipped (design only); removed. |
+| Content scroll id per screen (`content.rs:80`) | Tests and gallery demos that look for `"greece-scroll-center"`. |
+| `scope = "screen"` is rejected by the derive (D19) | none today. |
+| Window bounds restored (D18) | First run unchanged; later runs open where they were. |
+| Store keys: lowercase, no `--`, no reserved names (B6) | New derive only. |
+| New deps: `serde`, `serde_json`, `dirs`, `keyring` (per-target features), `sha2` (or a hash already in the lock), dev `tempfile`; `greece-ui` gains `serde`, `serde_json` | workspace `Cargo.toml`, crate `Cargo.toml`s, lock. |
+| `blocks-and-motion-design.md` rule 3 and line 662 amended (8.5) | docs only. |
 | `Store` derive: new `deps` attribute (additive) | none |
 
 Everything else is additive; `App::store::<S>()` stays for non-persisted stores.
 
-#### 10.2 Phases with disjoint file ownership
+#### 10.2 Phases: one writer per file, early starts (M8)
 
-Each phase is one agent, one worktree, and only its own files. Phases 2, 3 and 4 run in parallel
-after phase 1 is merged. Run each agent's own package tests once at the end.
+Each phase is one agent, one worktree, and **owns its files exclusively**; the table lists every
+file once. Run each agent's own package tests once at the end.
 
-| Phase | Owner files (no one else touches them) | Content | Tests |
-|---|---|---|---|
-| **P1 Engine** (blocking) | new `CORE/persist/{mod,storage,file,envelope,saver,secrets}.rs`; `CORE/store.rs`; `CORE/io.rs`; `CORE/app/bootstrap.rs`; `CORE/lib.rs`; workspace `Cargo.toml`; `greece-core/Cargo.toml` | `Storage`, `FileStorage`, envelope, `Saver` (timer, compare, atomic write), `Persist` trait, `PersistDef`, `init_stores` load and watch, `Io` earlier and `spawn_silent`, `on_app_quit` flush, `persist::{save, save_all, reset}`, `MemoryStorage` for tests | `CORE/tests/persist_engine.rs` (new): atomic write leaves no partial file, debounce (N notifies in 1 s give 1 write, with a test clock), no write when only unmarked fields change, damaged file gives defaults, version up migrates, downgrade resets, order follows `deps` |
-| **P2 Derive** | `greece-macros/src/persist.rs` (new), `greece-macros/src/lib.rs`, `greece-macros/src/store.rs` (only the `deps` attribute), `greece-macros/tests/persist_derive.rs` (new) | `#[derive(Persist)]`, compile errors of 2.1, `#[greece(deps = "..")]` | trybuild-style failures are not in the repo today (`greece-macros/tests/derive_macros.rs` uses stubs): follow that stub style; check each error message |
-| **P3 Secrets + facade** | new `CORE/persist/keyring.rs`; `greece/src/facade.rs`; `greece/src/lib.rs`; `greece/Cargo.toml` | `KeyringSecrets`, `MemorySecrets`, fallback rules of 7.3, `App::{persisted, storage, state_dir, secrets}` (core builder edit is a 10-line change; P3 owns `CORE/app/mod.rs` only for those four methods, P1 does not edit that file) | fake `SecretStore`: secret never in the JSON bytes; `Unavailable` keeps the value in memory |
-| **P4 UI seam + UI state** | new `UI/ui_memory.rs`, `UI/lib.rs`, `UI/components/settings/appearance.rs`, `UI/components/scroll/scroll_area.rs`, `UI/components/structure/tabs.rs`, `greece-ui/Cargo.toml`; new `CORE/persist/ui_state.rs` | `UiMemory` seam, `UiState` store and its registration, `ScrollArea::remember`, `TabBar::remember`, serde on appearance enums, `AppearanceSettings::apply` hook | ui: `FakeMemory` tests (recall applied, remember on change, none installed is a no-op). core: `ui.json` round trip |
-| **P5 Shell facts + ids** | `CORE/shell/resizer.rs` (no, see note), `CORE/shell/kit/modules/{resize,sides/mod,nav,content}.rs`, `CORE/screen.rs`, `CORE/app/screen_host.rs`, `CORE/app/root.rs`, `greece-macros/src/screen.rs` | Region size, open, hidden_by_drag, nav folded labels, content scroll with per-screen id, `ScreenReg.name`, `ActiveScreen` | shell tests in `CORE/shell/tests.rs` (P5 owns): restored size is clamped; a saved open state wins over the default; switching screens gives separate scroll offsets |
-| **P6 Gallery and docs** | `greece-gallery/src/**`, `docs/plans/persistence-design.md` status notes | demo of a persisted store, clear-state button | gallery build |
+Rules that fix the review's overlaps:
 
-Note for P5: `RegionResizer` (`resizer.rs`) is not edited; only the `Resize` module that owns it
-(`resize.rs:49`) calls `recall/remember`. P4 and P5 both need `UiMemory`, so P4 lands first
-(P5 starts when the trait file is merged; the trait is the only shared item, and it is 40 lines
-that P4 can land as its first commit).
+* **`CORE/app/mod.rs`, `CORE/app/bootstrap.rs`, `CORE/app/root.rs`, `CORE/store.rs`, `CORE/io.rs`,
+  `CORE/lib.rs`, workspace `Cargo.toml`, `greece-core/Cargo.toml` are P1's.** P1 also owns the four
+  `App` builder methods and the new `App` fields. The facade (P3) only forwards to them.
+* `greece-macros/src/lib.rs` is **P2's alone**. P2 also declares `attributes(screen)` changes for
+  `#[screen(id = ..)]`; P5 edits only `greece-macros/src/screen.rs`.
+* P4's `UiMemory`, `UiKey`, `UiScope` and `ActiveScreen` types (40 lines, ui only) are split out as
+  **P4a**, which breaks the P4-P5 cycle. P4b and P5 both start after P4a.
+* `scroll_area.rs`, `tabs.rs` and `nav_bar.rs` are also rewritten to `Scope::slot` in
+  `blocks-and-motion-design.md` section 5 (each `use_keyed_state` becomes `slot()`). **P4b runs after
+  that work lands, or inside it (one agent)**; the owner of the blocks refactor and P4b must not run
+  at the same time on those files.
 
-Dependencies: P1 -> (P2, P3, P4) -> P5 -> P6. P2 and P3 do not depend on P4.
+| Phase | Starts when | Owner files | Content | Tests |
+|---|---|---|---|---|
+| **P0 Freeze** | now | this doc only | Freeze the `Persist` trait signature (2.2), `Storage` trait (3.1), `UiMemory` trait (8.2), `UiKey` rules (6.4). These are the only shared items. | none |
+| **P1 Engine** | P0 | new `CORE/persistence/{mod,storage,file,envelope,saver,writer,secrets_api,keys}.rs`; `CORE/store.rs`; `CORE/io.rs`; `CORE/app/{mod,bootstrap,root}.rs`; `CORE/lib.rs`; workspace `Cargo.toml`; `greece-core/Cargo.toml` (non-keyring part) | `Storage`, `FileStorage` (3.2), envelope, `Writer` (3.4), `Saver`, `Persist`, `PersistDef`, `init_stores` load/watch, downgrade rule, `.bad` quarantine, `Io` earlier, `spawn_silent`, `spawn_blocking`, quit mode, `on_window_closed` and `on_app_quit` flush, `App::{persisted, storage, state_dir, secrets}`, `persistence::{save, save_all, reset, set_user}`, `MemoryStorage`, startup restore step for appearance and window bounds (calls P4b/P5 code through a trait object, so no wait) | `CORE/tests/persistence_engine.rs`: atomic write leaves no partial file; **async write vs flush race (B1, 3.4)**; stale `.tmp` at start; debounce (N notifies in 1 s give 1 write, with `advance_clock`; `Io::spawn` uses `block_on` in tests (`io.rs:84-86`), so the write path uses `MemoryStorage`); no write when only unmarked fields change; damaged file gives defaults and `.bad`; empty damaged file gives no `.bad`; version up migrates; **downgrade leaves the file byte-identical and never writes**; order follows `deps`; **file-name collisions** (`a--user-x` vs `a` + `user-x`, `a/b` vs `a_b`, `User-A` vs `user-a`, reserved names, long part hash); **user switch** (A then B never shows A's values; pre-login edits lost as documented); unregistered storage panics; manual close-flush check on Linux, macOS, Windows (4.6) |
+| **P2 Derive** | P0 (needs only the frozen trait) | `greece-macros/src/persist.rs` (new), `greece-macros/src/lib.rs`, `greece-macros/src/store.rs` (only the `deps` attribute), `greece-macros/tests/persist_derive.rs` (new) | `#[derive(Persist)]`, compile errors of 2.1 (incl. key rules, `scope = "screen"`, `secret` type), Option mirror, all-or-nothing `restore`, `crate` path, `#[greece(deps = "..")]` | stub style of `greece-macros/tests/derive_macros.rs`; each error message; missing field keeps the created value; type error in field 3 leaves fields 1-2 untouched; facade-only crate compiles |
+| **P3 Secrets + facade** | P1 merged (for `App` fields); step 1 (feature pinning) can start at P0 | new `CORE/persistence/keyring.rs`; `greece-core/Cargo.toml` (keyring part, **edited after P1 lands**); `greece/src/facade.rs`; `greece/src/lib.rs`; `greece/Cargo.toml` | step 1: pin `keyring` features and versions, mock-backend guard (7.2); `KeyringSecrets`, `MemorySecrets`, 7.3 and 7.4 rules (read through `Io` with 5 s timeout, one warn and no retry); facade forwards `App` methods and adds `__private` | fake `SecretStore`: secret never in the JSON bytes; `Unavailable` keeps the value in memory, one warn, no retry; timeout counts as unavailable |
+| **P4a UI seam** | P0 (needs only `serde`, `serde_json` in ui) | new `UI/ui_memory.rs`, `UI/lib.rs`, `greece-ui/Cargo.toml` | `UiKey`, `UiScope`, `UiMemory`, `UiMemoryHandle`, `recall`/`remember`, `FakeMemory` | escaping; no memory installed is a no-op; scope guard nests and restores |
+| **P4b Components** | P4a and the blocks refactor of those files | `UI/components/scroll/scroll_area.rs`, `UI/components/structure/tabs.rs`, `UI/components/settings/appearance.rs`, `UI/theme/**` (serde and `from_globals` only) | automatic scroll and tab persistence (8.5), write-on-user-action, restore with retry, serde on appearance enums, `from_globals` | ui with `FakeMemory`: recall applied; no write on clamp; restore after late content; caller value wins and nothing is saved; no id, no save; wrong-shape ignored |
+| **P4c UiState** | P1 and P4a | new `CORE/persistence/ui_state.rs`, `CORE/persistence/theme_sync.rs`, `CORE/persistence/window_sync.rs` | `UiState` store and handle, theme observers and restore order (8.4), window bounds (D18) | `ui.json` round trip; `ui.json` damaged gives `ui.json.bad`; saved theme beats `App::theme`; `set_theme` called directly is saved; restore not written back; bounds off-screen fall back to centered |
+| **P5 Shell facts + ids** | P1 and P4a | `CORE/shell/kit/modules/{resize,sides/mod,nav,content}.rs`, `CORE/screen.rs`, `CORE/app/screen_host.rs`, `greece-macros/src/screen.rs`, `CORE/routing.rs` (name only, if needed) | Region size, open, hidden_by_drag, nav folded labels, per-screen content scroll id, `ScreenReg.name` (unique check is P1's bootstrap), `UiScope::enter` around each screen render, `module_path!()` in names | `CORE/shell/tests.rs`: restored size is clamped; saved open state wins over the default; switching screens gives separate scroll offsets; a transition renders each screen with its own scope; `ShellId` with `/` is escaped |
+| **P6 Gallery and docs** | P3 merged (can start against the facade) | `greece-gallery/src/**`, `docs/plans/persistence-design.md` status notes, `docs/plans/blocks-and-motion-design.md` (rule 3, line 662) | demo of a persisted store, clear-state button, demos isolated from `ui.json` | gallery build |
+
+Ordering: P0 -> (P1, P2, P4a, P3 step 1) in parallel -> (P3 rest, P4c, P5) after P1 and P4a -> P4b
+after P4a and the blocks refactor -> P6 after P3. Longest chain: P0 -> P1 -> P4c/P5 -> P6.
 
 #### 10.3 Risks
 
 | # | Risk | Mitigation |
 |---|---|---|
-| R1 | Reset on damage silently deletes state after a faulty migration (D11) | `.bad` copy (Q1), a `log::warn!` with key and reason, and a migrate test per version in the app |
+| R1 | Reset on damage deletes state after a faulty migration (D11) | `<key>.json.bad` copy (D14, 5.2), a `log::warn!`, a migrate test per version in the app; downgrade never overwrites (5.3) |
 | R2 | `notify()` also fires for unmarked fields; a naive design would write constantly | byte compare at timer expiry (4.3) |
-| R3 | Continuous change for a long time defers the write (no maximum wait, D9) | flush on quit; documented; reconsider a max wait if crashes are seen |
+| R3 | Continuous change for a long time defers the write (no maximum wait, D9) | flush on window close and quit; accepted crash window (D15, 4.4) |
 | R4 | A blocking write in `on_app_quit` could delay exit on a slow disk | files are KBs; log the time; no retry at exit |
 | R5 | Two running instances overwrite each other | out of scope; a lock file is a later option |
-| R6 | A saved panel size from a larger monitor hides content on a smaller one | clamp on restore with existing limits (`resizer.rs:296`) |
-| R7 | A restored scroll offset applies before layout is known | apply after first layout, clamp |
-| R8 | `keyring` needs D-Bus on Linux and can prompt | behind a default feature; unavailable path in 7.3; CI uses `MemorySecrets` |
-| R9 | `ui.json` grows with every renamed id | key cap and Q7 |
-| R10 | Generated serde code bloats compile time for every store | only marked fields; one mirror struct per store |
+| R6 | A saved panel size or window rect from a bigger monitor hides content | clamp on restore (`resizer.rs:296`); window rect must intersect a connected display (8.4) |
+| R7 | A restored scroll or tab is overwritten by a clamp before content is ready | write only on user action, restore with retry (8.5) |
+| R8 | `keyring` needs D-Bus on Linux, can prompt or hang, and silently mocks without features | per-target features plus mock guard (7.2), reads off the main thread with timeout (7.4), memory-only fallback (D16) |
+| R9 | `ui.json` grows with every renamed id | no cap in v1; Q7 |
+| R10 | Generated serde code bloats compile time for every store | only marked fields; one read and one write struct per store |
 | R11 | The Store `init` constructor reads fields that are later replaced by `restore` | documented rule in 2.3 |
-| R12 | A store mutated by `restore` from inside `init_stores` triggers the observer | `watch` is installed after `load` (5, step 4) |
+| R12 | A store mutated by `restore` from inside `init_stores` triggers the observer | `watch` is installed after `load` (5.1 step 3) |
+| R13 | Saving every id-bearing tab bar and scroll area (D13) writes more keys and changes defaults of existing apps | dedupe on equal value, no write on clamp, listed in 10.1; elements without id or with a caller value save nothing |
+| R14 | Closing the last window now quits on macOS (D15) | listed in 10.1; `Explicit` mode stays available to embedders through `run_with` (the window-close flush still runs) |
 
-#### 10.4 Open questions for the owner
+#### 10.4 Owner decisions and the questions that remain
+
+Decisions D13-D19 (`persistence-decisions.md`) settle review questions 1-7:
+
+| Review question | Settled by |
+|---|---|
+| Q1 `.bad` copy, downgrade | D14 (5.2, 5.3) |
+| Q3 last route | D18: not saved now |
+| Q4 window bounds | D18: saved now (8.4) |
+| Q6 theme precedence | D17 (8.4) |
+| Q9 automatic tabs and scroll | D13 (8.5) |
+| scope `screen` | D19 (2.1, 6.1) |
+| quit on last window | D15 (4.6) |
+| keyring missing | D16 (7.3, 7.4) |
+
+Still open, with a recommendation:
 
 | # | Question | Recommendation |
 |---|---|---|
-| Q1 | Keep a `.bad` copy when a file is damaged or migration fails? D11 says start from scratch and is silent on the file | Yes, one `<key>.json.bad`, never read. It costs one rename and removes the "a release bug wipes everyone" case |
-| Q2 | One directory for all state (data dir) or split config (`~/.config`) and data (`~/.local/share`) on Linux? | One data directory |
-| Q3 | Restore the last open screen at boot (router trail)? Not in D1-D12 | No for now; needs a stable screen id (6.4) first, then it is one more `ui.json` key |
-| Q4 | Save window size and position? Not in D1-D12, but the spec word is "layout" and it is the most visible part | Add as a fact `window/bounds` in phase P5 if the owner agrees; restore must check it is on a connected display |
-| Q5 | `serde_json::Value` in the ui seam, or a small `UiFact` enum so ui has no serde? | `Value` (less code) |
-| Q6 | Theme precedence: saved appearance or the code in `App::theme(..)`? Proposed: saved wins after the app initializer | Saved wins; apps that want a fixed theme do not use the settings panel |
-| Q7 | Prune stale `ui.json` keys? | No pruning in v1, 1000-key cap |
-| Q8 | `scope = "user"` login timing: is `set_user(id)` explicit enough, or should the framework know the session? | Explicit call in v1 |
-| Q9 | Should an app's own `ScrollArea`/`TabBar` persist automatically when it has an id? | No: explicit `.remember()` (8.5), or every demo writes state |
+| Q2 | One directory for all state (data dir) or split config and data on Linux? | One data directory |
+| Q5 | `serde_json::Value` in the ui seam, or a `UiFact` enum? | `Value` (decided in 8.2 unless the owner objects) |
+| Q7 | Prune stale `ui.json` keys? | No pruning and no cap in v1 |
+| Q8 | `scope = "user"` login timing: explicit `set_user(id)` or session-aware? | Explicit call in v1 |
 
 #### 10.5 Not checked
 
-Nothing was compiled or run (design-only task, no cargo). The exact `keyring` feature names, the
-GPUI behavior of `ScrollHandle::set_offset` past the maximum, and whether `on_app_quit` waits for a
-blocking closure were read from the source or recalled, not executed. Items to verify first in P1 and
-P4.
+Nothing was compiled or run (design-only task, no cargo). Read from source in this revision:
+`QuitMode` and `with_quit_mode` (`gpui app.rs:272, 499`), `on_window_closed` (`app.rs:3174`),
+`observe_global` (`app.rs:2879`), `displays` (`app.rs:1779`), `observe_window_bounds`
+(`window.rs:9945`), `set_motion_pace`/`set_reduce_motion` (`motion/settings.rs:181-190`). Not
+verified: exact `keyring` feature names, `ScrollHandle::set_offset` clamp behavior, Windows rename
+retry behavior, whether `Theme` carries an id for `from_globals` (if not, P4b adds a small
+`Theme::id`), how the Store derive's `::greece_core` resolves for facade-only crates (P2 step 1),
+and whether `on_window_closed` fires before `shutdown` on each platform (P1 manual test).
