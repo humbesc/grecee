@@ -33,15 +33,18 @@ fn model(window: &mut Window, cx: &mut App, key: &'static str, initial: &str) ->
     window.use_keyed_state(key, cx, move |_, _| initial)
 }
 
-/// Wires a [`TextInput`] to a held value.
+/// Wires a [`TextInput`] to a held value. Every demo input gets a spoken
+/// name: a `TextInput` with no label, placeholder or name trips a debug assert.
 fn bound(id: &'static str, value: &Entity<String>, cx: &App) -> TextInput {
     let store = value.clone();
-    TextInput::new(id, value.read(cx).clone()).on_change(move |next, _window, cx| {
-        store.update(cx, |value, cx| {
-            *value = next;
-            cx.notify();
-        });
-    })
+    TextInput::new(id, value.read(cx).clone())
+        .aria_label(Msg::key("gallery-text-entry-input-name"))
+        .on_change(move |next, _window, cx| {
+            store.update(cx, |value, cx| {
+                *value = next;
+                cx.notify();
+            });
+        })
 }
 
 /// A column of fixed width, so states line up.
@@ -100,6 +103,7 @@ fn text_input(window: &mut Window, cx: &mut App) -> AnyElement {
         .state(
             "gallery-text-entry-state-disabled",
             column([TextInput::new("te-disabled", "Disabled")
+                .aria_label(Msg::key("gallery-text-entry-input-name"))
                 .disabled(true)
                 .into_any_element()]),
         )
@@ -112,6 +116,7 @@ fn text_input(window: &mut Window, cx: &mut App) -> AnyElement {
         .state(
             "gallery-text-entry-state-readonly",
             column([TextInput::new("te-readonly", "Read only")
+                .aria_label(Msg::key("gallery-text-entry-input-name"))
                 .into_any_element()]),
         )
         .state(
@@ -212,7 +217,12 @@ fn field(window: &mut Window, cx: &mut App) -> AnyElement {
     let states = StateRow::new()
         .state(
             "gallery-text-entry-state-hint",
-            column([Field::new("fd-plain", TextInput::new("fd-plain-input", "Ada"))
+            column([Field::new(
+                "fd-plain",
+                // A Field labels its group, not its control: name the input too.
+                TextInput::new("fd-plain-input", "Ada")
+                    .aria_label(Msg::key("gallery-text-entry-field-name")),
+            )
                 .label("gallery-text-entry-field-name")
                 .hint("gallery-text-entry-field-hint")
                 .into_any_element()]),
@@ -231,8 +241,13 @@ fn field(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-text-entry-state-short",
-            column([Field::new("fd-bare", TextInput::new("fd-bare-input", ""))
-                .into_any_element()]),
+            column([Field::new(
+                "fd-bare",
+                TextInput::new("fd-bare-input", "")
+                    .aria_label(Msg::key("gallery-text-entry-input-name")),
+            )
+            .label("gallery-text-entry-input-name")
+            .into_any_element()]),
         );
     DemoFrame::new("Field", Status::Done)
         .child(states)

@@ -5,6 +5,7 @@ gallery-group-text-entry-description = Demos of the text entry components.
 
 gallery-text-entry-readout = Held value: { $value }
 gallery-text-entry-placeholder = Type here
+gallery-text-entry-input-name = Demo text field
 gallery-text-entry-state-placeholder = Empty with placeholder
 gallery-text-entry-state-live = Live value
 gallery-text-entry-state-disabled = Disabled
