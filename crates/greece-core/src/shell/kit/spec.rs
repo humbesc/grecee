@@ -27,7 +27,7 @@ impl ShellLayout for SpecLayout {
 /// The standard arrangement: a row of `[nav or left] [content] [right]`,
 /// then the footing, with side overlays and the floating region on top.
 pub fn standard_frame(parts: &mut Parts) -> AnyElement {
-    let mut middle = div().flex().flex_row().flex_1().min_w_0();
+    let mut middle = div().flex().flex_row().flex_1().min_w_0().min_h_0();
     if let Some(nav) = parts.nav() {
         middle = middle.child(nav);
     } else if let Some(left) = parts.left() {
@@ -162,5 +162,65 @@ impl ShellSpec {
             Some(breakpoints) => host.with_breakpoints(breakpoints),
             None => host,
         }
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+    use crate::room::{AppWidth, Room};
+    use crate::shell::kit::modules::Content;
+    use gpui::{
+        AppContext as _, Context, Edges, InteractiveElement as _, IntoElement, Render, ScrollHandle, Styled,
+        TestAppContext, VisualTestContext, Window, px,
+    };
+
+    struct Tall(f32);
+
+    impl Render for Tall {
+        fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div().debug_selector(|| "tall".into()).w_full().h(px(self.0))
+        }
+    }
+
+    struct Frame(gpui::AnyView);
+
+    impl Render for Frame {
+        fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let mut parts = Parts::new(Room::Wide, AppWidth::Wide, Edges::default());
+            let mut content = Content::new().scroll(true);
+            content.set_view(self.0.clone());
+            parts.content = Some(content.render());
+            parts.footing = Some(div().debug_selector(|| "foot".into()).h(px(30.0)).into_any_element());
+            div().w(px(400.0)).h(px(300.0)).child(standard_frame(&mut parts))
+        }
+    }
+
+    fn footing_bottom(content_height: f32) -> (f32, f32) {
+        let mut cx = TestAppContext::single();
+        let view = cx.update(|cx| cx.new(|_| Tall(content_height)).into());
+        let window = cx.add_window(|_, _| Frame(view));
+        let mut vcx = VisualTestContext::from_window(window.into(), &cx);
+        for _ in 0..2 {
+            vcx.update(|w, cx| {
+                w.refresh();
+                w.draw(cx).clear(cx);
+            });
+        }
+        let foot = vcx.debug_bounds("foot").expect("footing laid out");
+        let tall = vcx.debug_bounds("tall").expect("content laid out");
+        assert!(tall.size.width > px(0.0) && tall.size.height > px(0.0));
+        let _ = ScrollHandle::new();
+        (foot.bottom().as_f32(), foot.top().as_f32())
+    }
+
+    #[test]
+    fn long_content_keeps_the_footing_in_the_window() {
+        assert_eq!(footing_bottom(5000.0).0, 300.0);
+    }
+
+    #[test]
+    fn short_content_keeps_the_footing_in_the_window() {
+        assert_eq!(footing_bottom(50.0).0, 300.0);
     }
 }

@@ -424,7 +424,7 @@ impl Render for WorkspaceShell {
 
         motion::request_frame_if_needed(window, self.animation_pending());
 
-        let mut middle = div().flex().flex_row().flex_1().min_w_0();
+        let mut middle = div().flex().flex_row().flex_1().min_w_0().min_h_0();
         if self.nav_active() {
             if let Some(nav) = self.render_nav_region(window, cx) {
                 middle = middle.child(nav);
