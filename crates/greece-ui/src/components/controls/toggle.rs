@@ -9,12 +9,11 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Div, ElementId, FocusHandle, Role, SharedString, Stateful, Toggled, Window, div, px,
-    transparent_black,
+    App, Div, ElementId, FocusHandle, Role, Stateful, Toggled, Window, div, px, transparent_black,
 };
 
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive, props};
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -28,7 +27,7 @@ pub(super) struct Toggle {
     state: Toggled,
     label: Option<Msg>,
     position: Option<(usize, usize)>,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
     disabled: bool,
     focus_handle: Option<FocusHandle>,
     style: StateStyle,
@@ -51,7 +50,7 @@ impl Toggle {
         }
     }
 
-    props!();
+    named_props!();
 
     pub(super) fn id(&self) -> &ElementId {
         &self.id
@@ -100,8 +99,11 @@ impl Toggle {
         let visible = self.label.as_ref().map(Msg::resolve);
         let label = self
             .aria_label
-            .or_else(|| visible.clone())
-            .unwrap_or_else(|| SharedString::from(self.id.to_string()));
+            .as_ref()
+            .map(Msg::resolve)
+            .or_else(|| visible.clone());
+        debug_assert!(label.is_some(), "toggle `{}` has no spoken name", self.id);
+        let label = label.unwrap_or_default();
         let mark_id = ElementId::NamedChild(Arc::new(self.id.clone()), mark_name.into());
         let state_style = mark_style.overlay(&self.style);
 

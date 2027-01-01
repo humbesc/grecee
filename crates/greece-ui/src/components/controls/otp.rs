@@ -1,7 +1,7 @@
 //! Fixed-length one-time-code input.
 //!
-//! Responsibility: draw N single-character slots over one value and accept
-//! characters for it. The value is controlled, like [`TextInput`](super::TextInput).
+//! Responsibility: show a fixed-length code as N single-character slots.
+//! Typed characters go through the shared helpers in `input`. The value is controlled, like [`TextInput`](super::TextInput).
 //! The whole input is one tab stop and one accessibility node.
 //!
 //! ```ignore
@@ -22,9 +22,9 @@ use gpui::{App, ElementId, FocusHandle, Role, SharedString, Window, div, px};
 
 use super::input::clipboard_text;
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive, props};
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt as _;
+use crate::theme::{Theme, ThemeContextExt as _};
 
 type CodeCallback = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
@@ -61,7 +61,7 @@ pub struct OtpInput {
     len: usize,
     charset: Charset,
     label: Option<Msg>,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
     disabled: bool,
     invalid: bool,
     focus_handle: Option<FocusHandle>,
@@ -107,7 +107,7 @@ impl OtpInput {
         self
     }
 
-    props!();
+    named_props!();
 
     /// Reports the next code after every edit.
     pub fn on_change(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
@@ -125,26 +125,11 @@ impl OtpInput {
     }
 }
 
-impl RenderOnce for OtpInput {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme().clone();
+impl OtpInput {
+    /// The style of one slot in each state.
+    fn slot_style(&self, theme: &Theme) -> StateStyle {
         let metrics = &theme.metrics;
-        let own_focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
-            cx.focus_handle()
-        });
-        let focus = self
-            .focus_handle
-            .unwrap_or_else(|| own_focus.read(cx).clone());
-        let focused = focus.is_focused(window) && !self.disabled;
-        let name = self
-            .aria_label
-            .unwrap_or_else(|| self.label.unwrap_or_else(|| Msg::key("greece-otp-label")).resolve());
-        let chars: Vec<char> = self.value.chars().take(self.len).collect();
-        let active = chars.len().min(self.len - 1);
-        let (len, charset) = (self.len, self.charset);
-        let value = self.value.clone();
-
-        let slot_style = StateStyle::new()
+        StateStyle::new()
             .default(
                 gpui::StyleRefinement::default()
                     .bg(theme.surface)
@@ -163,7 +148,60 @@ impl RenderOnce for OtpInput {
                     .bg(theme.surface_hover)
                     .text_color(theme.text_disabled),
             )
-            .overlay(&self.style);
+            .overlay(&self.style)
+    }
+}
+
+/// The code after the key press `stroke`, or `None` when the key is not for the code.
+fn next_code(
+    stroke: &gpui::Keystroke,
+    value: &str,
+    len: usize,
+    charset: Charset,
+    cx: &mut App,
+) -> Option<String> {
+    if stroke.key == "backspace" {
+        let mut text = value.to_string();
+        text.pop();
+        Some(text)
+    } else if (stroke.modifiers.control || stroke.modifiers.platform) && stroke.key == "v" {
+        Some(accept(
+            value,
+            &clipboard_text(cx).unwrap_or_default(),
+            len,
+            charset,
+        ))
+    } else if stroke.modifiers.control || stroke.modifiers.platform || stroke.modifiers.alt {
+        None
+    } else {
+        let typed = stroke.key_char.as_deref()?;
+        Some(accept(value, typed, len, charset))
+    }
+}
+
+impl RenderOnce for OtpInput {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let metrics = &theme.metrics;
+        let own_focus =
+            window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle());
+        let focus = self
+            .focus_handle
+            .clone()
+            .unwrap_or_else(|| own_focus.read(cx).clone());
+        let focused = focus.is_focused(window) && !self.disabled;
+        let name = self
+            .aria_label
+            .clone()
+            .or(self.label.clone())
+            .unwrap_or_else(|| Msg::key("greece-otp-label"))
+            .resolve();
+        let chars: Vec<char> = self.value.chars().take(self.len).collect();
+        let active = chars.len().min(self.len - 1);
+        let (len, charset) = (self.len, self.charset);
+        let value = self.value.clone();
+
+        let slot_style = self.slot_style(&theme);
 
         let mut root = interactive(
             div().flex().flex_row().gap(px(metrics.spacing_2)),
@@ -178,23 +216,12 @@ impl RenderOnce for OtpInput {
         )
         .aria_value(self.value.clone());
 
-        if !self.disabled && let Some(on_change) = self.on_change.clone() {
+        if !self.disabled
+            && let Some(on_change) = self.on_change.clone()
+        {
             let on_complete = self.on_complete.clone();
             root = root.on_key_down(move |event, window, cx| {
-                let stroke = &event.keystroke;
-                let next = if stroke.key == "backspace" {
-                    let mut text = value.to_string();
-                    text.pop();
-                    text
-                } else if (stroke.modifiers.control || stroke.modifiers.platform)
-                    && stroke.key == "v"
-                {
-                    accept(&value, &clipboard_text(cx).unwrap_or_default(), len, charset)
-                } else if stroke.modifiers.control || stroke.modifiers.platform || stroke.modifiers.alt {
-                    return;
-                } else if let Some(typed) = stroke.key_char.as_deref() {
-                    accept(&value, typed, len, charset)
-                } else {
+                let Some(next) = next_code(&event.keystroke, &value, len, charset, cx) else {
                     return;
                 };
                 cx.stop_propagation();

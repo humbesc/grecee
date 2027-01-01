@@ -1,6 +1,6 @@
 //! A ring and dot radio button and its group.
 //!
-//! Single responsibility: [`Radio`] draws the ring and dot; [`RadioGroup`]
+//! Responsibility: [`Radio`] draws the ring and dot; [`RadioGroup`]
 //! owns the one-of-many rule (which radio is the tab stop, arrow-key
 //! movement). The row, label, states and wiring come from the shared `Toggle`.
 //!
@@ -28,7 +28,7 @@ use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Win
 
 use super::toggle::Toggle;
 use crate::components::style::StateStyle;
-use crate::interactive::{Interaction, interactive, props};
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -53,7 +53,7 @@ impl Radio {
         }
     }
 
-    props!(delegate toggle);
+    named_props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
@@ -235,6 +235,24 @@ fn key_direction(key: &str) -> Option<bool> {
     }
 }
 
+impl RadioGroup {
+    /// One focus handle per option, kept between frames.
+    fn focus_handles(&self, window: &mut Window, cx: &mut App) -> Rc<Vec<FocusHandle>> {
+        Rc::new(
+            (0..self.options.len())
+                .map(|i| {
+                    window
+                        .use_keyed_state((self.id.clone(), format!("focus-{i}")), cx, |_, cx| {
+                            cx.focus_handle()
+                        })
+                        .read(cx)
+                        .clone()
+                })
+                .collect(),
+        )
+    }
+}
+
 impl RenderOnce for RadioGroup {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let spacing = cx.theme().metrics.spacing_2;
@@ -245,28 +263,19 @@ impl RenderOnce for RadioGroup {
                 .map(|o| !(o.disabled || self.disabled))
                 .collect(),
         );
-        let handles: Rc<Vec<FocusHandle>> = Rc::new(
-            (0..count)
-                .map(|i| {
-                    window
-                        .use_keyed_state((self.id.clone(), format!("focus-{i}")), cx, |_, cx| {
-                            cx.focus_handle()
-                        })
-                        .read(cx)
-                        .clone()
-                })
-                .collect(),
-        );
+        let handles = self.focus_handles(window, cx);
         let stop = tab_stop_index(self.selected, &enabled);
         for (i, handle) in handles.iter().enumerate() {
             // Roving tab stop: only one radio is reachable with Tab.
             handle.clone().tab_stop(Some(i) == stop);
         }
 
-        let name = self
-            .label
-            .as_ref()
-            .map_or_else(|| self.id.to_string().into(), Msg::resolve);
+        debug_assert!(
+            self.label.is_some(),
+            "radio group `{}` has no spoken name",
+            self.id
+        );
+        let name = self.label.as_ref().map(Msg::resolve).unwrap_or_default();
         let mut root = interactive(
             div().flex().gap(px(spacing)).map(|d| {
                 if self.horizontal {

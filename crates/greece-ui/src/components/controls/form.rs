@@ -1,7 +1,7 @@
 //! A form that groups labeled fields.
 //!
-//! Responsibility: lay fields out in a column and turn `enter` and `escape`
-//! into the form's submit and dismiss callbacks. Fields do not own values.
+//! Responsibility: be the column that holds labeled fields. Its submit and
+//! dismiss keys only call the callbacks given. Fields do not own values.
 //!
 //! ```ignore
 //! Form::new("signup")
@@ -23,7 +23,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ElementId, Role, SharedString, Window, div, px};
+use gpui::{AnyElement, App, ElementId, Role, Window, div, px};
 
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
@@ -175,9 +175,8 @@ impl RenderOnce for Field {
         let metrics = &theme.metrics;
         let label = self.label.as_ref().map(Msg::resolve);
         let note = self.error.as_ref().or(self.hint.as_ref()).map(Msg::resolve);
-        let name = label
-            .clone()
-            .unwrap_or_else(|| SharedString::from(self.id.to_string()));
+        debug_assert!(label.is_some(), "field `{}` has no spoken name", self.id);
+        let name = label.clone().unwrap_or_default();
         let marker = self
             .required
             .then(|| Msg::key("greece-field-required").resolve());

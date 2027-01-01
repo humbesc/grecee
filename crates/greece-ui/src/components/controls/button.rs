@@ -33,7 +33,7 @@ pub use super::button_style::{ButtonShape, ButtonSize, ButtonVariant};
 use super::button_style::{Flags, Look, clear, layer, resolve_style};
 use crate::components::style::{StateStyle, apply_state_style};
 use crate::components::{Icon, IconSource, Tooltip};
-use crate::interactive::{Interaction, interactive, props};
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::surface::Glass;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -80,16 +80,16 @@ pub struct Button {
     tooltip: Option<Msg>,
     reserve: Vec<Msg>,
     focus_handle: Option<FocusHandle>,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
     style: StateStyle,
     on_click: Option<Handler>,
 }
 
 impl Button {
-    /// Creates a button with a stable element id and a literal visible label.
+    /// Creates a button with a stable element id and a visible label.
     /// For a translated label use [`Button::bare`] and [`Button::label`].
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
-        Self::bare(id).label(Msg::literal(label))
+    pub fn new(id: impl Into<ElementId>, label: impl Into<Msg>) -> Self {
+        Self::bare(id).label(label)
     }
 
     /// Creates a button with no content yet.
@@ -247,7 +247,7 @@ impl Button {
         self
     }
 
-    props!();
+    named_props!();
 
     /// Registers a click handler.
     pub fn on_click(
@@ -266,11 +266,14 @@ impl Button {
 
     /// The accessible name: the caller's, else the label, else the tooltip.
     fn accessible_name(&self) -> SharedString {
-        self.aria_label
-            .clone()
-            .or_else(|| self.content.label.as_ref().map(Msg::resolve))
-            .or_else(|| self.tooltip.as_ref().map(Msg::resolve))
-            .unwrap_or_else(|| SharedString::from(self.id.to_string()))
+        let name = self
+            .aria_label
+            .as_ref()
+            .or(self.content.label.as_ref())
+            .or(self.tooltip.as_ref())
+            .map(Msg::resolve);
+        debug_assert!(name.is_some(), "button `{}` has no spoken name", self.id);
+        name.unwrap_or_default()
     }
 }
 
@@ -343,10 +346,10 @@ impl Button {
     fn layers(&self, theme: &Theme) -> StateStyle {
         let mut style = resolve_style(self.variant, &self.look, &self.flags, theme);
         if self.shape != ButtonShape::Standard {
-            style = style.overlay(&StateStyle::new().default(layer().border_color(clear(theme))));
+            style = style.overlay(&StateStyle::new().default(layer().border_color(clear())));
         }
         if self.look.backgroundless {
-            style = style.overlay(&StateStyle::new().default(layer().bg(clear(theme))));
+            style = style.overlay(&StateStyle::new().default(layer().bg(clear())));
         }
         style.overlay(&self.style)
     }
@@ -473,8 +476,8 @@ impl RenderOnce for Button {
     }
 }
 
-/// Convenience constructor for a [`Button`] with a literal label.
-pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+/// Convenience constructor for a [`Button`] with a label.
+pub fn button(id: impl Into<ElementId>, label: impl Into<Msg>) -> Button {
     Button::new(id, label)
 }
 

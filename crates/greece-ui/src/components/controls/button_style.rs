@@ -4,7 +4,7 @@
 //! flags into one four-layer [`StateStyle`] from theme tokens. It draws
 //! nothing and knows no element.
 
-use gpui::{Hsla, StyleRefinement, Styled as _};
+use gpui::{Hsla, StyleRefinement, Styled as _, transparent_black};
 
 use crate::components::style::StateStyle;
 use crate::theme::Theme;
@@ -100,8 +100,9 @@ pub(super) fn lighten(color: Hsla) -> Hsla {
     }
 }
 
-pub(super) fn clear(theme: &Theme) -> Hsla {
-    theme.surface.alpha(0.0)
+/// A fully transparent color, for borders and fills that must not show.
+pub(super) fn clear() -> Hsla {
+    transparent_black()
 }
 
 pub(super) fn layer() -> StyleRefinement {
@@ -136,7 +137,7 @@ impl ButtonVariant {
     pub(super) fn state_style(self, theme: &Theme) -> StateStyle {
         let disabled_text = layer().text_color(theme.text_disabled);
         let disabled_fill = disabled_text.clone().bg(theme.surface_hover);
-        let quiet_border = layer().border_color(clear(theme));
+        let quiet_border = layer().border_color(clear());
         let (default, hover, pressed, disabled) = match self {
             Self::Primary => (
                 layer()
@@ -164,16 +165,16 @@ impl ButtonVariant {
                 quiet_border.text_color(theme.text_primary),
                 layer().bg(theme.surface_hover),
                 layer().bg(theme.surface_active),
-                disabled_text.border_color(clear(theme)),
+                disabled_text.border_color(clear()),
             ),
             Self::Quiet => (
                 layer()
                     .bg(theme.control_quiet)
                     .text_color(theme.text_primary)
-                    .border_color(clear(theme)),
+                    .border_color(clear()),
                 layer().bg(theme.control_hover),
                 layer().bg(theme.control_active),
-                disabled_text.border_color(clear(theme)),
+                disabled_text.border_color(clear()),
             ),
             Self::Destructive => (
                 layer()

@@ -1,6 +1,6 @@
 //! Controlled checkbox: checked, unchecked or indeterminate.
 //!
-//! Single responsibility: draw the box and check mark; the row, labels,
+//! Responsibility: draw the box and check mark; the row, labels,
 //! states and wiring come from the shared `Toggle`.
 //!
 //! Layer: sits on whatever surface holds it (it draws its own `surface` fill).
@@ -21,7 +21,6 @@ use gpui::{App, ElementId, Role, StyleRefinement, Window, px};
 
 use super::toggle::Toggle;
 use crate::components::style::StateStyle;
-use crate::interactive::props;
 use crate::msg::Msg;
 
 /// Glyph of the checked mark. A glyph, not a size or color, so it is a const.
@@ -50,7 +49,7 @@ impl Checkbox {
         }
     }
 
-    props!(delegate toggle);
+    named_props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
