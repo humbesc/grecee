@@ -8,9 +8,14 @@
 //! The direction is the way the fingers moved: `Right` means the content was
 //! pulled right, which usually means "previous page".
 //!
+//! A `Swipe` sees the wheel events of a two-finger swipe even inside a page
+//! that scrolls: a [`ScrollArea`](crate::ScrollArea) stops only events along
+//! an axis it can scroll, so a sideways swipe over a vertical area reaches it.
+//!
 //! Keyboard: a gesture has no keys of its own, and `Swipe` is not focusable.
 //! The keyboard way lives in the control that turns the same page: the arrow
-//! keys of `Tabs`, `PageDots` or `Carousel`. The wrapper is a labeled group
+//! keys of `Tabs`, `PageDots` or `Carousel`. Put one of them next to every
+//! `Swipe` that changes what is shown. The wrapper is a labeled group
 //! ([`Swipe::label`]) so assistive technology can name the swipe area.
 //!
 //! ```ignore

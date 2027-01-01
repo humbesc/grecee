@@ -290,6 +290,10 @@ fn thumb_bar(
 ) -> Stateful<Div> {
     let bar = div()
         .id((id.clone(), "thumb"))
+        .debug_selector({
+            let name = format!("{id}-thumb");
+            move || name.clone()
+        })
         .absolute()
         .rounded(px(thumb_px / 2.0))
         .bg(color)
