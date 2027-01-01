@@ -2414,6 +2414,7 @@ dependencies = [
 name = "greece-gallery"
 version = "0.1.0"
 dependencies = [
+ "gpui_platform",
  "greece",
 ]
 
