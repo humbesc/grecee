@@ -5,10 +5,13 @@
 //! entity, and enters the platform run loop. Tests and embedders can use
 //! [`App::run_in`] to bootstrap into an existing [`gpui::App`].
 mod actions;
+mod chrome;
 mod config;
 mod resize;
 mod root;
+mod screen_host;
 mod shell;
+mod shell_host;
 #[cfg(test)]
 mod tests;
 mod title_bar;
@@ -21,11 +24,14 @@ pub use root::{Root, RootHandle, destroy_screen};
 pub use shell::{AnyShell, EmptyScreen, IoHandle, OverlayStack, ShellHandle, ToastLayer};
 pub use title_bar::TitleBarContent;
 
+use crate::app::chrome::ChromeLayer;
 use crate::app::config::DEFAULT_BOUNDS_SIZE;
+use crate::app::screen_host::ScreenHost;
+use crate::app::shell_host::ShellHost;
 use crate::io::Io;
 use crate::layout;
 use crate::nav::{self, NavRegistry};
-use crate::overlay::{AnyOverlay, IntoDialog, Overlays};
+use crate::overlay::{AnyOverlay, IntoDialog};
 use crate::room::Breakpoints;
 use crate::routing::{
     AnyRoute, NavigationEvent, Route, RouteKey, RouteRegistration, Router, RouterHandle,
@@ -418,27 +424,24 @@ impl App {
         cx.set_global(io.clone());
         let toasts = toast::init_toasts(cx);
 
-        let mut shell_map: HashMap<ShellId, Box<dyn AnyShell>> = HashMap::new();
-        let mut shell_order = Vec::new();
+        let mut shell_host = ShellHost::new();
         for registration in shells {
             let (id, shell) = (registration.factory)(cx);
-            if !shell_map.contains_key(&id) {
-                shell_order.push(id.clone());
-            }
-            shell_map.insert(id, shell);
+            shell_host.register(id, shell);
         }
         // Built-in shells are available unless the user registered the same id.
         // Append missing built-ins so user registrations keep their order.
-        ensure_builtin_workspace(nav_bar, &mut shell_map, &mut shell_order, cx);
-        ensure_builtin_shell::<FullscreenShell>(
-            ShellId::from_static("Fullscreen"),
-            &mut shell_map,
-            &mut shell_order,
+        shell_host.ensure_builtin(
+            ShellId::DEFAULT,
+            move || WorkspaceShell::new().nav_bar(nav_bar),
             cx,
         );
-        for shell in shell_map.values_mut() {
-            shell.set_breakpoints(breakpoints, cx);
-        }
+        shell_host.ensure_builtin(
+            ShellId::from_static("Fullscreen"),
+            FullscreenShell::default,
+            cx,
+        );
+        shell_host.set_breakpoints(breakpoints, cx);
 
         let registered_keys: HashSet<RouteKey> =
             routes.iter().map(|registered| registered.reg.key).collect();
@@ -454,8 +457,6 @@ impl App {
                     .map(|type_id| (type_id, registered.reg.key))
             })
             .collect();
-        let screen_keys: Vec<RouteKey> =
-            routes.iter().map(|registered| registered.reg.key).collect();
         let registrations: HashMap<RouteKey, RegisteredScreen> = routes
             .into_iter()
             .map(|registered| (registered.reg.key, registered))
@@ -467,22 +468,11 @@ impl App {
         let root = cx.new(|cx| {
             let mut root = Root {
                 router: router.clone(),
-                shells: shell_map,
-                shell_order,
-                active_shell: ShellId::DEFAULT,
-                screens: screen_keys.into_iter().map(|key| (key, None)).collect(),
-                lifecycle: HashMap::new(),
-                region_overrides: HashMap::new(),
-                screen_footings: HashMap::new(),
-                registrations,
-                screen_types,
-                active_screen: None,
-                dialogs: dialog_views,
-                overlays: Overlays::default(),
-                toasts,
+                shells: shell_host,
+                screens: ScreenHost::new(registrations, screen_types),
+                chrome: ChromeLayer::new(dialog_views, toasts, title.clone()),
                 io: io.clone(),
                 initial_route: initial,
-                title: title.clone(),
                 _subscriptions: Vec::new(),
             };
             let subscription = cx.subscribe(
@@ -506,12 +496,7 @@ impl App {
             );
             root._subscriptions.push(session_subscription);
 
-            let eager_keys: Vec<RouteKey> = root
-                .registrations
-                .values()
-                .filter(|registered| registered.reg.eager)
-                .map(|registered| registered.reg.key)
-                .collect();
+            let eager_keys = root.screens.eager_keys();
             for key in eager_keys {
                 root.ensure_screen(key, cx);
             }
@@ -564,37 +549,4 @@ where
     R: RouteRegistration,
 {
     R::assert_registered(|key| registered.contains(&key));
-}
-
-/// Adds the built-in workspace shell when no user registration owns its id.
-fn ensure_builtin_workspace(
-    nav_bar: bool,
-    shells: &mut HashMap<ShellId, Box<dyn AnyShell>>,
-    shell_order: &mut Vec<ShellId>,
-    cx: &mut GpuiApp,
-) {
-    let id = ShellId::DEFAULT;
-    if shells.contains_key(&id) {
-        return;
-    }
-    let entity = cx.new(move |_| WorkspaceShell::new().nav_bar(nav_bar));
-    shell_order.push(id.clone());
-    shells.insert(id.clone(), Box::new(ShellHandle::new(id, entity)));
-}
-
-/// Adds a built-in shell when no user registration owns its id.
-fn ensure_builtin_shell<S>(
-    id: ShellId,
-    shells: &mut HashMap<ShellId, Box<dyn AnyShell>>,
-    shell_order: &mut Vec<ShellId>,
-    cx: &mut GpuiApp,
-) where
-    S: Shell + Default + 'static,
-{
-    if shells.contains_key(&id) {
-        return;
-    }
-    let entity = cx.new(|_| S::default());
-    shell_order.push(id.clone());
-    shells.insert(id.clone(), Box::new(ShellHandle::new(id, entity)));
 }

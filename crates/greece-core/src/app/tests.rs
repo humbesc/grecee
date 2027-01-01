@@ -534,7 +534,7 @@ fn app_without_shell_registrations_installs_both_builtins(cx: &mut TestAppContex
             "Fullscreen must be a FullscreenShell"
         );
         assert_eq!(
-            root.shell_order,
+            root.shells.order,
             vec![ShellId::DEFAULT, ShellId::from_static("Fullscreen")]
         );
     });
@@ -577,7 +577,8 @@ fn user_workspace_shell_with_custom_panels_is_not_replaced(cx: &mut TestAppConte
         );
         assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
         assert_eq!(
-            root.shell_order
+            root.shells
+                .order
                 .iter()
                 .filter(|id| **id == ShellId::DEFAULT)
                 .count(),
@@ -609,7 +610,7 @@ fn user_fullscreen_shell_is_not_replaced(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let root = Root::global(cx);
         root.update(cx, |root, cx| {
-            root.active_shell = ShellId::from_static("Fullscreen");
+            root.shells.active = ShellId::from_static("Fullscreen");
             cx.notify();
         });
     });
@@ -638,7 +639,7 @@ fn custom_shell_registers_alongside_builtin_shells(cx: &mut TestAppContext) {
         assert!(root.has_shell(&ShellId::DEFAULT));
         assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
         assert_eq!(
-            root.shell_order,
+            root.shells.order,
             vec![
                 ShellId::from_static("Custom"),
                 ShellId::DEFAULT,
@@ -745,7 +746,7 @@ fn named_shell_factory_uses_explicit_id(cx: &mut TestAppContext) {
         assert!(root.has_shell(&ShellId::DEFAULT));
         assert!(root.has_shell(&ShellId::from_static("Fullscreen")));
         assert_eq!(
-            root.shell_order,
+            root.shells.order,
             vec![
                 ShellId::from_static("FactoryShell"),
                 ShellId::DEFAULT,
