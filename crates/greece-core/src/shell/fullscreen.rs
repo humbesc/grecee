@@ -10,6 +10,9 @@ use super::kit::{Parts, ShellCx, ShellHost, ShellLayout};
 pub struct FullscreenLayout;
 
 impl ShellLayout for FullscreenLayout {
+    const REGIONS: bool = false;
+    const FOOTING: bool = false;
+
     fn compose(&mut self, parts: &mut Parts, _cx: &mut ShellCx) -> AnyElement {
         fullscreen_frame(parts)
     }

@@ -181,15 +181,18 @@ mod frame_tests {
     use crate::room::{AppWidth, Room};
     use crate::shell::kit::modules::Content;
     use gpui::{
-        AppContext as _, Context, Edges, InteractiveElement as _, IntoElement, Render, ScrollHandle, Styled,
-        TestAppContext, VisualTestContext, Window, px,
+        AppContext as _, Context, Edges, InteractiveElement as _, IntoElement, Render,
+        ScrollHandle, Styled, TestAppContext, VisualTestContext, Window, px,
     };
 
     struct Tall(f32);
 
     impl Render for Tall {
         fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            div().debug_selector(|| "tall".into()).w_full().h(px(self.0))
+            div()
+                .debug_selector(|| "tall".into())
+                .w_full()
+                .h(px(self.0))
         }
     }
 
@@ -201,8 +204,16 @@ mod frame_tests {
             let mut content = Content::new().scroll(true);
             content.set_view(self.0.clone());
             parts.content = Some(content.render());
-            parts.footing = Some(div().debug_selector(|| "foot".into()).h(px(30.0)).into_any_element());
-            div().w(px(400.0)).h(px(300.0)).child(standard_frame(&mut parts))
+            parts.footing = Some(
+                div()
+                    .debug_selector(|| "foot".into())
+                    .h(px(30.0))
+                    .into_any_element(),
+            );
+            div()
+                .w(px(400.0))
+                .h(px(300.0))
+                .child(standard_frame(&mut parts))
         }
     }
 

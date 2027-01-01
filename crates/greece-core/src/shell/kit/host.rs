@@ -21,6 +21,11 @@ use super::width::settle_room;
 
 /// The small trait a bespoke shell implements. Everything else is the host's job.
 pub trait ShellLayout: 'static {
+    /// Whether screens may override this shell's regions. On by default.
+    const REGIONS: bool = true;
+    /// Whether screens may fill this shell's footing. On by default.
+    const FOOTING: bool = true;
+
     /// Arranges the parts of the shell. Called once per frame.
     fn compose(&mut self, parts: &mut Parts, cx: &mut ShellCx) -> AnyElement;
 }
@@ -219,9 +224,15 @@ impl<L: ShellLayout> ShellFooting for ShellHost<L> {
 }
 
 impl<L: ShellLayout> Shell for ShellHost<L> {
-    /// Every host declares every capability. A shell without the matching
-    /// module ignores the call in [`Modules`], in one place.
+    /// Responsive always; regions and footing as the layout declares.
     fn capabilities() -> ShellCapabilities<Self> {
-        ShellCapabilities::none().responsive().regions().footing()
+        let mut capabilities = ShellCapabilities::none().responsive();
+        if L::REGIONS {
+            capabilities = capabilities.regions();
+        }
+        if L::FOOTING {
+            capabilities = capabilities.footing();
+        }
+        capabilities
     }
 }
