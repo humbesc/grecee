@@ -26,7 +26,8 @@ use gpui::prelude::*;
 use gpui::{AnyElement, App, ElementId, Role, Window, div, px};
 use greece_macros::Block;
 
-use crate::blocks::{ControlData, TabStop};
+use crate::blocks::ControlData;
+use crate::blocks::levels::TabStop;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
