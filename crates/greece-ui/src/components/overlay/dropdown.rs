@@ -31,10 +31,11 @@ use gpui::{
     App, ElementId, Entity, FocusHandle, KeyDownEvent, Pixels, Role, SharedString,
     StyleRefinement, Window, div, px,
 };
+use greece_macros::Block;
 
 use super::{Menu, MenuItem, Placement, Popover};
-use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::ControlData;
+use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -61,9 +62,10 @@ enum Look {
 }
 
 /// A controlled select.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct Dropdown {
-    id: ElementId,
+    base: ControlData,
     selected: Option<usize>,
     options: Vec<DropdownOption>,
     placeholder: Msg,
@@ -71,10 +73,6 @@ pub struct Dropdown {
     caption: Option<Msg>,
     look: Look,
     placement: Placement,
-    disabled: bool,
-    aria_label: Option<Msg>,
-    focus_handle: Option<FocusHandle>,
-    style: StateStyle,
     on_change: Option<OnPick>,
     close_on_leave: bool,
     max_width: Option<Pixels>,
@@ -84,7 +82,7 @@ impl Dropdown {
     /// Creates an empty select. `selected` is the index of the chosen option.
     pub fn new(id: impl Into<ElementId>, selected: Option<usize>) -> Self {
         Self {
-            id: id.into(),
+            base: ControlData::new(id, Role::ComboBox),
             selected,
             options: Vec::new(),
             placeholder: Msg::key("greece-select-placeholder"),
@@ -92,10 +90,6 @@ impl Dropdown {
             caption: None,
             look: Look::Field,
             placement: Placement::BottomStart,
-            disabled: false,
-            aria_label: None,
-            focus_handle: None,
-            style: StateStyle::new(),
             on_change: None,
             close_on_leave: true,
             max_width: None,
@@ -151,30 +145,6 @@ impl Dropdown {
     /// Sets the side the list opens on. It flips when it does not fit.
     pub fn placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
-        self
-    }
-
-    /// Sets whether the control is disabled.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Overrides the accessible name. A `&'static str` is an i18n key.
-    pub fn aria_label(mut self, label: impl Into<Msg>) -> Self {
-        self.aria_label = Some(label.into());
-        self
-    }
-
-    /// Tracks a caller-owned focus handle.
-    pub fn focus_handle(mut self, focus_handle: &FocusHandle) -> Self {
-        self.focus_handle = Some(focus_handle.clone());
-        self
-    }
-
-    /// Adds semantic state styling on top of the active theme.
-    pub fn style(mut self, style: impl Into<StateStyle>) -> Self {
-        self.style = style.into();
         self
     }
 
@@ -239,12 +209,12 @@ impl Dropdown {
                     .bg(theme.surface_hover)
                     .text_color(theme.text_disabled),
             )
-            .overlay(&self.style)
+            .overlay(&self.base.states)
     }
 
     fn menu(&self, opens: u32, selected: Option<usize>, name: SharedString, close: Rc<CloseFn>) -> Menu {
         let mut menu = Menu::new(ElementId::NamedChild(
-            Arc::new(self.id.clone()),
+            Arc::new(self.base.id.clone()),
             format!("menu-{opens}").into(),
         ))
         .aria_label(Msg::literal(name))
@@ -256,7 +226,7 @@ impl Dropdown {
         .on_close(move |window, cx| close(window, cx));
         for (i, option) in self.options.iter().enumerate() {
             let mut item = MenuItem::new(
-                ElementId::NamedChild(Arc::new(self.id.clone()), format!("option-{i}").into()),
+                ElementId::NamedChild(Arc::new(self.base.id.clone()), format!("option-{i}").into()),
                 option.label.clone(),
             )
             .checked(selected == Some(i))
@@ -274,19 +244,20 @@ impl Dropdown {
 type CloseFn = dyn Fn(&mut Window, &mut App);
 
 impl RenderOnce for Dropdown {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state: Entity<SelectState> =
-            window.use_keyed_state((self.id.clone(), "select-state"), cx, |_, cx| SelectState {
+            window.use_keyed_state((self.base.id.clone(), "select-state"), cx, |_, cx| SelectState {
                 open: false,
                 opens: 0,
                 focus: cx.focus_handle().tab_stop(true),
             });
         let (open, opens, own_focus) = {
             let s = state.read(cx);
-            (s.open && !self.disabled, s.opens, s.focus.clone())
+            (s.open && !self.base.disabled, s.opens, s.focus.clone())
         };
-        let focus = self.focus_handle.clone().unwrap_or(own_focus);
+        let focus = self.base.focus.clone().unwrap_or(own_focus);
         let name = self.spoken_name();
+        self.base.focus = Some(focus.clone());
 
         let close: Rc<CloseFn> = {
             let (state, focus) = (state.clone(), focus.clone());
@@ -297,11 +268,11 @@ impl RenderOnce for Dropdown {
             })
         };
         let menu = self.menu(opens, self.selected, name.clone(), close);
-        let trigger = self.trigger(&state, focus, open, name.clone(), cx);
+        let trigger = self.trigger(&state, open, name.clone(), window, cx);
 
         let dismiss = state.clone();
         Popover::new(ElementId::NamedChild(
-            Arc::new(self.id.clone()),
+            Arc::new(self.base.id.clone()),
             "popover".into(),
         ))
         .open(open)
@@ -321,7 +292,8 @@ impl Dropdown {
     /// spoken name, so a select with neither asserts in debug builds.
     fn spoken_name(&self) -> SharedString {
         let name = self
-            .aria_label
+            .base
+            .name
             .as_ref()
             .or(self.label.as_ref())
             .or(self.caption.as_ref())
@@ -329,57 +301,54 @@ impl Dropdown {
         debug_assert!(
             name.is_some(),
             "Dropdown {} needs .label() or .caption()",
-            self.id
+            self.base.id
         );
         name.unwrap_or_default()
     }
 
     /// The closed select: a combo box that opens the list.
     fn trigger(
-        &self,
+        &mut self,
         state: &Entity<SelectState>,
-        focus: FocusHandle,
         open: bool,
         name: SharedString,
-        cx: &App,
+        window: &mut Window,
+        cx: &mut App,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
-        let disabled = self.disabled;
-        let state_style = self.trigger_style(cx);
+        let disabled = self.base.disabled;
+        self.base.states = self.trigger_style(cx);
+        self.base.name = Some(Msg::literal(name));
         let placeholder = self.placeholder.resolve();
         let labels: Vec<SharedString> = self.options.iter().map(|o| o.label.resolve()).collect();
         let value = chosen(self.selected, &labels).cloned();
 
-        let mut trigger = interactive(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(metrics.spacing_2))
-                .px(px(metrics.spacing_3))
-                .min_h(px(metrics.control_height_md))
-                .when(self.look == Look::Field, |d| {
-                    d.min_w(px(metrics.control_height_md * MIN_WIDTH_CONTROLS))
-                })
-                .when_some(self.max_width, |d, w| d.max_w(w))
-                .cursor_pointer(),
-            Interaction {
-                id: self.id.clone(),
-                role: Role::ComboBox,
-                label: name,
-                disabled,
-                focus: Some(focus),
-                focusable: true,
-            },
-        )
-        .aria_expanded(open)
-        .focus_visible(|style| style.border_color(theme.border_focused));
+        let look = self.look;
+        let max_width = self.max_width;
+        let mut trigger = self
+            .base
+            .wire(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(metrics.spacing_2))
+                    .px(px(metrics.spacing_3))
+                    .min_h(px(metrics.control_height_md))
+                    .when(look == Look::Field, |d| {
+                        d.min_w(px(metrics.control_height_md * MIN_WIDTH_CONTROLS))
+                    })
+                    .when_some(max_width, |d, w| d.max_w(w))
+                    .cursor_pointer(),
+                window,
+                cx,
+            )
+            .aria_expanded(open);
         trigger = match &value {
             Some(value) => trigger.aria_value(value.clone()),
             None => trigger.aria_placeholder(placeholder.clone()),
         };
-        trigger = apply_state_style(trigger, &state_style, disabled);
         if !disabled {
             trigger = open_on_input(trigger, state);
         }

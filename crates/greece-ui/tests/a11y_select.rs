@@ -4,6 +4,7 @@ use gpui::accesskit::Toggled;
 use gpui::{
     Context, IntoElement, ParentElement, Render, Role, Styled, TestAppContext, Window, div,
 };
+use greece_ui::blocks::Control as _;
 use greece_ui::{Dropdown, MenuButton, Msg, OptionCard, a11y_lint, a11y_tree};
 
 struct Host;

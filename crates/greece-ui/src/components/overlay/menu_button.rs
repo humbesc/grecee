@@ -18,6 +18,7 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, Window};
 
 use super::{Dropdown, Placement};
+use crate::blocks::Control as _;
 use crate::msg::Msg;
 
 /// A controlled picker drawn as a button. Use [`Dropdown`] for a form field.
