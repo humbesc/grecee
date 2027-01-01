@@ -13,7 +13,7 @@ pub use dropdown::Dropdown;
 pub use focus_trap::FocusTrap;
 pub use menu::{Menu, MenuEntry, MenuItem};
 pub use menu_button::MenuButton;
-pub use modal::Modal;
+pub use modal::{DismissPolicy, DismissSource, Modal, ModalSize};
 pub use popover::{Placement, Popover, Popovers};
 pub use popup::Popup;
 pub use tooltip::{Tipped, Tooltip, tooltip};
