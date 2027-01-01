@@ -160,7 +160,9 @@ impl Icon {
 impl RenderOnce for Icon {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
-        let size = self.size.unwrap_or_else(|| self.scale.pixels(&theme.metrics));
+        let size = self
+            .size
+            .unwrap_or_else(|| self.scale.pixels(&theme.metrics));
         let color = self.color.unwrap_or(theme.text_primary);
         let aria_label = self
             .aria_label

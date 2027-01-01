@@ -16,9 +16,17 @@ impl Render for Host {
         div()
             .flex()
             .flex_col()
-            .child(Label::new(Msg::literal("3")).id("badge").spoken(Msg::literal("3 unread")))
+            .child(
+                Label::new(Msg::literal("3"))
+                    .id("badge")
+                    .spoken(Msg::literal("3 unread")),
+            )
             .child(Label::new(Msg::literal("Plain")).id("plain").faint())
-            .child(Icon::new("icons/star.svg").id("star").alt(Msg::literal("Star")))
+            .child(
+                Icon::new("icons/star.svg")
+                    .id("star")
+                    .alt(Msg::literal("Star")),
+            )
             .child(
                 Image::new(ImageSource::Render(image.clone()))
                     .id("pic")

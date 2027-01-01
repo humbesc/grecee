@@ -129,16 +129,17 @@ impl RenderOnce for OtpInput {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
-        let own_focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
-            cx.focus_handle()
-        });
+        let own_focus =
+            window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle());
         let focus = self
             .focus_handle
             .unwrap_or_else(|| own_focus.read(cx).clone());
         let focused = focus.is_focused(window) && !self.disabled;
-        let name = self
-            .aria_label
-            .unwrap_or_else(|| self.label.unwrap_or_else(|| Msg::key("greece-otp-label")).resolve());
+        let name = self.aria_label.unwrap_or_else(|| {
+            self.label
+                .unwrap_or_else(|| Msg::key("greece-otp-label"))
+                .resolve()
+        });
         let chars: Vec<char> = self.value.chars().take(self.len).collect();
         let active = chars.len().min(self.len - 1);
         let (len, charset) = (self.len, self.charset);
@@ -178,7 +179,9 @@ impl RenderOnce for OtpInput {
         )
         .aria_value(self.value.clone());
 
-        if !self.disabled && let Some(on_change) = self.on_change.clone() {
+        if !self.disabled
+            && let Some(on_change) = self.on_change.clone()
+        {
             let on_complete = self.on_complete.clone();
             root = root.on_key_down(move |event, window, cx| {
                 let stroke = &event.keystroke;
@@ -189,8 +192,16 @@ impl RenderOnce for OtpInput {
                 } else if (stroke.modifiers.control || stroke.modifiers.platform)
                     && stroke.key == "v"
                 {
-                    accept(&value, &clipboard_text(cx).unwrap_or_default(), len, charset)
-                } else if stroke.modifiers.control || stroke.modifiers.platform || stroke.modifiers.alt {
+                    accept(
+                        &value,
+                        &clipboard_text(cx).unwrap_or_default(),
+                        len,
+                        charset,
+                    )
+                } else if stroke.modifiers.control
+                    || stroke.modifiers.platform
+                    || stroke.modifiers.alt
+                {
                     return;
                 } else if let Some(typed) = stroke.key_char.as_deref() {
                     accept(&value, typed, len, charset)

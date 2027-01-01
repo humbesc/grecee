@@ -183,9 +183,9 @@ impl RenderOnce for Slider {
             .label
             .clone()
             .unwrap_or_else(|| Msg::literal(self.id.to_string()));
-        let on_change = self
-            .on_change
-            .map(|f| Rc::new(move |_: usize, v, w: &mut Window, cx: &mut App| f(v, w, cx)) as OnChange);
+        let on_change = self.on_change.map(|f| {
+            Rc::new(move |_: usize, v, w: &mut Window, cx: &mut App| f(v, w, cx)) as OnChange
+        });
         self.common
             .lane(self.id, vec![self.value], vec![name], on_change)
             .render(window, cx)

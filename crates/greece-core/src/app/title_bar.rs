@@ -1,9 +1,9 @@
 use gpui::{
-    AnyView, App as GpuiApp, Decorations, Hsla, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, WindowButton,
-    WindowControlArea, WindowControls, div, px,
+    AnyView, App as GpuiApp, Decorations, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Pixels, SharedString, Styled, WindowButton, WindowControlArea, WindowControls,
+    div, px,
 };
-use greece_ui::{Container, ThemeContextExt};
+use greece_ui::{Container, ThemeContextExt, WindowButtons};
 
 use crate::app::resize::window_controls_inset;
 use crate::shell::TitleBarOptions;
@@ -66,55 +66,17 @@ fn title_bar_slot(view: AnyView) -> impl IntoElement {
         .child(view)
 }
 
-fn window_button(
-    button: WindowButton,
-    fg: Hsla,
-    hover_bg: Hsla,
-    active_bg: Hsla,
-    font_size: Pixels,
-) -> impl IntoElement {
-    let (label, control_area) = match button {
-        WindowButton::Minimize => ("\u{2013}", WindowControlArea::Min),
-        WindowButton::Maximize => ("\u{25a1}", WindowControlArea::Max),
-        WindowButton::Close => ("\u{00d7}", WindowControlArea::Close),
-    };
-
-    div()
-        .id(button.id())
-        .debug_selector(|| format!("greece-titlebar-{}", button.id()))
-        .w(TITLE_BAR_CONTROL_WIDTH)
-        .h_full()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .text_size(font_size)
-        .text_color(fg)
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg))
-        .active(move |style| style.bg(active_bg))
-        .window_control_area(control_area)
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, _| match button {
-            WindowButton::Minimize => window.minimize_window(),
-            WindowButton::Maximize => window.zoom_window(),
-            WindowButton::Close => window.remove_window(),
-        })
-        .child(label)
-}
-
 fn window_controls_row(
     controls: WindowControls,
-    fg: Hsla,
-    hover_bg: Hsla,
-    active_bg: Hsla,
-    font_size: Pixels,
+    maximized: bool,
+    height: Pixels,
 ) -> impl IntoElement {
-    let mut buttons = Container::row().flex_none().h_full();
-    for button in available_window_buttons(controls) {
-        buttons = buttons.child(window_button(button, fg, hover_bg, active_bg, font_size));
-    }
-    buttons
+    WindowButtons::new("greece-window-buttons")
+        .buttons(available_window_buttons(controls))
+        .maximized(maximized)
+        .width(TITLE_BAR_CONTROL_WIDTH)
+        .height(height)
+        .debug_prefix("greece-titlebar")
 }
 pub(super) fn client_title_bar_visible(decorations: Decorations, options: TitleBarOptions) -> bool {
     matches!(decorations, Decorations::Client { .. }) && !options.hide && !options.controls_only
@@ -205,7 +167,6 @@ pub(super) fn controls_only_overlay(
     decorations: Decorations,
     cx: &GpuiApp,
 ) -> impl IntoElement {
-    let theme = cx.theme();
     let (top_inset, right_inset) = window_controls_inset(decorations);
     let width = TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count();
 
@@ -222,9 +183,7 @@ pub(super) fn controls_only_overlay(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(window_controls_row(
             controls,
-            theme.text_primary,
-            theme.surface_hover,
-            theme.surface_active,
-            px(theme.metrics.font_size_md),
+            false, // shortcut: restore glyph needs the window; pass it in from root.rs
+            client_title_bar_height(options) - top_inset,
         ))
 }

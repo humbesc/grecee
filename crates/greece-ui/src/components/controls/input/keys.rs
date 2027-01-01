@@ -124,7 +124,10 @@ mod tests {
             action_for(&stroke("right", ctrl(), None), false),
             Some(KeyAction::Edit(Command::Move(Motion::WordRight, false)))
         );
-        assert_eq!(action_for(&stroke("up", Modifiers::default(), None), false), None);
+        assert_eq!(
+            action_for(&stroke("up", Modifiers::default(), None), false),
+            None
+        );
         assert_eq!(
             action_for(&stroke("v", ctrl(), None), false),
             Some(KeyAction::Paste)

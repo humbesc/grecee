@@ -30,13 +30,13 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, Entity, FocusHandle,
-    KeyDownEvent, Role, SharedString, Window, div, px,
+    AnyElement, App, ClickEvent, CursorStyle, ElementId, Entity, FocusHandle, KeyDownEvent, Role,
+    SharedString, Window, div, px,
 };
 
-use super::input::{clipboard_text, set_clipboard_text};
 use super::input::edit::{Command, Selection, apply};
 use super::input::keys::{KeyAction, action_for};
+use super::input::{clipboard_text, set_clipboard_text};
 use crate::components::style::{StateStyle, apply_state_style};
 use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
@@ -232,12 +232,10 @@ impl RenderOnce for TextInput {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
         let focus_color = theme.border_focused;
-        let selection = window.use_keyed_state((self.id.clone(), "selection"), cx, |_, _| {
-            Selection::END
-        });
-        let own_focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
-            cx.focus_handle()
-        });
+        let selection =
+            window.use_keyed_state((self.id.clone(), "selection"), cx, |_, _| Selection::END);
+        let own_focus =
+            window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle());
         let focus = self
             .focus_handle
             .unwrap_or_else(|| own_focus.read(cx).clone());
@@ -308,7 +306,9 @@ impl RenderOnce for TextInput {
             },
         )
         .aria_value(value.clone())
-        .when_some(placeholder.clone(), |this, text| this.aria_placeholder(text))
+        .when_some(placeholder.clone(), |this, text| {
+            this.aria_placeholder(text)
+        })
         .when_some(self.description.as_ref(), |this, text| {
             this.aria_description(text.resolve())
         })
@@ -382,7 +382,11 @@ fn body(
         column = column.child(line(theme, text, start, in_line, caret, line_height));
         start = end + 1;
     }
-    if multiline { column } else { column.whitespace_nowrap() }
+    if multiline {
+        column
+    } else {
+        column.whitespace_nowrap()
+    }
 }
 
 /// One line of text, cut at the selection edges and the caret.
