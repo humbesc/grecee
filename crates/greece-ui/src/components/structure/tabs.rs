@@ -79,33 +79,6 @@ impl Tab {
 
 type Change = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// The next enabled tab from `from` in direction `dir` (-1 or 1), without wrapping.
-fn step(disabled: &[bool], from: usize, dir: isize) -> Option<usize> {
-    let mut at = from as isize + dir;
-    while at >= 0 && (at as usize) < disabled.len() {
-        if !disabled[at as usize] {
-            return Some(at as usize);
-        }
-        at += dir;
-    }
-    None
-}
-
-/// Splits `count` tabs into the indexes kept in the strip and the indexes in
-/// the menu. The chosen tab always stays in the strip.
-fn split(count: usize, selected: usize, max: usize) -> (Vec<usize>, Vec<usize>) {
-    let max = max.max(1);
-    if count <= max {
-        return ((0..count).collect(), Vec::new());
-    }
-    let mut shown: Vec<usize> = (0..max).collect();
-    if selected >= max {
-        shown[max - 1] = selected;
-    }
-    let rest = (0..count).filter(|i| !shown.contains(i)).collect();
-    (shown, rest)
-}
-
 /// The strip of tab buttons.
 #[derive(IntoElement)]
 pub struct TabBar {
@@ -270,14 +243,19 @@ fn with_tab_input<E: StatefulInteractiveElement>(
     element
         .on_click(move |_, window, cx| click(index, window, cx))
         .on_key_down(move |event, window, cx| {
-            let dir = match event.keystroke.key.as_str() {
-                "left" => -1,
-                "right" => 1,
-                _ => return,
+            let Some(intent @ (KeyIntent::Prev | KeyIntent::Next)) = KeyIntent::from_key(
+                &event.keystroke.key,
+                event.keystroke.modifiers,
+                Axis::Horizontal,
+                TextDir::Ltr,
+            ) else {
+                return;
             };
-            if let Some(next) = step(&flags, index, dir) {
+            let enabled: Vec<bool> = flags.iter().map(|d| !d).collect();
+            let stepper = Stepper { enabled: &enabled, edge: Edge::Clamp, page: 1 };
+            if let Some(next) = stepper.apply(Some(index), intent).filter(|&n| n != index) {
                 on_change(next, window, cx);
-                if dir < 0 {
+                if intent == KeyIntent::Prev {
                     window.focus_prev(cx);
                 } else {
                     window.focus_next(cx);
@@ -328,13 +306,15 @@ impl RenderOnce for TabBar {
             .clone();
         let theme = &cx.theme().clone();
         let flags = Rc::new(self.tabs.iter().map(|t| t.disabled).collect::<Vec<_>>());
-        let (shown, rest) = match self.max_visible {
-            Some(max) => split(self.tabs.len(), self.selected, max),
-            None => ((0..self.tabs.len()).collect(), Vec::new()),
+        let count = self.tabs.len();
+        let shown = match self.max_visible {
+            Some(max) => crate::blocks::window(count, self.selected, max, WindowMode::KeepChosen),
+            None => 0..count,
         };
+        let rest: Vec<usize> = (0..count).filter(|i| !shown.contains(i)).collect();
         let mut strip = self.strip(theme);
-        for (position, index) in shown.iter().enumerate() {
-            strip = strip.child(self.tab_element(*index, position, &flags, window, cx));
+        for (position, index) in shown.enumerate() {
+            strip = strip.child(self.tab_element(index, position, &flags, window, cx));
         }
         if !rest.is_empty() {
             let more_id = child_id(&self.id, "more");
@@ -459,26 +439,5 @@ impl RenderOnce for Tabs {
             );
         }
         root
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn step_skips_disabled_and_stops_at_the_ends() {
-        let d = [false, true, false];
-        assert_eq!(step(&d, 0, 1), Some(2));
-        assert_eq!(step(&d, 2, -1), Some(0));
-        assert_eq!(step(&d, 0, -1), None);
-        assert_eq!(step(&d, 2, 1), None);
-    }
-
-    #[test]
-    fn split_keeps_the_chosen_tab_in_the_strip() {
-        assert_eq!(split(3, 0, 5), (vec![0, 1, 2], vec![]));
-        assert_eq!(split(6, 1, 3), (vec![0, 1, 2], vec![3, 4, 5]));
-        assert_eq!(split(6, 5, 3), (vec![0, 1, 5], vec![2, 3, 4]));
     }
 }
