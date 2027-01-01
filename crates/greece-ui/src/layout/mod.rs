@@ -5,6 +5,16 @@
 //! application viewport. Shell chrome such as side panels and nav bars follows
 //! `AppWidth`, while screen content follows `Room`. This keeps a panel resize
 //! from changing the width class that controls the panel itself.
+//!
+//! Responsibility: classify a width into a six-step ladder.
+//!
+//! ```
+//! use greece_ui::layout::{Breakpoints, Room};
+//!
+//! let room = Room::from_width(800.0, &Breakpoints::default());
+//! assert_eq!(room, Room::Wide);
+//! assert!(room.at_least(Room::Regular) && !room.is_compact());
+//! ```
 
 mod breakpoints;
 mod ladder;
