@@ -304,7 +304,7 @@ mod tests {
         let t = "ab\ncdef\ng";
         assert_eq!(line_start(t, 5), 3);
         assert_eq!(line_end(t, 5), 7);
-        assert_eq!(vertical(t, 5, true), 8);
+        assert_eq!(vertical(t, 5, true), 9);
         assert_eq!(vertical(t, 5, false), 2);
         assert_eq!(vertical(t, 1, true), 4);
         assert_eq!(vertical(t, 8, true), 9);
