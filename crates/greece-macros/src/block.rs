@@ -290,7 +290,9 @@ mod tests {
     #[test]
     fn row_emits_four_impls() {
         let s = out(parse_quote! { #[block(level = Row)] struct A { base: RowData } }).unwrap();
-        assert_eq!(s.matches("impl ::greece_ui").count(), 4, "{s}");
+        // The token string puts spaces around `::`.
+        let s = s.replace(' ', "");
+        assert_eq!(s.matches("impl::greece_ui").count(), 4, "{s}");
     }
 
     #[test]
