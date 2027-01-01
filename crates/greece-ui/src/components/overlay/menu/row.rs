@@ -247,7 +247,9 @@ fn submenu(ctx: &RowCtx, item: MenuItem, theme: &Theme, cx: &App) -> impl IntoEl
     // Row edge -> menu padding -> menu border -> a small gap.
     let offset = metrics.spacing_1 + metrics.border_width + metrics.spacing_1;
     let delay = leave_delay(theme);
-    let mut sub = Menu::new((item.id.clone(), "submenu")).autofocus(!by_hover);
+    let mut sub = Menu::new((item.id.clone(), "submenu"))
+        .autofocus(!by_hover)
+        .occlude(true);
     sub.entries = item.submenu;
     sub.on_close = ctx.on_close.clone();
     let sub = sub.on_hover(Rc::new(move |hovered, window, cx| {

@@ -220,7 +220,8 @@ impl TabBar {
     fn more_menu(&self, rest: Vec<usize>, id: &ElementId) -> Menu {
         let mut menu = Menu::new(child_id(id, "menu"))
             .aria_label("greece-tabs-more")
-            .autofocus(true);
+            .autofocus(true)
+            .occlude(true);
         for index in rest {
             let tab = &self.tabs[index];
             let mut item = MenuItem::new(tab.id.clone(), tab.label.clone()).disabled(tab.disabled);

@@ -461,6 +461,9 @@ fn menu_overlay(
         .autofocus(true)
         .track_pointer(pointer)
         .pick_on_release(true)
+        // Floats over content; its wrapper already closes on an outside click.
+        .occlude(true)
+        .close_on_outside_click(false)
         .on_close(menu_close);
     if let Some(label) = label {
         menu = menu.aria_label(label);

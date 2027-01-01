@@ -174,6 +174,7 @@ impl RenderOnce for Popup {
                 .close_on_leave(self.close_on_leave)
                 // The shield below already closes on an outside click.
                 .close_on_outside_click(false)
+                .occlude(true)
                 .on_close(menu_close);
             if let Some(label) = self.label {
                 menu = menu.aria_label(label);

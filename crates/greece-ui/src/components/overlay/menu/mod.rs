@@ -162,6 +162,7 @@ pub struct Menu {
     pick_on_release: bool,
     close_on_leave: bool,
     close_on_outside_click: bool,
+    occlude: bool,
 }
 
 impl Menu {
@@ -179,6 +180,7 @@ impl Menu {
             pick_on_release: false,
             close_on_leave: false,
             close_on_outside_click: true,
+            occlude: false,
         }
     }
 
@@ -245,6 +247,15 @@ impl Menu {
     /// that is always drawn, like an inline one in a page or a demo.
     pub fn close_on_outside_click(mut self, close: bool) -> Self {
         self.close_on_outside_click = close;
+        self
+    }
+
+    /// Blocks pointer and wheel events from reaching what is behind the menu.
+    /// Off by default, so the page under an inline menu still scrolls. Turn
+    /// it on for a menu that floats over content; Popup and Dropdown do.
+    /// A submenu always blocks, since it floats over the page.
+    pub fn occlude(mut self, occlude: bool) -> Self {
+        self.occlude = occlude;
         self
     }
 
@@ -442,6 +453,7 @@ impl RenderOnce for Menu {
             back: self.on_back.clone(),
         };
         let mut list = container(&self.id, self.label.resolve(), &theme, &focus, cx)
+            .when(self.occlude, |list| list.occlude())
             .on_key_down(move |event, window, cx| keys.handle(event, window, cx));
         // A submenu (it has `on_back`) leaves outside clicks to its parent:
         // a press on the parent's rows is outside the submenu.
@@ -560,7 +572,6 @@ fn container(
         .rounded(px(metrics.radius_md))
         .popover_surface(cx)
         .text_size(px(metrics.font_size_md))
-        .occlude()
 }
 
 /// A hairline between groups.
