@@ -9,7 +9,7 @@ use super::WorkspaceShell;
 /// Wraps a region view in a scroll area. The shell root stays clipped, so
 /// each region scrolls on its own. Keyboard handling is off: the region's own
 /// content owns focus and keys.
-fn scrolling(id: &'static str, view: impl IntoElement) -> ScrollArea {
+fn scrolling(id: impl Into<gpui::ElementId>, view: impl IntoElement) -> ScrollArea {
     ScrollArea::new(id).keyboard(false).size_full().child(view)
 }
 
@@ -53,51 +53,32 @@ impl WorkspaceShell {
             px(0.0)
         };
         let content_size = (size - handle_size).max(px(0.0));
-        let id = match region {
-            Region::Left => "greece-scroll-left",
-            _ => "greece-scroll-right",
-        };
+        let id = format!("greece-scroll-{}", region.name());
         let content = div()
             .flex_none()
             .overflow_hidden()
-            .child(scrolling(id, panel.view().clone()));
+            .child(scrolling(gpui::SharedString::from(id), panel.view().clone()));
 
-        match region {
-            Region::Left => {
-                let mut wrapper = div()
-                    .relative()
-                    .flex()
-                    .flex_row()
-                    .flex_none()
-                    .w(size)
-                    .h_full()
-                    .child(content.w(content_size).h_full());
-                if show_handle {
-                    if let Some(handle) = self.render_resize_handle(region, size, cx) {
-                        wrapper = wrapper.child(handle);
-                    }
-                }
-                Some(wrapper)
-            }
-            Region::Right => {
-                let mut wrapper = div()
-                    .relative()
-                    .flex()
-                    .flex_row()
-                    .justify_end()
-                    .flex_none()
-                    .w(size)
-                    .h_full()
-                    .child(content.w(content_size).h_full());
-                if show_handle {
-                    if let Some(handle) = self.render_resize_handle(region, size, cx) {
-                        wrapper = wrapper.child(handle);
-                    }
-                }
-                Some(wrapper)
-            }
-            Region::Center | Region::Floating => None,
+        if !region.is_horizontal() {
+            return None;
         }
+        let mut wrapper = div()
+            .relative()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .w(size)
+            .h_full()
+            .child(content.w(content_size).h_full());
+        if region.is_trailing() {
+            wrapper = wrapper.justify_end();
+        }
+        if show_handle {
+            if let Some(handle) = self.render_resize_handle(region, size, cx) {
+                wrapper = wrapper.child(handle);
+            }
+        }
+        Some(wrapper)
     }
 
     pub(super) fn render_resize_handle(
@@ -146,21 +127,20 @@ impl WorkspaceShell {
         }
 
         let mut element = div().absolute();
-        element = match region {
-            Region::Left => element.left_0().top_0().bottom_0().w(size),
-            Region::Right => element.right_0().top_0().bottom_0().w(size),
-            Region::Center | Region::Floating => element.inset_0(),
+        element = if !region.is_horizontal() {
+            element.inset_0()
+        } else if region.is_trailing() {
+            element.right_0().top_0().bottom_0().w(size)
+        } else {
+            element.left_0().top_0().bottom_0().w(size)
         };
         // Clip panel content to the overlay, but keep the wrapper's overflow
         // visible so a zero-sized overlay still exposes its resize handle.
-        let id = match region {
-            Region::Left => "greece-scroll-overlay-left",
-            _ => "greece-scroll-overlay-right",
-        };
+        let id = format!("greece-scroll-overlay-{}", region.name());
         let content = div()
             .size_full()
             .overflow_hidden()
-            .child(scrolling(id, panel.view().clone()));
+            .child(scrolling(gpui::SharedString::from(id), panel.view().clone()));
         // Paint the handle after the panel so it sits above panel content.
         element = element.child(content);
         if show_handle {

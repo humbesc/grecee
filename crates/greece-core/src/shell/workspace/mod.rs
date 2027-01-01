@@ -241,7 +241,7 @@ impl WorkspaceShell {
         }
         self.regions.get(&region)?;
         if self.adaptive_side_regions.contains(&region)
-            && matches!(region, Region::Left | Region::Right)
+            && region.is_horizontal()
         {
             if size < SIDE_REGION_MIN_SIZE {
                 self.side_hidden_by_drag.insert(region);
@@ -259,7 +259,7 @@ impl WorkspaceShell {
     /// own state for the active screen only.
     pub fn set_panel_open(&mut self, region: Region, open: bool) {
         if open
-            && matches!(region, Region::Left | Region::Right)
+            && region.is_horizontal()
             && self.side_hidden_by_drag.remove(&region)
         {
             let _ = self.resizer.resize_region(region, SIDE_TOGGLE_RESTORE_SIZE);
@@ -323,7 +323,7 @@ impl WorkspaceShell {
 
     /// Declares one behavior entry.
     pub fn behavior(mut self, region: Region, room: Room, behavior: RegionBehavior) -> Self {
-        if matches!(region, Region::Left | Region::Right) {
+        if region.is_horizontal() {
             self.adaptive_side_regions.remove(&region);
         }
         self.behaviors.set(region, room, behavior);

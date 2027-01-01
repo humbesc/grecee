@@ -110,7 +110,7 @@ impl WorkspaceShell {
         room: Room,
     ) -> RegionBehavior {
         if self.adaptive_side_regions.contains(&region)
-            && matches!(region, Region::Left | Region::Right)
+            && region.is_horizontal()
         {
             self.adaptive_side_behavior(region, app_width)
         } else {
@@ -168,11 +168,11 @@ impl WorkspaceShell {
 
             let behavior = self.effective_behavior_for_room(region, app_width, room);
             let inline_size = self.inline_size_for_room_with(resizer, region, room, app_width);
-            if region != Region::Center && region != Region::Floating {
-                match region {
-                    Region::Left => left = inline_size.as_f32(),
-                    Region::Right => right = inline_size.as_f32(),
-                    Region::Center | Region::Floating => {}
+            if region.is_horizontal() {
+                if region.is_trailing() {
+                    right = inline_size.as_f32();
+                } else {
+                    left = inline_size.as_f32();
                 }
             }
 

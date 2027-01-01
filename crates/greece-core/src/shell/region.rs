@@ -22,6 +22,21 @@ impl Region {
         Region::Floating,
     ];
 
+    /// A short stable name, used in element ids and debug selectors.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Region::Left => "left",
+            Region::Right => "right",
+            Region::Center => "center",
+            Region::Floating => "floating",
+        }
+    }
+
+    /// True for a region that sits against the trailing (right) edge.
+    pub const fn is_trailing(self) -> bool {
+        matches!(self, Region::Right)
+    }
+
     /// True for regions that consume horizontal space beside the content.
     pub const fn is_horizontal(self) -> bool {
         matches!(self, Region::Left | Region::Right)

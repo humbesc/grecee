@@ -417,7 +417,7 @@ impl RegionResizer {
         let origin = self.drag_origin.clone();
         let mouse_down_origin = origin.clone();
         let drag_origin = origin;
-        let name = region_name(region);
+        let name = region.name();
         let cursor = edge.resize_cursor();
 
         let mut handle = div()
@@ -463,13 +463,15 @@ impl RegionResizer {
         handle = handle.top_0().bottom_0().w(Self::HANDLE_SIZE);
 
         // At zero size the outer edge is the only visible/reachable anchor.
-        handle = match region {
-            Region::Left if start_size <= px(0.0) => handle.left_0(),
-            Region::Left => handle.right_0(),
-            Region::Right if start_size <= px(0.0) => handle.right_0(),
-            Region::Right => handle.left_0(),
-            Region::Center | Region::Floating => handle,
-        };
+        if region.is_horizontal() {
+            // The trailing region's outer edge is its right side.
+            let outer_is_left = !region.is_trailing();
+            handle = if outer_is_left == (start_size <= px(0.0)) {
+                handle.left_0()
+            } else {
+                handle.right_0()
+            };
+        }
 
         Some(handle)
     }
@@ -519,11 +521,3 @@ struct RegionResizeDrag {
     origin: Rc<Cell<Point<Pixels>>>,
 }
 
-fn region_name(region: Region) -> &'static str {
-    match region {
-        Region::Left => "left",
-        Region::Right => "right",
-        Region::Center => "center",
-        Region::Floating => "floating",
-    }
-}
