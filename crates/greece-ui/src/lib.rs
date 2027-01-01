@@ -23,9 +23,10 @@ pub use gpui::{Refineable, StyleRefinement, Styled};
 pub use i18n::{I18n, I18nError};
 pub use msg::{Msg, MsgArgs};
 #[cfg(feature = "test-support")]
-pub use testing::{A11yTree, A11yTreeSource, a11y_lint, a11y_tree, a11y_tree_for_element, accessibility_tree};
+pub use testing::{
+    A11yTree, A11yTreeSource, a11y_lint, a11y_tree, a11y_tree_for_element, accessibility_tree,
+};
 pub use theme::{
     Layers, Metrics, Rounding, RowSize, Theme, ThemeContextExt, ThemeCrossfade, ThemeOverrides,
-    ThemeState,
-    clear_crossfade_driver, set_crossfade_driver, set_theme,
+    ThemeState, clear_crossfade_driver, set_crossfade_driver, set_theme,
 };

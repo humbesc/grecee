@@ -89,15 +89,19 @@ pub enum ReduceMotion {
 
 impl ReduceMotion {
     /// Alias for [`ReduceMotion::Reduce`].
+    #[deprecated(note = "use `ReduceMotion::Reduce`")]
     #[allow(non_upper_case_globals)]
     pub const On: Self = Self::Reduce;
     /// Alias for [`ReduceMotion::NoPreference`].
+    #[deprecated(note = "use `ReduceMotion::NoPreference`")]
     #[allow(non_upper_case_globals)]
     pub const Off: Self = Self::NoPreference;
     /// Alias for [`ReduceMotion::Reduce`].
+    #[deprecated(note = "use `ReduceMotion::Reduce`")]
     #[allow(non_upper_case_globals)]
     pub const Enabled: Self = Self::Reduce;
     /// Alias for [`ReduceMotion::NoPreference`].
+    #[deprecated(note = "use `ReduceMotion::NoPreference`")]
     #[allow(non_upper_case_globals)]
     pub const Disabled: Self = Self::NoPreference;
 

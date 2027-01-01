@@ -1,17 +1,17 @@
 //! Toasts, notices, badges and loading states.
 
-mod toast;
-mod notice;
 mod badge;
-mod skeleton;
-mod spinner;
 mod empty_state;
 mod hint;
+mod notice;
+mod skeleton;
+mod spinner;
+mod toast;
 
-pub use toast::{ToastCard};
-pub use notice::{Notice};
-pub use badge::{Badge};
-pub use skeleton::{Skeleton, Initials};
+pub use badge::Badge;
+pub use empty_state::EmptyState;
+pub use hint::Hint;
+pub use notice::Notice;
+pub use skeleton::{Initials, Skeleton};
 pub use spinner::{Spinner, spinner};
-pub use empty_state::{EmptyState};
-pub use hint::{Hint};
+pub use toast::ToastCard;

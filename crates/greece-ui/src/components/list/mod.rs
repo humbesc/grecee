@@ -1,13 +1,13 @@
 //! Virtualized and lazily built lists.
 
-mod virtual_list;
+mod carousel;
+mod edge_fade;
 mod lazy;
 mod scroll_anchor;
-mod edge_fade;
-mod carousel;
+mod virtual_list;
 
-pub use virtual_list::{VirtualList};
-pub use lazy::{Lazy};
-pub use scroll_anchor::{ScrollAnchor};
-pub use edge_fade::{EdgeFade};
-pub use carousel::{Carousel};
+pub use carousel::Carousel;
+pub use edge_fade::EdgeFade;
+pub use lazy::Lazy;
+pub use scroll_anchor::ScrollAnchor;
+pub use virtual_list::VirtualList;

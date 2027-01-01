@@ -292,7 +292,10 @@ mod tests {
     #[test]
     fn window_state_defaults_and_overrides() {
         let base = Theme::dark();
-        assert_eq!((base.opacity, base.transparent, base.blur), (1.0, false, true));
+        assert_eq!(
+            (base.opacity, base.transparent, base.blur),
+            (1.0, false, true)
+        );
         assert_eq!(base.tint, None);
         let tint = gpui::rgb(0x336699).into();
         let overrides = ThemeOverrides {
@@ -302,7 +305,10 @@ mod tests {
             ..ThemeOverrides::default()
         };
         let merged = overrides.apply_to(&base);
-        assert_eq!((merged.opacity, merged.blur, merged.tint), (0.5, false, Some(tint)));
+        assert_eq!(
+            (merged.opacity, merged.blur, merged.tint),
+            (0.5, false, Some(tint))
+        );
         let cleared = ThemeOverrides {
             tint: Some(None),
             ..ThemeOverrides::default()

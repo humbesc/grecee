@@ -8,7 +8,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{App, Div, ElementId, FocusHandle, Role, SharedString, Stateful, Toggled, Window, div, px};
+use gpui::{
+    App, Div, ElementId, FocusHandle, Role, SharedString, Stateful, Toggled, Window, div, px,
+};
 
 use crate::components::style::{StateStyle, apply_state_style};
 use crate::interactive::{Interaction, interactive, props};
@@ -52,7 +54,10 @@ impl Toggle {
         self
     }
 
-    pub(super) fn on_change(mut self, handler: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+    pub(super) fn on_change(
+        mut self,
+        handler: impl Fn(bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
         self.on_change = Some(Rc::new(handler));
         self
     }

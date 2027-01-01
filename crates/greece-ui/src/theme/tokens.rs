@@ -234,4 +234,3 @@ impl Theme {
         Self::build(true)
     }
 }
-

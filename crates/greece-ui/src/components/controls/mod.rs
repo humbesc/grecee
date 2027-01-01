@@ -1,27 +1,27 @@
 //! Buttons, toggles, sliders and text entry.
 
 mod button;
-mod icon_button;
-mod split_button;
-mod kbd;
-mod toggle;
 mod checkbox;
-mod switch;
+mod form;
+mod icon_button;
+mod input;
+mod kbd;
+mod otp;
 mod radio;
 mod slider;
+mod split_button;
+mod switch;
 mod text_input;
-mod otp;
-mod form;
-mod input;
+mod toggle;
 
 pub use button::{Button, ButtonVariant, button};
-pub use icon_button::{IconButton, icon_button};
-pub use split_button::{SplitButton};
-pub use kbd::{Kbd};
 pub use checkbox::{Checkbox, checkbox};
-pub use switch::{Switch, switch};
+pub use form::{Field, Form};
+pub use icon_button::{IconButton, icon_button};
+pub use kbd::Kbd;
+pub use otp::OtpInput;
 pub use radio::{Radio, RadioGroup};
-pub use slider::{Slider, RangeSlider};
+pub use slider::{RangeSlider, Slider};
+pub use split_button::SplitButton;
+pub use switch::{Switch, switch};
 pub use text_input::{TextInput, text_input};
-pub use otp::{OtpInput};
-pub use form::{Form, Field};

@@ -11,8 +11,8 @@ use gpui::{
 use crate::interactive::{Interaction, interactive};
 use crate::theme::ThemeContextExt as _;
 
-use crate::components::{Icon, IconSource};
 use crate::components::style::{StateStyle, apply_state_style};
+use crate::components::{Icon, IconSource};
 
 /// A button whose visible content is one icon and whose accessible name is
 /// supplied by the caller.
@@ -136,7 +136,9 @@ impl RenderOnce for IconButton {
             },
         );
         element = apply_state_style(element, &state_style, self.disabled);
-        if !self.disabled && let Some(on_click) = self.on_click {
+        if !self.disabled
+            && let Some(on_click) = self.on_click
+        {
             element = element.on_click(move |event, window, cx| {
                 on_click(event, window, cx);
             });

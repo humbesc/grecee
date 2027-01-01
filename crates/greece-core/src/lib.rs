@@ -27,10 +27,12 @@ pub use bar::{BarContent, BarItem, BarOverflow};
 pub use gpui;
 pub use io::Io;
 pub use layout::{GpuiContextExt, LayoutContext};
+#[allow(deprecated)]
+pub use motion::LayoutProperty;
 pub use motion::{
     DEFAULT_DAMPING, DEFAULT_EFFECT_DURATION, DEFAULT_STIFFNESS, DEFAULT_THRESHOLD, Entrance, Exit,
-    LayoutProperty, MotionPace, MotionSettings, ReduceMotion, Smooth, SmoothProperty, Spring,
-    Sprung, crossfade_opacity, request_frame_if_needed, set_motion_pace, set_reduce_motion,
+    MotionPace, MotionSettings, ReduceMotion, Smooth, SmoothProperty, Spring, Sprung,
+    crossfade_opacity, request_frame_if_needed, set_motion_pace, set_reduce_motion,
 };
 pub use nav::{
     NavBarModel, NavBarRenderer, NavEntry, NavGroup, NavIcon, NavMetadata, NavRegistry,

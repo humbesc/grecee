@@ -8,14 +8,14 @@ use gpui::{App, Hsla};
 use crate::theme::ThemeContextExt as _;
 
 mod glass;
-mod themed;
-mod smooth;
 mod occluder;
+mod smooth;
+mod themed;
 
-pub use glass::{Glass};
-pub use themed::{Themed};
-pub use smooth::{Smooth};
-pub use occluder::{Occluder};
+pub use glass::Glass;
+pub use occluder::Occluder;
+pub use smooth::Smooth;
+pub use themed::Themed;
 
 /// Whether frosted surfaces are painted. The one way to read `Theme::blur`.
 pub fn blurring(cx: &App) -> bool {

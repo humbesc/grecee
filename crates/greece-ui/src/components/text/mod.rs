@@ -1,13 +1,13 @@
 //! Text, icons, images and avatars.
 
-mod label;
+mod avatar;
 mod clipped_text;
 mod icon;
 mod image;
-mod avatar;
+mod label;
 
-pub use label::{Label, label};
-pub use clipped_text::{ClippedText};
+pub use avatar::Avatar;
+pub use clipped_text::ClippedText;
 pub use icon::{Icon, IconSource, icon};
 pub use image::{Image, image};
-pub use avatar::{Avatar};
+pub use label::{Label, label};

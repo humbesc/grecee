@@ -131,7 +131,10 @@ mod tests {
     fn arguments_reach_fluent_and_later_values_replace_earlier_ones() {
         assert_eq!(Msg::key("greece-items").arg("count", 1).resolve(), "1 item");
         assert_eq!(
-            Msg::key("greece-items").arg("count", 1).arg("count", 4).resolve(),
+            Msg::key("greece-items")
+                .arg("count", 1)
+                .arg("count", 4)
+                .resolve(),
             "4 items"
         );
         assert_eq!(
@@ -142,6 +145,9 @@ mod tests {
 
     #[test]
     fn missing_key_returns_the_key() {
-        assert_eq!(Msg::key("greece-no-such-key").resolve(), "greece-no-such-key");
+        assert_eq!(
+            Msg::key("greece-no-such-key").resolve(),
+            "greece-no-such-key"
+        );
     }
 }

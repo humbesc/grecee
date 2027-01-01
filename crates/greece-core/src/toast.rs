@@ -39,6 +39,7 @@ impl Toast {
     }
 
     /// Alias for [`Toast::with_duration`].
+    #[deprecated(note = "use `with_duration`")]
     pub fn duration(self, duration: Duration) -> Self {
         self.with_duration(duration)
     }
@@ -113,6 +114,7 @@ impl ToastStack {
     }
 
     /// Alias for [`ToastStack::toasts`].
+    #[deprecated(note = "use `toasts`")]
     pub fn active(&self) -> impl Iterator<Item = &Toast> {
         self.toasts()
     }

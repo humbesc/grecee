@@ -27,7 +27,9 @@ pub use settings::{
     DEFAULT_EFFECT_DURATION, MotionPace, MotionSettings, ReduceMotion, set_motion_pace,
     set_reduce_motion,
 };
-pub use smooth::{LayoutProperty, Smooth, SmoothProperty};
+#[allow(deprecated)]
+pub use smooth::LayoutProperty;
+pub use smooth::{Smooth, SmoothProperty};
 pub use spring::{DEFAULT_DAMPING, DEFAULT_STIFFNESS, DEFAULT_THRESHOLD, Spring, Sprung};
 
 use gpui::Window;

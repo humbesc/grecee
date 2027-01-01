@@ -139,6 +139,7 @@ impl App {
     }
 
     /// Alias for [`App::shell`].
+    #[deprecated(note = "use `shell`")]
     pub fn register_shell<S: Shell>(self, shell: S) -> Self {
         self.shell(shell)
     }
@@ -172,6 +173,7 @@ impl App {
     }
 
     /// Alias for [`App::shell_with`].
+    #[deprecated(note = "use `shell_with`")]
     pub fn register_shell_with<S, F>(self, factory: F) -> Self
     where
         S: Shell,
@@ -189,6 +191,7 @@ impl App {
     }
 
     /// Alias for [`App::shell_named`].
+    #[deprecated(note = "use `shell_named`")]
     pub fn register_shell_named<S: Shell>(self, id: impl Into<ShellId>, shell: S) -> Self {
         self.shell_named(id, shell)
     }
@@ -217,6 +220,7 @@ impl App {
     }
 
     /// Alias for [`App::shell_named_with`].
+    #[deprecated(note = "use `shell_named_with`")]
     pub fn register_shell_named_with<S, F>(self, id: impl Into<ShellId>, factory: F) -> Self
     where
         S: Shell,

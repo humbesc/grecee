@@ -243,15 +243,24 @@ mod tests {
     #[test]
     fn default_is_scale_one_rounded_and_keeps_classic_values() {
         let m = Metrics::default();
-        assert_eq!((m.scale, m.rounding, m.row_size), (1.0, Rounding::Rounded, RowSize::Regular));
-        assert_eq!((m.spacing_1, m.radius_md, m.row_height_md), (4.0, 8.0, 36.0));
+        assert_eq!(
+            (m.scale, m.rounding, m.row_size),
+            (1.0, Rounding::Rounded, RowSize::Regular)
+        );
+        assert_eq!(
+            (m.spacing_1, m.radius_md, m.row_height_md),
+            (4.0, 8.0, 36.0)
+        );
         assert_eq!((m.control_height_md, m.font_size_md), (36.0, 14.0));
     }
 
     #[test]
     fn scale_multiplies_sizes_and_clamps() {
         let m = Metrics::default().with_scale(2.0);
-        assert_eq!((m.spacing_2, m.radius_md, m.font_size_md), (16.0, 16.0, 28.0));
+        assert_eq!(
+            (m.spacing_2, m.radius_md, m.font_size_md),
+            (16.0, 16.0, 28.0)
+        );
         assert_eq!(Metrics::default().with_scale(9.0).scale, MAX_SCALE);
         assert_eq!(Metrics::default().with_scale(0.0).scale, MIN_SCALE);
         assert_eq!(m.with_scale(1.0), Metrics::default());
@@ -260,7 +269,10 @@ mod tests {
     #[test]
     fn rounding_and_row_size_change_only_their_fields() {
         let square = Metrics::default().with_rounding(Rounding::Square);
-        assert_eq!((square.radius_sm, square.radius_md, square.radius_lg), (0.0, 0.0, 0.0));
+        assert_eq!(
+            (square.radius_sm, square.radius_md, square.radius_lg),
+            (0.0, 0.0, 0.0)
+        );
         assert_eq!(square.spacing_2, 8.0);
         let compact = Metrics::default().with_row_size(RowSize::Compact);
         assert!(compact.row_height_md < 36.0);

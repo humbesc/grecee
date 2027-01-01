@@ -498,6 +498,7 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
     let _ = std::fs::remove_dir_all(&ftl_dir);
 }
 
+#[allow(deprecated)]
 #[gpui::test]
 fn facade_exposes_shell_registration_aliases(cx: &mut TestAppContext) {
     let app = greece::App::new("dev.greece.e2e-aliases")

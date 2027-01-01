@@ -5,7 +5,14 @@ use proptest::prelude::*;
 fn breakpoints_have_framework_defaults() {
     let bp = Breakpoints::default();
     assert_eq!(
-        (bp.tiny, bp.narrow, bp.regular, bp.wide, bp.spacious, bp.grand),
+        (
+            bp.tiny,
+            bp.narrow,
+            bp.regular,
+            bp.wide,
+            bp.spacious,
+            bp.grand
+        ),
         (0.0, 360.0, 480.0, 720.0, 1100.0, 1440.0)
     );
 }

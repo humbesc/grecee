@@ -140,9 +140,13 @@ pub fn a11y_lint(tree: &A11yTree) -> Vec<String> {
     let mut problems = Vec::new();
     let mut seen_ids = HashSet::new();
     for (id, node) in tree.nodes() {
-        let interactive = node.supports_action(Action::Focus) || node.supports_action(Action::Click);
+        let interactive =
+            node.supports_action(Action::Focus) || node.supports_action(Action::Click);
         if interactive && node.label().is_none_or(|label| label.trim().is_empty()) {
-            problems.push(format!("{id:?} ({:?}) is interactive but has no label", node.role()));
+            problems.push(format!(
+                "{id:?} ({:?}) is interactive but has no label",
+                node.role()
+            ));
         }
         if let Some(author_id) = node.author_id()
             && !seen_ids.insert(author_id.to_string())
@@ -329,7 +333,11 @@ mod lint_tests {
         b.set_position_in_set(1);
         let mut root = Node::new(Role::List);
         root.set_children(vec![NodeId(2), NodeId(3)]);
-        let problems = a11y_lint(&tree(vec![(NodeId(1), root), (NodeId(2), a), (NodeId(3), b)]));
+        let problems = a11y_lint(&tree(vec![
+            (NodeId(1), root),
+            (NodeId(2), a),
+            (NodeId(3), b),
+        ]));
         assert_eq!(problems.len(), 2, "{problems:?}");
     }
 }

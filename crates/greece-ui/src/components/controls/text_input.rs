@@ -160,14 +160,14 @@ impl RenderOnce for TextInput {
 
         let mut element = interactive(
             div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .w_full()
-            .min_h(px(metrics.control_height_md))
-            .px(px(metrics.spacing_3))
-            .py(px(metrics.spacing_2))
-            .cursor(CursorStyle::IBeam),
+                .flex()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .min_h(px(metrics.control_height_md))
+                .px(px(metrics.spacing_3))
+                .py(px(metrics.spacing_2))
+                .cursor(CursorStyle::IBeam),
             Interaction {
                 id: self.id,
                 role: Role::TextInput,
@@ -177,10 +177,10 @@ impl RenderOnce for TextInput {
                 focusable: true,
             },
         )
-            .aria_value(value.clone())
-            .when_some(placeholder.clone(), |this, placeholder| {
-                this.aria_placeholder(placeholder)
-            });
+        .aria_value(value.clone())
+        .when_some(placeholder.clone(), |this, placeholder| {
+            this.aria_placeholder(placeholder)
+        });
 
         element = apply_state_style(element, &state_style, self.disabled);
 

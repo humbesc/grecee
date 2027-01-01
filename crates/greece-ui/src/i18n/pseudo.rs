@@ -107,7 +107,10 @@ mod tests {
     #[test]
     fn decorates_plain_messages_and_keeps_placeables() {
         let source = pseudo_locale_source("a-key = Hello, { $name }!\n# note\n");
-        assert_eq!(source, "a-key = [H\u{e9}ll\u{f3}, { $name }!~~~~]\n# note\n");
+        assert_eq!(
+            source,
+            "a-key = [H\u{e9}ll\u{f3}, { $name }!~~~~]\n# note\n"
+        );
     }
 
     #[test]

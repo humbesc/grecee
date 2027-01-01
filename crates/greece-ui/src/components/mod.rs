@@ -11,8 +11,8 @@ pub mod list;
 pub mod overlay;
 pub mod scroll;
 pub mod settings;
-mod style;
 pub mod structure;
+mod style;
 pub mod text;
 
 pub use controls::*;

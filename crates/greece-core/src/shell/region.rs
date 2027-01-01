@@ -40,6 +40,7 @@ impl Region {
     }
 
     /// Alias for [`Region::resize_edge`].
+    #[deprecated(note = "use `resize_edge`")]
     pub const fn edge(self) -> Option<RegionEdge> {
         self.resize_edge()
     }
@@ -67,6 +68,7 @@ impl Region {
     }
 
     /// Alias for [`Region::resized_size_for_drag`].
+    #[deprecated(note = "use `resized_size_for_drag`")]
     pub fn resize_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Option<Pixels> {
         self.resized_size_for_drag(start_size, delta)
     }
@@ -117,6 +119,7 @@ impl RegionEdge {
     }
 
     /// Alias for [`RegionEdge::resized_size_for_drag`].
+    #[deprecated(note = "use `resized_size_for_drag`")]
     pub fn resize_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Pixels {
         self.resized_size_for_drag(start_size, delta)
     }

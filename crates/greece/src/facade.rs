@@ -115,8 +115,9 @@ impl App {
     }
 
     /// Alias for [`App::shell`].
+    #[deprecated(note = "use `shell`")]
     pub fn register_shell<S: Shell>(mut self, shell: S) -> Self {
-        self.inner = self.inner.register_shell(shell);
+        self.inner = self.inner.shell(shell);
         self
     }
 
@@ -135,12 +136,13 @@ impl App {
     }
 
     /// Alias for [`App::shell_with`].
+    #[deprecated(note = "use `shell_with`")]
     pub fn register_shell_with<S, F>(mut self, factory: F) -> Self
     where
         S: Shell,
         F: FnOnce(&mut GpuiApp) -> S + 'static,
     {
-        self.inner = self.inner.register_shell_with(factory);
+        self.inner = self.inner.shell_with(factory);
         self
     }
 
@@ -151,12 +153,13 @@ impl App {
     }
 
     /// Alias for [`App::shell_named`].
+    #[deprecated(note = "use `shell_named`")]
     pub fn register_shell_named<S: Shell>(
         mut self,
         id: impl Into<greece_core::ShellId>,
         shell: S,
     ) -> Self {
-        self.inner = self.inner.register_shell_named(id, shell);
+        self.inner = self.inner.shell_named(id, shell);
         self
     }
 
@@ -171,6 +174,7 @@ impl App {
     }
 
     /// Alias for [`App::shell_named_with`].
+    #[deprecated(note = "use `shell_named_with`")]
     pub fn register_shell_named_with<S, F>(
         mut self,
         id: impl Into<greece_core::ShellId>,
@@ -180,7 +184,7 @@ impl App {
         S: Shell,
         F: FnOnce(&mut GpuiApp) -> S + 'static,
     {
-        self.inner = self.inner.register_shell_named_with(id, factory);
+        self.inner = self.inner.shell_named_with(id, factory);
         self
     }
 

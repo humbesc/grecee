@@ -1612,7 +1612,7 @@ fn recording_shell(cx: &gpui::App) -> Entity<RecordingShell> {
 fn shell_changes_apply_arriving_screen_overrides(cx: &mut TestAppContext) {
     let app = App::new("dev.greece.screen-shell-overrides")
         .initial(TestRoute::Home)
-        .register_shell(RecordingShell::new("Recording"))
+        .shell(RecordingShell::new("Recording"))
         .route(HomeScreen::reg())
         .route(DetailScreen::reg())
         .route_with::<RecordingScreen>(RecordingScreen::reg());
@@ -1651,6 +1651,7 @@ fn shell_changes_apply_arriving_screen_overrides(cx: &mut TestAppContext) {
     });
 }
 
+#[allow(deprecated)]
 #[gpui::test]
 fn shell_registration_aliases_match_shell_methods(cx: &mut TestAppContext) {
     let app = App::new("dev.greece.shell-aliases")

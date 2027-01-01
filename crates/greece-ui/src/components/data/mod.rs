@@ -2,4 +2,4 @@
 
 mod table;
 
-pub use table::{Table, ColumnSpec, TableDelegate};
+pub use table::{ColumnSpec, Table, TableDelegate};

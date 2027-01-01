@@ -18,6 +18,7 @@ pub enum SmoothProperty {
 }
 
 /// Alias for [`SmoothProperty`].
+#[deprecated(note = "use `SmoothProperty`")]
 pub type LayoutProperty = SmoothProperty;
 
 /// Animates one layout property through a spring.
@@ -131,6 +132,7 @@ impl Smooth {
     }
 
     /// Alias for [`Smooth::value`].
+    #[deprecated(note = "use `value`")]
     pub fn current(&self) -> f32 {
         self.value()
     }

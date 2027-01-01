@@ -87,11 +87,13 @@ impl RegionResize {
     }
 
     /// Alias for [`RegionResize::min_inline_size`].
+    #[deprecated(note = "use `min_inline_size`")]
     pub fn with_min_inline_size(self, min_inline_size: Pixels) -> Self {
         self.min_inline_size(min_inline_size)
     }
 
     /// Alias for [`RegionResize::max_inline_size`].
+    #[deprecated(note = "use `max_inline_size`")]
     pub fn with_max_inline_size(self, max_inline_size: impl Into<Option<Pixels>>) -> Self {
         self.max_inline_size(max_inline_size)
     }
@@ -189,6 +191,7 @@ impl RegionResizer {
     }
 
     /// Alias for [`RegionResizer::resizable`].
+    #[deprecated(note = "use `resizable`")]
     pub fn with_resizable(self, region: Region, resizable: bool) -> Self {
         self.resizable(region, resizable)
     }
@@ -212,6 +215,7 @@ impl RegionResizer {
     }
 
     /// Alias for [`RegionResizer::region_resize`].
+    #[deprecated(note = "use `region_resize`")]
     pub fn with_region_resize(self, region: Region, resize: RegionResize) -> Self {
         self.region_resize(region, resize)
     }
@@ -227,6 +231,7 @@ impl RegionResizer {
     }
 
     /// Alias for [`RegionResizer::resize_config`].
+    #[deprecated(note = "use `resize_config`")]
     pub fn region_resize_config(&self, region: Region) -> RegionResize {
         self.resize_config(region)
     }
@@ -331,6 +336,7 @@ impl RegionResizer {
     }
 
     /// Alias for [`RegionResizer::resolved_inline_size`].
+    #[deprecated(note = "use `resolved_inline_size`")]
     pub fn inline_size(&self, region: Region, desired_inline_size: Pixels) -> Pixels {
         self.resolved_inline_size(region, desired_inline_size)
     }
@@ -349,6 +355,7 @@ impl RegionResizer {
     }
 
     /// Alias for [`RegionResizer::resize_region`].
+    #[deprecated(note = "use `resize_region`")]
     pub fn set_resized_inline_size(&mut self, region: Region, size: Pixels) -> Option<Pixels> {
         self.resize_region(region, size)
     }
@@ -468,6 +475,7 @@ impl RegionResizer {
     }
 
     /// Alias for [`RegionResizer::resize_handle`].
+    #[deprecated(note = "use `resize_handle`")]
     pub fn handle(
         &self,
         region: Region,

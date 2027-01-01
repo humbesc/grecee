@@ -11,8 +11,8 @@ use gpui::{
 use crate::interactive::{Interaction, interactive, props};
 use crate::theme::{Theme, ThemeContextExt as _};
 
-use crate::components::{Icon, IconSource};
 use crate::components::style::{StateStyle, apply_state_style};
+use crate::components::{Icon, IconSource};
 
 /// Visual variants for [`Button`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -190,15 +190,15 @@ impl RenderOnce for Button {
 
         let mut element = interactive(
             div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(gap)
-            .px(px(metrics.spacing_3))
-            .py(px(metrics.spacing_2))
-            .min_h(px(metrics.control_height_md))
-            .cursor_pointer(),
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_center()
+                .gap(gap)
+                .px(px(metrics.spacing_3))
+                .py(px(metrics.spacing_2))
+                .min_h(px(metrics.control_height_md))
+                .cursor_pointer(),
             Interaction {
                 id: self.id,
                 role: gpui::Role::Button,
@@ -211,7 +211,9 @@ impl RenderOnce for Button {
 
         element = apply_state_style(element, &state_style, self.disabled);
 
-        if !self.disabled && let Some(on_click) = self.on_click {
+        if !self.disabled
+            && let Some(on_click) = self.on_click
+        {
             element = element.on_click(move |event, window, cx| {
                 on_click(event, window, cx);
             });
