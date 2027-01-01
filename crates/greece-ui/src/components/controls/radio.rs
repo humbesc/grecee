@@ -30,6 +30,7 @@ use gpui::{
 };
 
 
+use super::switch::state_amount;
 use super::toggle::Toggle;
 use crate::Block;
 use crate::blocks::behavior::TabStop as RovingStop;
@@ -86,13 +87,17 @@ impl Radio {
 
 impl RenderOnce for Radio {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let selected = self.selected;
+        let amount = state_amount(self.toggle.id(), selected, window, cx).clamp(0.0, 1.0);
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let selected = self.selected;
         let ring = metrics.font_size_lg;
+        let layer = |on: bool| {
+            StyleRefinement::default().border_color(if on { theme.accent } else { theme.border })
+        };
         let ring_style = StateStyle::new()
             .default(
-                StyleRefinement::default()
+                StateStyle::blend(&layer(false), &layer(true), amount)
                     .size(px(ring))
                     .flex_none()
                     .flex()
@@ -100,7 +105,6 @@ impl RenderOnce for Radio {
                     .justify_center()
                     .rounded(px(metrics.radius_full))
                     .border(px(metrics.border_width))
-                    .border_color(if selected { theme.accent } else { theme.border })
                     .bg(theme.surface),
             )
             .hover(StyleRefinement::default().border_color(theme.border_hover))
@@ -114,12 +118,13 @@ impl RenderOnce for Radio {
             "radio-ring",
             ring_style,
             move |mark, theme, disabled| {
-                if !selected {
+                // The dot grows and shrinks with the State channel.
+                if amount <= 0.0 {
                     return mark;
                 }
                 mark.child(
                     div()
-                        .size(px(ring * DOT_RATIO))
+                        .size(px(ring * DOT_RATIO * amount))
                         .rounded(px(theme.metrics.radius_full))
                         .bg(if disabled {
                             theme.text_disabled
