@@ -31,11 +31,12 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, ElementId, FocusHandle, LongPressEvent, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, Role, TouchPhase, Window, anchored, canvas, deferred, div, point,
-    px,
+    MouseUpEvent, Pixels, Point, Role, TouchPhase, Window, canvas, div, point, px,
 };
 
-use super::super::overlay::{Menu, MenuEntry, MenuItem};
+use super::super::overlay::{Menu, MenuEntry, MenuItem, Placement};
+use crate::blocks::levels::{FocusClaim, Host, OverlayData};
+use crate::blocks::visual::Layer;
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -287,19 +288,25 @@ impl RenderOnce for LongPress {
                 }
             });
         }
-        let mut root = root.children(self.child);
-        if let Some(at) = open {
-            root = root.child(menu_overlay(
-                &self.id,
-                &state,
-                at,
-                pointer,
-                self.label,
-                self.entries,
-                cx,
-            ));
-        }
-        root
+        let root = root.children(self.child);
+        let surface_label = self.label.clone().unwrap_or_else(|| Msg::key(LABEL_KEY));
+        let mut overlay = OverlayData::new((self.id.clone(), "overlay"));
+        overlay.disclosure.open = Some(open.is_some());
+        overlay.focus = FocusClaim::FirstItem;
+        // The menu paints itself and closes on Escape and outside clicks through the host.
+        overlay.surface = Layer::Clear;
+        overlay.label = Some(surface_label);
+        let at = open.unwrap_or_default();
+        overlay.host = Host::Anchored {
+            placement: Placement::BottomStart,
+            at: Some(point(at.x + px(cx.theme().metrics.spacing_1), at.y)),
+        };
+        let close_state = state.clone();
+        overlay.on_dismiss = Some(Rc::new(move |_, window, cx| close(&close_state, window, cx)));
+        // A new opening gets a new menu id, so no row highlight or scroll carries over.
+        let generation = overlay.state(window, cx).generation(cx);
+        let menu = menu(&self.id, &state, generation, pointer, self.label, self.entries);
+        root.child(overlay.host(None, menu.into_any_element(), window, cx))
     }
 }
 
@@ -436,51 +443,44 @@ fn listener(state: &StateHandle, hooks: Hooks) -> impl IntoElement {
     .size_full()
 }
 
-/// The menu, anchored at `at`. `pointer` is the held pointer, if any: the
-/// menu highlights the row under it and picks that row when it goes away.
-fn menu_overlay(
+/// Closes the menu and forgets the held pointer.
+fn close(state: &StateHandle, window: &mut Window, cx: &mut App) {
+    state.update(cx, |s, _| {
+        s.open = None;
+        s.pointer = None;
+    });
+    window.refresh();
+}
+
+/// The menu. `pointer` is the held pointer, if any: the menu highlights the row
+/// under it and picks that row when it goes away.
+fn menu(
     id: &ElementId,
     state: &StateHandle,
-    at: Point<Pixels>,
+    generation: u32,
     pointer: Option<Point<Pixels>>,
     label: Option<Msg>,
     entries: Vec<MenuEntry>,
-    cx: &App,
-) -> impl IntoElement {
-    let gap = cx.theme().metrics.spacing_1;
+) -> Menu {
     let close_state = state.clone();
-    let close = move |window: &mut Window, cx: &mut App| {
-        close_state.update(cx, |s, _| {
-            s.open = None;
-            s.pointer = None;
-        });
-        window.refresh();
-    };
-    let (menu_close, out_close) = (close.clone(), close);
-    let mut menu = Menu::new((id.clone(), "menu"))
-        .autofocus(true)
-        .track_pointer(pointer)
-        .pick_on_release(true)
-        // Floats over content; its wrapper already closes on an outside click.
-        .occlude(true)
-        .close_on_outside_click(false)
-        .on_close(menu_close);
+    let mut menu = Menu::new(ElementId::NamedInteger(
+        format!("{id}/menu").into(),
+        u64::from(generation),
+    ))
+    .autofocus(true)
+    .track_pointer(pointer)
+    .pick_on_release(true)
+    // Floats over content; the host closes on an outside click.
+    .occlude(true)
+    .close_on_outside_click(false)
+    .on_close(move |window, cx| close(&close_state, window, cx));
     if let Some(label) = label {
         menu = menu.aria_label(label);
     }
     for entry in entries {
         menu = menu.entry(entry);
     }
-    deferred(
-        anchored()
-            .position(point(at.x + px(gap), at.y + px(gap)))
-            .snap_to_window_with_margin(px(cx.theme().metrics.spacing_2))
-            .child(
-                div()
-                    .on_mouse_down_out(move |_, window, cx| out_close(window, cx))
-                    .child(menu),
-            ),
-    )
+    menu
 }
 
 #[cfg(test)]

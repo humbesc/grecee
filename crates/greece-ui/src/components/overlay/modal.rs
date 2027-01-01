@@ -33,6 +33,8 @@ use gpui::{
     AnyElement, App, ElementId, FocusHandle, MouseButton, Role, SharedString, Window, div, px,
 };
 
+use crate::blocks::behavior::Callback;
+use crate::blocks::levels::{FocusClaim, Host, OverlayData};
 use crate::msg::Msg;
 use crate::surface::{Glass as _, Occluder};
 use crate::theme::ThemeContextExt as _;
@@ -69,14 +71,7 @@ impl ModalSize {
     }
 }
 
-/// What asked the dialog to close.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DismissSource {
-    /// The Escape key.
-    Escape,
-    /// A click on the scrim outside the card.
-    Scrim,
-}
+pub use crate::blocks::behavior::DismissSource;
 
 /// Which sources may dismiss a modal. Both are allowed by default.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -102,6 +97,7 @@ impl DismissPolicy {
         match source {
             DismissSource::Escape => self.escape,
             DismissSource::Scrim => self.scrim,
+            DismissSource::Outside => false,
         }
     }
 }
@@ -111,41 +107,46 @@ fn part(id: &ElementId, name: &'static str) -> ElementId {
     ElementId::NamedChild(Arc::new(id.clone()), name.into())
 }
 
-type DismissHandler = Rc<dyn Fn(&mut Window, &mut App)>;
-
 /// A centered dialog with a scrim, title, body and footer actions.
-#[derive(IntoElement)]
+///
+/// It sits on the Overlay level (design 9.6 O4): `overlay` holds the `Dismiss` sources and the
+/// `FocusClaim`. The caller still mounts it and feeds `opacity`, so the host's keyed open
+/// state is not used.
+#[derive(IntoElement, crate::Block)]
+#[block(level = Overlay, field = overlay)]
 pub struct Modal {
+    overlay: OverlayData,
     id: ElementId,
     title: Msg,
     body: Vec<AnyElement>,
     actions: Vec<AnyElement>,
     size: ModalSize,
-    policy: DismissPolicy,
     alert: bool,
     opacity: f32,
     tab_stops: Vec<FocusHandle>,
-    initial_focus: Option<FocusHandle>,
     return_focus: Option<FocusHandle>,
-    on_dismiss: Option<DismissHandler>,
 }
 
 impl Modal {
     /// Creates a modal with a stable id and a title.
     pub fn new(id: impl Into<ElementId>, title: impl Into<Msg>) -> Self {
+        let id = id.into();
+        let mut overlay = OverlayData::new(id.clone());
+        overlay.host = Host::Centered { scrim: true };
+        overlay.focus = FocusClaim::Keep;
+        // The scrim is the only "outside" of a modal.
+        overlay.dismiss.outside = false;
         Self {
-            id: id.into(),
+            overlay,
+            id,
             title: title.into(),
             body: Vec::new(),
             actions: Vec::new(),
             size: ModalSize::default(),
-            policy: DismissPolicy::default(),
             alert: false,
             opacity: 1.0,
             tab_stops: Vec::new(),
-            initial_focus: None,
             return_focus: None,
-            on_dismiss: None,
         }
     }
 
@@ -169,13 +170,13 @@ impl Modal {
 
     /// Sets whether Escape dismisses.
     pub fn dismiss_on_escape(mut self, allow: bool) -> Self {
-        self.policy.escape = allow;
+        self.overlay.dismiss.escape = allow;
         self
     }
 
     /// Sets whether a click on the scrim dismisses.
     pub fn dismiss_on_scrim(mut self, allow: bool) -> Self {
-        self.policy.scrim = allow;
+        self.overlay.dismiss.scrim = allow;
         self
     }
 
@@ -200,7 +201,7 @@ impl Modal {
 
     /// Focuses `handle` when nothing inside the dialog has focus.
     pub fn initial_focus(mut self, handle: &FocusHandle) -> Self {
-        self.initial_focus = Some(handle.clone());
+        self.overlay.focus = FocusClaim::Handle(handle.clone());
         self
     }
 
@@ -212,13 +213,13 @@ impl Modal {
 
     /// Registers the handler called when Escape or the scrim asks to close.
     pub fn on_dismiss(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.on_dismiss = Some(Rc::new(handler));
+        self.overlay.on_dismiss = Some(Rc::new(move |_, window, cx| handler(window, cx)));
         self
     }
 
-    /// Gives focus to [`Modal::initial_focus`] unless focus is already inside.
+    /// Gives focus to the claimed handle unless focus is already inside.
     fn claim_focus(&self, window: &mut Window, cx: &mut App) {
-        let Some(initial) = &self.initial_focus else {
+        let FocusClaim::Handle(initial) = &self.overlay.focus else {
             return;
         };
         let inside = self
@@ -231,28 +232,23 @@ impl Modal {
         }
     }
 
-    /// A function that runs a dismissal from `source`, or `None` when the
-    /// policy or the missing handler means it does nothing.
-    fn dismisser(&self, source: DismissSource) -> Option<impl Fn(&mut Window, &mut App) + 'static> {
-        let handler = self
-            .on_dismiss
-            .clone()
-            .filter(|_| self.policy.allows(source))?;
+    /// Runs a dismissal: focus goes back to the opener, then the caller's handler runs.
+    fn dismisser(&self) -> Option<Callback<DismissSource>> {
+        let handler = self.overlay.on_dismiss.clone()?;
         let back = self.return_focus.clone();
-        Some(move |window: &mut Window, cx: &mut App| {
+        Some(Rc::new(move |source, window, cx| {
             if let Some(back) = &back {
                 window.focus(back, cx);
             }
-            handler(window, cx);
-        })
+            handler(source, window, cx);
+        }))
     }
 }
 
 impl RenderOnce for Modal {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         self.claim_focus(window, cx);
-        let escape = self.dismisser(DismissSource::Escape);
-        let scrim = self.dismisser(DismissSource::Scrim);
+        let on = self.dismisser();
         let title = self.title.resolve();
         let card = self.card(title, cx);
 
@@ -271,16 +267,16 @@ impl RenderOnce for Modal {
             .scrim_surface(cx)
             .opacity(self.opacity)
             .child(trap);
-        if let Some(scrim) = scrim {
-            root = root.on_mouse_down(MouseButton::Left, move |_, window, cx| scrim(window, cx));
-        }
-        if let Some(escape) = escape {
-            root = root.on_key_down(move |event, window, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    escape(window, cx);
-                }
-            });
+        // No handler: nothing dismisses, and Escape keeps bubbling.
+        if let Some(on) = on {
+            let dismiss = self.overlay.dismiss;
+            if dismiss.scrim {
+                let on = on.clone();
+                root = root.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    on(DismissSource::Scrim, window, cx);
+                });
+            }
+            root = dismiss.attach(root, on);
         }
         root
     }
