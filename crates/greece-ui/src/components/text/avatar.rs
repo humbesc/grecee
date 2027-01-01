@@ -38,15 +38,7 @@ impl AvatarSize {
     }
 }
 
-/// The initials of `name`: the first letter of its first and last words,
-/// upper-cased. A single word gives one letter; no letters give `?`.
-pub fn initials(name: &str) -> String {
-    let mut words = name.split_whitespace().filter_map(|w| w.chars().next());
-    let first = words.next();
-    let last = words.last();
-    let letters: String = first.into_iter().chain(last).flat_map(char::to_uppercase).collect();
-    if letters.is_empty() { "?".into() } else { letters }
-}
+pub use crate::blocks::initials;
 
 /// An image or initials in a circle or rounded square.
 #[derive(IntoElement)]
@@ -122,18 +114,5 @@ impl RenderOnce for Avatar {
                 .text_size(px(metrics.font_size_md))
                 .child(initials(&name)),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::initials;
-
-    #[test]
-    fn initials_use_first_and_last_words() {
-        assert_eq!(initials("Ada Lovelace"), "AL");
-        assert_eq!(initials("  ada   king  lovelace "), "AL");
-        assert_eq!(initials("bob"), "B");
-        assert_eq!(initials("  "), "?");
     }
 }

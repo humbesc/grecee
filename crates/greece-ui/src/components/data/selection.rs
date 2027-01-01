@@ -14,6 +14,10 @@
 
 use std::collections::BTreeSet;
 
+use gpui::Modifiers;
+
+use crate::blocks::{Axis, KeyIntent, TextDir};
+
 /// How many rows may be selected.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SelectionMode {
@@ -111,18 +115,24 @@ pub(crate) enum TableKey {
 }
 
 impl TableKey {
-    /// The table key for a GPUI key name, or `None` if it is not one.
-    pub(crate) fn parse(name: &str, secondary: bool) -> Option<Self> {
-        Some(match (name, secondary) {
-            ("up", _) => Self::Up,
-            ("down", _) => Self::Down,
-            ("pageup", _) => Self::PageUp,
-            ("pagedown", _) => Self::PageDown,
-            ("home", _) => Self::Home,
-            ("end", _) => Self::End,
-            ("a", true) => Self::SelectAll,
-            ("space", false) => Self::Toggle,
-            ("enter", _) => Self::Activate,
+    /// The table key for a GPUI key name and modifiers, or `None` if it is not one.
+    ///
+    /// Movement and activation come from [`KeyIntent`]; select-all and toggle
+    /// are table-only and stay here.
+    pub(crate) fn parse(name: &str, mods: Modifiers, secondary: bool) -> Option<Self> {
+        match (name, secondary) {
+            ("a", true) => return Some(Self::SelectAll),
+            ("space", false) => return Some(Self::Toggle),
+            _ => {}
+        }
+        Some(match KeyIntent::from_key(name, mods, Axis::Vertical, TextDir::Ltr)? {
+            KeyIntent::Prev => Self::Up,
+            KeyIntent::Next => Self::Down,
+            KeyIntent::PagePrev => Self::PageUp,
+            KeyIntent::PageNext => Self::PageDown,
+            KeyIntent::First => Self::Home,
+            KeyIntent::Last => Self::End,
+            KeyIntent::Activate => Self::Activate,
             _ => return None,
         })
     }
@@ -332,9 +342,9 @@ mod tests {
 
     #[test]
     fn key_names_map() {
-        assert_eq!(TableKey::parse("a", true), Some(TableKey::SelectAll));
-        assert_eq!(TableKey::parse("a", false), None);
-        assert_eq!(TableKey::parse("space", false), Some(TableKey::Toggle));
-        assert_eq!(TableKey::parse("x", false), None);
+        assert_eq!(TableKey::parse("a", Modifiers::default(), true), Some(TableKey::SelectAll));
+        assert_eq!(TableKey::parse("a", Modifiers::default(), false), None);
+        assert_eq!(TableKey::parse("space", Modifiers::default(), false), Some(TableKey::Toggle));
+        assert_eq!(TableKey::parse("x", Modifiers::default(), false), None);
     }
 }

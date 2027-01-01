@@ -377,7 +377,7 @@ impl Shared {
 
     fn key(&self, event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App) {
         let modifiers = event.keystroke.modifiers;
-        let Some(key) = TableKey::parse(&event.keystroke.key, modifiers.secondary(cx)) else {
+        let Some(key) = TableKey::parse(&event.keystroke.key, modifiers, modifiers.secondary(cx)) else {
             return;
         };
         let row_h = px(cx.theme().metrics.row_height_md);

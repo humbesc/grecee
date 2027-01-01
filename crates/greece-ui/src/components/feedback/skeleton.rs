@@ -28,8 +28,6 @@ const PULSE_MS: u64 = 1400;
 const REDRAW_MS: u64 = 50;
 /// The dimmest point of the pulse.
 const PULSE_FLOOR: f32 = 0.45;
-/// Most letters an [`Initials`] placeholder shows.
-const MAX_INITIALS: usize = 2;
 
 fn pulse_opacity(phase: f32) -> f32 {
     1.0 - (1.0 - PULSE_FLOOR) * wave(phase)
@@ -112,21 +110,6 @@ impl RenderOnce for Skeleton {
     }
 }
 
-/// The capital letters of the first and last word of `name`, at most
-/// [`MAX_INITIALS`].
-fn initials_of(name: &str) -> String {
-    let mut words = name.split_whitespace();
-    let first = words.next();
-    let last = words.next_back();
-    first
-        .into_iter()
-        .chain(last)
-        .filter_map(|word| word.chars().next())
-        .flat_map(char::to_uppercase)
-        .take(MAX_INITIALS)
-        .collect()
-}
-
 /// A round placeholder showing someone's initials, for an avatar still loading.
 #[derive(IntoElement)]
 pub struct Initials {
@@ -175,7 +158,7 @@ impl RenderOnce for Initials {
             .text_color(theme.text_secondary)
             .text_size(size * INITIALS_TEXT_SHARE)
             .opacity(opacity)
-            .child(initials_of(&name))
+            .child(crate::blocks::initials(&name))
     }
 }
 
@@ -185,14 +168,6 @@ const INITIALS_TEXT_SHARE: f32 = 0.4;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn initials_use_first_and_last_word() {
-        assert_eq!(initials_of("Ada Lovelace"), "AL");
-        assert_eq!(initials_of("ada king lovelace"), "AL");
-        assert_eq!(initials_of("plato"), "P");
-        assert_eq!(initials_of("  "), "");
-    }
 
     #[test]
     fn pulse_stays_between_floor_and_full() {
