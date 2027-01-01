@@ -1,3 +1,9 @@
-//! Text editing internals: selection, caret, clipboard and key bindings.
+//! Text editing internals: selection, caret movement and key mapping.
 //!
-//! Placeholder created in Step 0 and owned by agent 9.
+//! Responsibility: turn keystrokes into edits of a plain string, with no
+//! drawing and no GPUI state. [`edit`] holds the pure text model,
+//! [`keys`] maps a keystroke to a command. `TextInput` and `OtpInput` call
+//! these and own the drawing and the clipboard.
+
+pub(crate) mod edit;
+pub(crate) mod keys;
