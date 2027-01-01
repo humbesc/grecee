@@ -9,7 +9,7 @@
 //! rows are drawn with GPUI's `list` directly and carry the `Row` role instead
 //! of the `ListItem` role that [`VirtualList`](crate::VirtualList) would add,
 //! because a table is not a list for assistive technology. A table narrower
-//! than its columns' minimum widths scrolls sideways inside a [`ScrollArea`];
+//! than its columns' minimum widths scrolls sideways;
 //! the header stays above the rows.
 //!
 //! ```ignore
@@ -45,7 +45,6 @@ use super::delegate::TableDelegate;
 use super::selection::{ClickKeys, Grid, Selection, SelectionMode, TableKey, click, step};
 use crate::a11y::{compound_accessibility_id, compound_id};
 use crate::components::list::{EdgeFade, FadeEdge, VirtualListState};
-use crate::components::scroll::ScrollArea;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -438,8 +437,12 @@ impl RenderOnce for Table {
             .min_w(px(min_total(&columns) * m.scale))
             .child(header)
             .child(body);
-        let scroller = ScrollArea::new(ElementId::Name(format!("{}-x", self.id).into()))
-            .horizontal()
+        // shortcut: a plain sideways-scrolling div, with no scrollbar. `ScrollArea`
+        // sizes its content with `min_h_full`, which leaves the rows no height;
+        // upgrade when it can give its child the full viewport height.
+        let scroller = div()
+            .id(ElementId::Name(format!("{}-x", self.id).into()))
+            .overflow_x_scroll()
             .size_full()
             .child(inner);
 
