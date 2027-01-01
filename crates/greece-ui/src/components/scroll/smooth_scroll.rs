@@ -21,11 +21,15 @@ use std::time::Instant;
 
 use gpui::{App, Pixels, ScrollHandle, Window, point, px};
 
+use super::thumb::PAGE_SHARE;
 use crate::motion::{MotionSettings, Sprung};
 
 /// Longest frame step fed to the spring, so a stalled frame does not jump.
 /// Non-scaling safety bound.
 const MAX_STEP_SECS: f32 = 0.05;
+/// Step used on the first frame of a glide, when there is no earlier frame
+/// to measure from: one frame at 60 Hz. Non-scaling.
+const FIRST_STEP_SECS: f32 = 1.0 / 60.0;
 /// A handle that moved this far from the glide's own position was moved by
 /// someone else. Non-scaling tolerance in logical pixels.
 const EXTERNAL_MOVE: f32 = 1.5;
@@ -97,7 +101,7 @@ impl SmoothScroll {
     /// Glides one viewport page. `direction` is `-1` for back, `1` for forward.
     pub fn page(&self, direction: i8) {
         let height = self.handle.bounds().size.height;
-        self.scroll_by(px(0.0), height * (0.9 * f32::from(direction)));
+        self.scroll_by(px(0.0), height * (PAGE_SHARE * f32::from(direction)));
     }
 
     /// Advances the glide by one frame. Call once per render.
@@ -117,7 +121,7 @@ impl SmoothScroll {
         }
         let dt = state
             .last_tick
-            .map_or(1.0 / 60.0, |last| (now - last).as_secs_f32())
+            .map_or(FIRST_STEP_SECS, |last| (now - last).as_secs_f32())
             .min(MAX_STEP_SECS);
         state.last_tick = Some(now);
         state

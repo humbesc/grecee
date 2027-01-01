@@ -70,10 +70,15 @@ fn virtual_list_is_a_list_with_positions_and_builds_only_nearby_rows() {
         rows.iter()
             .all(|(_, node)| node.size_of_set() == Some(ROWS))
     );
-    assert!(
-        rows.iter()
-            .any(|(_, node)| node.position_in_set() == Some(1))
-    );
+    // Every row states its place, and the places run without gaps from the first row.
+    let mut places: Vec<_> = rows
+        .iter()
+        .map(|(_, node)| node.position_in_set().expect("row has a position"))
+        .collect();
+    places.sort_unstable();
+    let expected: Vec<_> = (places[0]..places[0] + places.len()).collect();
+    assert_eq!(places, expected, "{}", tree.summary());
+    assert!(places[0] <= 1, "{}", tree.summary());
 }
 
 #[test]

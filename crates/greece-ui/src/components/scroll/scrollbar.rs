@@ -28,12 +28,12 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    App, Axis, Bounds, Context, DragMoveEvent, ElementId, Empty, Entity, MouseButton, Pixels,
-    Point, Role, ScrollHandle, Window, div, px,
+    App, Axis, Bounds, Context, Div, DragMoveEvent, ElementId, Empty, Entity, Hsla, MouseButton,
+    MouseDownEvent, MouseUpEvent, Pixels, Point, Role, ScrollHandle, Stateful, Window, div, px,
 };
 
 use super::smooth_scroll::SmoothScroll;
-use super::thumb::{Thumb, drag_target};
+use super::thumb::{PAGE_SHARE, Thumb, drag_target};
 use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -41,8 +41,6 @@ use crate::theme::ThemeContextExt as _;
 /// How long an auto scrollbar stays after the last scroll or hover.
 /// A non-scaling timing, in the spirit of platform overlay scrollbars.
 const LINGER: Duration = Duration::from_millis(1000);
-/// A page press moves this share of the viewport.
-const PAGE_SHARE: f32 = 0.9;
 
 /// When a scrollbar is visible.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -249,6 +247,143 @@ impl Scrollbar {
     }
 }
 
+/// The bar's frame: an absolute strip along one edge, named and valued for
+/// assistive technology. It is drawn empty when the thumb is hidden.
+fn frame(id: &ElementId, measure: &Measure, label: Option<Msg>, hit: f32) -> Stateful<Div> {
+    let axis = measure.axis;
+    let default_label = match axis {
+        Axis::Vertical => "greece-scrollbar-vertical",
+        Axis::Horizontal => "greece-scrollbar-horizontal",
+    };
+    let name = label.unwrap_or_else(|| Msg::key(default_label)).resolve();
+    let root = div()
+        .id(id.clone())
+        .accessibility_id(id.to_string())
+        .role(Role::ScrollBar)
+        .aria_label(name)
+        .aria_orientation(match axis {
+            Axis::Vertical => gpui::Orientation::Vertical,
+            Axis::Horizontal => gpui::Orientation::Horizontal,
+        })
+        .aria_min_numeric_value(0.0)
+        .aria_max_numeric_value(f64::from(measure.max()))
+        .aria_numeric_value(f64::from(measure.scrolled()))
+        .absolute();
+    match axis {
+        Axis::Vertical => root.top_0().right_0().bottom(px(measure.corner)).w(px(hit)),
+        Axis::Horizontal => root
+            .left_0()
+            .bottom_0()
+            .right(px(measure.corner))
+            .h(px(hit)),
+    }
+}
+
+/// The thumb, placed on the track. Colors already carry the fade opacity.
+fn thumb_bar(
+    id: &ElementId,
+    axis: Axis,
+    thumb: &Thumb,
+    color: Hsla,
+    hover: Hsla,
+    (thumb_px, margin): (f32, f32),
+) -> Stateful<Div> {
+    let bar = div()
+        .id((id.clone(), "thumb"))
+        .absolute()
+        .rounded(px(thumb_px / 2.0))
+        .bg(color)
+        .hover(move |s| s.bg(hover));
+    match axis {
+        Axis::Vertical => bar
+            .top(px(thumb.start))
+            .h(px(thumb.len))
+            .right(px(margin))
+            .w(px(thumb_px)),
+        Axis::Horizontal => bar
+            .left(px(thumb.start))
+            .w(px(thumb.len))
+            .bottom(px(margin))
+            .h(px(thumb_px)),
+    }
+}
+
+/// Press on the track: page toward the press, unless it hit the thumb.
+fn track_press(
+    measure: Measure,
+    smooth: Option<SmoothScroll>,
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        let Some(thumb) = measure.thumb() else { return };
+        let pos = component(event.position, measure.axis) - measure.origin();
+        let side = thumb.side(pos);
+        if side == 0 {
+            return;
+        }
+        if let Some(smooth) = &smooth {
+            smooth.page(side);
+        } else {
+            let step = measure.viewport() * PAGE_SHARE * f32::from(side);
+            let target = (measure.scrolled() + step).clamp(0.0, measure.max());
+            set_scrolled(&measure.handle, measure.axis, target);
+        }
+        window.refresh();
+        cx.stop_propagation();
+    }
+}
+
+/// Drag of the thumb: turns pointer travel into an offset.
+fn drag_move(
+    measure: Measure,
+    state: Entity<ScrollbarState>,
+) -> impl Fn(&DragMoveEvent<ScrollbarDrag>, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        let Some(start) = state.read(cx).drag else {
+            return;
+        };
+        let Some(thumb) = measure.thumb() else { return };
+        let delta = component(event.event.position, measure.axis) - start.pointer;
+        let target = drag_target(
+            &thumb,
+            start.scrolled,
+            delta,
+            measure.max(),
+            measure.track(),
+        );
+        set_scrolled(&measure.handle, measure.axis, target);
+        window.refresh();
+    }
+}
+
+/// Lets the thumb start a drag on press and end it on release.
+fn grab(bar: Stateful<Div>, state: &Entity<ScrollbarState>, measure: &Measure) -> Stateful<Div> {
+    let axis = measure.axis;
+    let (down_state, up_state, up_out_state) = (state.clone(), state.clone(), state.clone());
+    let measure = measure.clone();
+    let release = |state: Entity<ScrollbarState>| {
+        move |_: &MouseUpEvent, _: &mut Window, cx: &mut App| {
+            state.update(cx, |s, cx| {
+                s.drag = None;
+                cx.notify();
+            });
+        }
+    };
+    bar.cursor_default()
+        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+            down_state.update(cx, |s, cx| {
+                s.drag = Some(DragStart {
+                    pointer: component(event.position, axis),
+                    scrolled: measure.scrolled(),
+                });
+                cx.notify();
+            });
+            cx.stop_propagation();
+        })
+        .on_mouse_up(MouseButton::Left, release(up_state))
+        .on_mouse_up_out(MouseButton::Left, release(up_out_state))
+        .on_drag(ScrollbarDrag, |_, _, _, cx| cx.new(|_| Empty))
+}
+
 impl RenderOnce for Scrollbar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
@@ -268,7 +403,7 @@ impl RenderOnce for Scrollbar {
         let metrics = &theme.metrics;
         let hit = metrics.scrollbar_hit_width;
         let measure = Measure {
-            handle: handle.clone(),
+            handle,
             axis,
             corner: if corner { hit } else { 0.0 },
         };
@@ -279,152 +414,39 @@ impl RenderOnce for Scrollbar {
             window.request_animation_frame();
         }
         let dragging = state.read(cx).drag.is_some();
-        let thumb = measure.thumb();
-        let visible = thumb.is_some() && opacity > 0.01;
-        let interactive = visible && mode.interactive();
-
-        let default_label = match axis {
-            Axis::Vertical => "greece-scrollbar-vertical",
-            Axis::Horizontal => "greece-scrollbar-horizontal",
-        };
-        let name = label.unwrap_or_else(|| Msg::key(default_label)).resolve();
-
-        let mut root = div()
-            .id(id.clone())
-            .accessibility_id(id.to_string())
-            .role(Role::ScrollBar)
-            .aria_label(name)
-            .aria_orientation(match axis {
-                Axis::Vertical => gpui::Orientation::Vertical,
-                Axis::Horizontal => gpui::Orientation::Horizontal,
-            })
-            .aria_min_numeric_value(0.0)
-            .aria_max_numeric_value(f64::from(measure.max()))
-            .aria_numeric_value(f64::from(scrolled))
-            .absolute();
-        root = match axis {
-            Axis::Vertical => root.top_0().right_0().bottom(px(measure.corner)).w(px(hit)),
-            Axis::Horizontal => root
-                .left_0()
-                .bottom_0()
-                .right(px(measure.corner))
-                .h(px(hit)),
-        };
-        if !visible {
+        let root = frame(&id, &measure, label, hit);
+        let Some(thumb) = measure.thumb().filter(|_| opacity > 0.01) else {
             return root;
-        }
-        let track_color = theme.scrollbar_track.opacity(opacity);
-        let thumb_color = if dragging {
+        };
+
+        let thumb_px = metrics.scrollbar_width;
+        let margin = ((hit - thumb_px) / 2.0).max(0.0);
+        let color = if dragging {
             theme.scrollbar_thumb_hover
         } else {
             theme.scrollbar_thumb
         };
-        let thumb_hover = theme.scrollbar_thumb_hover.opacity(opacity);
-        let thumb_color = thumb_color.opacity(opacity);
-        let thumb_px = metrics.scrollbar_width;
-        let margin = ((hit - thumb_px) / 2.0).max(0.0);
-        let thumb = thumb.expect("visible implies a thumb");
-
-        root = root.bg(track_color);
-        let mut bar = div()
-            .id((id.clone(), "thumb"))
-            .absolute()
-            .rounded(px(thumb_px / 2.0))
-            .bg(thumb_color)
-            .hover(move |s| s.bg(thumb_hover));
-        bar = match axis {
-            Axis::Vertical => bar
-                .top(px(thumb.start))
-                .h(px(thumb.len))
-                .right(px(margin))
-                .w(px(thumb_px)),
-            Axis::Horizontal => bar
-                .left(px(thumb.start))
-                .w(px(thumb.len))
-                .bottom(px(margin))
-                .h(px(thumb_px)),
-        };
-        if !interactive {
+        let bar = thumb_bar(
+            &id,
+            axis,
+            &thumb,
+            color.opacity(opacity),
+            theme.scrollbar_thumb_hover.opacity(opacity),
+            (thumb_px, margin),
+        );
+        let root = root.bg(theme.scrollbar_track.opacity(opacity));
+        if !mode.interactive() {
             return root.child(bar);
         }
 
         let hover_state = state.clone();
-        root = root
-            .occlude()
+        root.occlude()
             .on_hover(move |hovered, _, cx| {
                 hover_state.update(cx, |s, cx| s.set_hovered(*hovered, cx));
             })
-            .on_mouse_down(MouseButton::Left, {
-                let measure = measure.clone();
-                let smooth = smooth.clone();
-                move |event, window, cx| {
-                    let Some(thumb) = measure.thumb() else { return };
-                    let pos = component(event.position, axis) - measure.origin();
-                    let side = thumb.side(pos);
-                    if side == 0 {
-                        return;
-                    }
-                    let step = measure.viewport() * PAGE_SHARE * f32::from(side);
-                    if let Some(smooth) = &smooth {
-                        smooth.page(side);
-                    } else {
-                        let target = (measure.scrolled() + step).clamp(0.0, measure.max());
-                        set_scrolled(&measure.handle, axis, target);
-                    }
-                    window.refresh();
-                    cx.stop_propagation();
-                }
-            })
-            .on_drag_move::<ScrollbarDrag>({
-                let measure = measure.clone();
-                let state = state.clone();
-                move |event: &DragMoveEvent<ScrollbarDrag>, window, cx| {
-                    let drag = state.read(cx).drag;
-                    let Some(start) = drag else { return };
-                    let Some(thumb) = measure.thumb() else { return };
-                    let delta = component(event.event.position, axis) - start.pointer;
-                    let target = drag_target(
-                        &thumb,
-                        start.scrolled,
-                        delta,
-                        measure.max(),
-                        measure.track(),
-                    );
-                    set_scrolled(&measure.handle, axis, target);
-                    window.refresh();
-                }
-            });
-
-        let down_state = state.clone();
-        let up_state = state.clone();
-        let up_out_state = state.clone();
-        let down_measure = measure.clone();
-        let bar = bar
-            .cursor_default()
-            .on_mouse_down(MouseButton::Left, move |event, _, cx| {
-                down_state.update(cx, |s, cx| {
-                    s.drag = Some(DragStart {
-                        pointer: component(event.position, axis),
-                        scrolled: down_measure.scrolled(),
-                    });
-                    cx.notify();
-                });
-                cx.stop_propagation();
-            })
-            .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                up_state.update(cx, |s, cx| {
-                    s.drag = None;
-                    cx.notify();
-                });
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                up_out_state.update(cx, |s, cx| {
-                    s.drag = None;
-                    cx.notify();
-                });
-            })
-            .on_drag(ScrollbarDrag, |_, _, _, cx| cx.new(|_| Empty));
-        root.child(bar)
+            .on_mouse_down(MouseButton::Left, track_press(measure.clone(), smooth))
+            .on_drag_move::<ScrollbarDrag>(drag_move(measure.clone(), state.clone()))
+            .child(grab(bar, &state, &measure))
     }
 }
 

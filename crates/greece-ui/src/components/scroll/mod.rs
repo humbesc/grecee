@@ -12,3 +12,4 @@ pub use scroll_area::ScrollArea;
 pub use scroll_to_top::ScrollToTop;
 pub use scrollbar::{Scrollbar, ScrollbarMode};
 pub use smooth_scroll::SmoothScroll;
+pub(crate) use thumb::ScrollKey;

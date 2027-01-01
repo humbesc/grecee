@@ -24,6 +24,7 @@ use gpui::{
 };
 
 use crate::components::list::edge_fade::{EdgeFade, FadeEdge};
+use crate::components::scroll::ScrollKey;
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -33,6 +34,8 @@ const PREVIOUS_GLYPH: &str = "\u{2039}";
 const NEXT_GLYPH: &str = "\u{203A}";
 
 /// Share of the visible width one page moves. The rest stays as context.
+/// Smaller than the scroll group's `PAGE_SHARE` (0.9) on purpose: the edge
+/// fades hide part of each end of the strip, so more old view must stay.
 const PAGE_FRACTION: f32 = 0.8;
 
 /// Direction of a page move.
@@ -164,9 +167,9 @@ impl RenderOnce for Carousel {
             .items_center()
             .gap(px(metrics.spacing_2))
             .on_key_down(move |event, _window, cx| {
-                let direction = match event.keystroke.key.as_str() {
-                    "left" => Direction::Previous,
-                    "right" => Direction::Next,
+                let direction = match ScrollKey::horizontal(&event.keystroke.key) {
+                    Some(ScrollKey::LineBack) => Direction::Previous,
+                    Some(ScrollKey::LineForward) => Direction::Next,
                     _ => return,
                 };
                 page(&key_handle, direction);
@@ -245,7 +248,7 @@ impl RenderOnce for NavButton {
                 .size(size)
                 .rounded(px(metrics.radius_full))
                 .border(px(metrics.border_width))
-                .border_color(theme.border.opacity(0.0))
+                .border_color(gpui::transparent_black())
                 .text_size(px(metrics.font_size_lg))
                 .text_color(color)
                 .child(self.glyph),

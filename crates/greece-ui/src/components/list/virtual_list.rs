@@ -27,6 +27,7 @@ use gpui::{
 };
 
 use crate::a11y::{list_container, list_item};
+use crate::components::scroll::ScrollKey;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -104,23 +105,16 @@ impl VirtualListState {
     }
 
     fn apply(&self, key: ScrollKey) {
-        match key.target(self.inner.viewport_bounds().size.height, self.row_height) {
+        match target(
+            key,
+            self.inner.viewport_bounds().size.height,
+            self.row_height,
+        ) {
             ScrollTarget::By(distance) => self.inner.scroll_by(distance),
             ScrollTarget::Start => self.inner.scroll_to(ListOffset::default()),
             ScrollTarget::End => self.inner.scroll_to_end(),
         }
     }
-}
-
-/// A key that scrolls a list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ScrollKey {
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-    Home,
-    End,
 }
 
 /// Where a [`ScrollKey`] moves the list.
@@ -131,30 +125,22 @@ enum ScrollTarget {
     End,
 }
 
-impl ScrollKey {
-    fn from_name(name: &str) -> Option<Self> {
-        Some(match name {
-            "up" => Self::Up,
-            "down" => Self::Down,
-            "pageup" => Self::PageUp,
-            "pagedown" => Self::PageDown,
-            "home" => Self::Home,
-            "end" => Self::End,
-            _ => return None,
-        })
-    }
+/// The list key for a GPUI key name. The space bar is not a list key here.
+fn list_key(name: &str) -> Option<ScrollKey> {
+    ScrollKey::vertical(name).filter(|_| name != "space")
+}
 
-    /// One page is the viewport height minus one row, so one row of context stays.
-    fn target(self, viewport: Pixels, row: Pixels) -> ScrollTarget {
-        let page = (viewport - row).max(row);
-        match self {
-            Self::Up => ScrollTarget::By(-row),
-            Self::Down => ScrollTarget::By(row),
-            Self::PageUp => ScrollTarget::By(-page),
-            Self::PageDown => ScrollTarget::By(page),
-            Self::Home => ScrollTarget::Start,
-            Self::End => ScrollTarget::End,
-        }
+/// Where `key` moves a list. One page is the viewport height minus one row,
+/// so one row of context stays.
+fn target(key: ScrollKey, viewport: Pixels, row: Pixels) -> ScrollTarget {
+    let page = (viewport - row).max(row);
+    match key {
+        ScrollKey::LineBack => ScrollTarget::By(-row),
+        ScrollKey::LineForward => ScrollTarget::By(row),
+        ScrollKey::PageBack => ScrollTarget::By(-page),
+        ScrollKey::PageForward => ScrollTarget::By(page),
+        ScrollKey::Start => ScrollTarget::Start,
+        ScrollKey::End => ScrollTarget::End,
     }
 }
 
@@ -236,9 +222,9 @@ impl RenderOnce for VirtualList {
             .overflow_hidden()
             .focus_visible(|style| style.border_color(theme.focus_ring))
             .border(px(theme.metrics.border_width))
-            .border_color(theme.border.alpha(0.0))
+            .border_color(gpui::transparent_black())
             .on_key_down(move |event, _window, cx| {
-                if let Some(key) = ScrollKey::from_name(&event.keystroke.key) {
+                if let Some(key) = list_key(&event.keystroke.key) {
                     state.apply(key);
                     cx.stop_propagation();
                 }
@@ -259,22 +245,21 @@ mod tests {
     fn keys_map_to_scroll_targets() {
         let row = px(20.0);
         let viewport = px(200.0);
-        assert_eq!(ScrollKey::Down.target(viewport, row), ScrollTarget::By(row));
-        assert_eq!(ScrollKey::Up.target(viewport, row), ScrollTarget::By(-row));
-        assert_eq!(
-            ScrollKey::PageDown.target(viewport, row),
-            ScrollTarget::By(px(180.0))
-        );
-        assert_eq!(ScrollKey::Home.target(viewport, row), ScrollTarget::Start);
-        assert_eq!(ScrollKey::End.target(viewport, row), ScrollTarget::End);
-        assert_eq!(ScrollKey::from_name("x"), None);
+        let of = |name| target(list_key(name).unwrap(), viewport, row);
+        assert_eq!(of("down"), ScrollTarget::By(row));
+        assert_eq!(of("up"), ScrollTarget::By(-row));
+        assert_eq!(of("pagedown"), ScrollTarget::By(px(180.0)));
+        assert_eq!(of("home"), ScrollTarget::Start);
+        assert_eq!(of("end"), ScrollTarget::End);
+        assert_eq!(list_key("x"), None);
+        assert_eq!(list_key("space"), None);
     }
 
     #[test]
     fn a_page_is_never_smaller_than_a_row() {
         let row = px(20.0);
         assert_eq!(
-            ScrollKey::PageUp.target(px(10.0), row),
+            target(ScrollKey::PageBack, px(10.0), row),
             ScrollTarget::By(-row)
         );
     }

@@ -22,8 +22,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Axis, ElementId, FocusHandle, Point, Refineable, Role, ScrollHandle,
-    StyleRefinement, Window, div, px,
+    AnyElement, App, Axis, Div, ElementId, FocusHandle, KeyDownEvent, Point, Refineable, Role,
+    ScrollEvent, ScrollHandle, StyleRefinement, Window, div, px,
 };
 
 use super::notch::WheelNotch;
@@ -188,6 +188,88 @@ fn key_target(
     handled.then_some(next)
 }
 
+/// The key-down handler: arrows, paging, Home and End move the region.
+fn key_handler(
+    handle: ScrollHandle,
+    smooth: Option<SmoothScroll>,
+    vertical: bool,
+    horizontal: bool,
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        if event.keystroke.modifiers.number_of_modifiers() > 0 {
+            return;
+        }
+        let line = window.line_height().as_f32();
+        let Some(next) = key_target(
+            event.keystroke.key.as_str(),
+            &handle,
+            vertical,
+            horizontal,
+            line,
+        ) else {
+            return;
+        };
+        match &smooth {
+            Some(smooth) => smooth.scroll_to(px(next.x), px(next.y)),
+            None => jump(&handle, next),
+        }
+        window.refresh();
+        cx.stop_propagation();
+    }
+}
+
+/// The wheel handler: moves the region by whole notches.
+fn wheel_handler(
+    notch: WheelNotch,
+    handle: ScrollHandle,
+    vertical: bool,
+    horizontal: bool,
+) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        let Some(delta) = notch.distance(&event.delta, window.line_height()) else {
+            return;
+        };
+        let (mut dx, mut dy) = (delta.x, delta.y);
+        if !vertical {
+            dy = gpui::Pixels::ZERO;
+            if dx == gpui::Pixels::ZERO {
+                dx = delta.y;
+            }
+        }
+        if !horizontal {
+            dx = gpui::Pixels::ZERO;
+        }
+        let old = handle.offset();
+        let max = handle.max_offset();
+        let next = gpui::point(
+            (old.x + dx).clamp(-max.x, gpui::Pixels::ZERO),
+            (old.y + dy).clamp(-max.y, gpui::Pixels::ZERO),
+        );
+        if next != old {
+            handle.set_offset(next);
+            window.refresh();
+            cx.stop_propagation();
+        }
+    }
+}
+
+/// The content box inside the viewport, padded so the bars do not cover it.
+fn content_box(vertical: bool, horizontal: bool, pad_for_bar: bool, hit: f32) -> Div {
+    let mut content = div().min_w_full().min_h_full();
+    if horizontal {
+        content = content.flex_none();
+    }
+    if pad_for_bar {
+        if vertical {
+            content = content.pr(px(hit));
+        }
+        if horizontal {
+            content = content.pb(px(hit));
+        }
+    }
+    content
+}
+
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
@@ -220,25 +302,9 @@ impl RenderOnce for ScrollArea {
         }
         let theme = cx.theme().clone();
         let hit = theme.metrics.scrollbar_hit_width;
-        let ring = theme.metrics.focus_ring_width;
-        let name = label.unwrap_or_else(|| Msg::key("greece-scroll-area-label"));
 
-        let mut viewport = interactive(
-            div(),
-            Interaction {
-                id: id.clone(),
-                role: Role::ScrollView,
-                label: name.resolve(),
-                disabled: false,
-                focus: focus_handle,
-                focusable: keyboard,
-            },
-        )
-        .size_full()
-        .border(px(ring))
-        .border_color(gpui::transparent_black())
-        .focus_visible(move |s| s.border_color(theme.focus_ring))
-        .track_scroll(&handle);
+        let name = label.unwrap_or_else(|| Msg::key("greece-scroll-area-label"));
+        let mut viewport = viewport_frame(&id, name, focus_handle, keyboard, &theme, &handle);
         if vertical {
             viewport = viewport.overflow_y_scroll();
         }
@@ -246,74 +312,19 @@ impl RenderOnce for ScrollArea {
             viewport = horizontal_scroll(viewport);
         }
         if keyboard {
-            let handle = handle.clone();
-            let smooth = smooth.clone();
-            viewport = viewport.on_key_down(move |event, window, cx| {
-                if event.keystroke.modifiers.number_of_modifiers() > 0 {
-                    return;
-                }
-                let line = window.line_height().as_f32();
-                let Some(next) = key_target(
-                    event.keystroke.key.as_str(),
-                    &handle,
-                    vertical,
-                    horizontal,
-                    line,
-                ) else {
-                    return;
-                };
-                match &smooth {
-                    Some(smooth) => smooth.scroll_to(px(next.x), px(next.y)),
-                    None => jump(&handle, next),
-                }
-                window.refresh();
-                cx.stop_propagation();
-            });
+            viewport = viewport.on_key_down(key_handler(
+                handle.clone(),
+                smooth.clone(),
+                vertical,
+                horizontal,
+            ));
         }
 
-        let mut content = div().min_w_full().min_h_full();
-        if horizontal {
-            content = content.flex_none();
-        }
-        if pad_for_bar {
-            if vertical {
-                content = content.pr(px(hit));
-            }
-            if horizontal {
-                content = content.pb(px(hit));
-            }
-        }
+        let mut content = content_box(vertical, horizontal, pad_for_bar, hit);
         if let Some(notch) = notch {
-            let handle = handle.clone();
-            content = content.on_scroll(move |event, window, cx| {
-                let Some(delta) = notch.distance(&event.delta, window.line_height()) else {
-                    return;
-                };
-                let (mut dx, mut dy) = (delta.x, delta.y);
-                if !vertical {
-                    dy = gpui::Pixels::ZERO;
-                    if dx == gpui::Pixels::ZERO {
-                        dx = delta.y;
-                    }
-                }
-                if !horizontal {
-                    dx = gpui::Pixels::ZERO;
-                }
-                let old = handle.offset();
-                let max = handle.max_offset();
-                let next = gpui::point(
-                    (old.x + dx).clamp(-max.x, gpui::Pixels::ZERO),
-                    (old.y + dy).clamp(-max.y, gpui::Pixels::ZERO),
-                );
-                if next != old {
-                    handle.set_offset(next);
-                    window.refresh();
-                    cx.stop_propagation();
-                }
-            });
+            content = content.on_scroll(wheel_handler(notch, handle.clone(), vertical, horizontal));
         }
 
-        let both = vertical && horizontal;
         let hover_v = v_state.clone();
         let hover_h = h_state.clone();
         let mut root = div()
@@ -326,31 +337,47 @@ impl RenderOnce for ScrollArea {
                 hover_h.update(cx, |s, cx| s.set_hovered(hovered, cx));
             });
         root.style().refine(&style);
-        let mut root = root.child(viewport.child(content.children(children)));
-        if vertical {
-            root = root.child(bar(
-                &id,
-                &handle,
-                Axis::Vertical,
-                mode,
-                both,
-                &v_state,
-                &smooth,
-            ));
-        }
-        if horizontal {
-            root = root.child(bar(
-                &id,
-                &handle,
-                Axis::Horizontal,
-                mode,
-                both,
-                &h_state,
-                &smooth,
-            ));
-        }
-        root
+        let root = root.child(viewport.child(content.children(children)));
+        let both = vertical && horizontal;
+        let bars = [
+            (vertical, Axis::Vertical, &v_state),
+            (horizontal, Axis::Horizontal, &h_state),
+        ];
+        bars.into_iter()
+            .filter(|(shown, _, _)| *shown)
+            .fold(root, |root, (_, axis, state)| {
+                root.child(bar(&id, &handle, axis, mode, both, state, &smooth))
+            })
     }
+}
+
+/// The scrolling viewport: named, focusable when it takes keys, and ringed
+/// when focused from the keyboard.
+fn viewport_frame(
+    id: &ElementId,
+    name: Msg,
+    focus: Option<FocusHandle>,
+    keyboard: bool,
+    theme: &crate::theme::Theme,
+    handle: &ScrollHandle,
+) -> impl gpui::StatefulInteractiveElement + ParentElement + Styled + IntoElement {
+    let ring_color = theme.focus_ring;
+    interactive(
+        div(),
+        Interaction {
+            id: id.clone(),
+            role: Role::ScrollView,
+            label: name.resolve(),
+            disabled: false,
+            focus,
+            focusable: keyboard,
+        },
+    )
+    .size_full()
+    .border(px(theme.metrics.focus_ring_width))
+    .border_color(gpui::transparent_black())
+    .focus_visible(move |s| s.border_color(ring_color))
+    .track_scroll(handle)
 }
 
 fn horizontal_scroll<E: gpui::StatefulInteractiveElement>(element: E) -> E {
