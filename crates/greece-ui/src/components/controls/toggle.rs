@@ -13,7 +13,7 @@ use gpui::{
 };
 
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive};
+use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -50,7 +50,7 @@ impl Toggle {
         }
     }
 
-    named_props!();
+    props!();
 
     pub(super) fn id(&self) -> &ElementId {
         &self.id

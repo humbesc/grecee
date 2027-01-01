@@ -58,7 +58,7 @@ pub(crate) fn interactive(base: Div, interaction: Interaction) -> Stateful<Div> 
 
 /// Generates the builder methods every control shares: `disabled`,
 /// `aria_label`, `focus_handle` and `style`. Use inside an `impl` block of a
-/// struct with fields `disabled: bool`, `aria_label: Option<SharedString>`,
+/// struct with fields `disabled: bool`, `aria_label: Option<Msg>`,
 /// `focus_handle: Option<FocusHandle>` and `style: StateStyle`. With
 /// `props!(delegate field)` the methods forward to a field that has them.
 macro_rules! props {
@@ -69,8 +69,9 @@ macro_rules! props {
             self
         }
 
-        /// Overrides the accessible name.
-        pub fn aria_label(mut self, label: impl Into<gpui::SharedString>) -> Self {
+        /// Sets the accessible name. A `&'static str` is a message key; a `String`
+        /// or `SharedString` is literal text.
+        pub fn aria_label(mut self, label: impl Into<$crate::msg::Msg>) -> Self {
             self.$inner = self.$inner.aria_label(label);
             self
         }
@@ -94,8 +95,9 @@ macro_rules! props {
             self
         }
 
-        /// Overrides the accessible name.
-        pub fn aria_label(mut self, label: impl Into<gpui::SharedString>) -> Self {
+        /// Sets the accessible name. A `&'static str` is a message key; a `String`
+        /// or `SharedString` is literal text.
+        pub fn aria_label(mut self, label: impl Into<$crate::msg::Msg>) -> Self {
             self.aria_label = Some(label.into());
             self
         }

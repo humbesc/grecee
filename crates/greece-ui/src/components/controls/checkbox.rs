@@ -21,6 +21,7 @@ use gpui::{App, ElementId, Role, StyleRefinement, Window, px};
 
 use super::toggle::Toggle;
 use crate::components::style::StateStyle;
+use crate::interactive::props;
 use crate::msg::Msg;
 
 /// Glyph of the checked mark. A glyph, not a size or color, so it is a const.
@@ -49,7 +50,7 @@ impl Checkbox {
         }
     }
 
-    named_props!(delegate toggle);
+    props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
