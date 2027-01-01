@@ -5,7 +5,7 @@
 //! focus return). The chosen index stays with the caller (controlled); row
 //! navigation is the business of `Menu`.
 //!
-//! Layer: the trigger sits on whatever surface holds it; the list is on the
+//! Layer: the trigger is a `FieldBox` on the `Surface` variant (D1); the list is on the
 //! `popover` layer. States: default, hover, pressed, focus-visible, disabled,
 //! open. With no valid choice the trigger shows the placeholder message.
 //!
@@ -35,7 +35,7 @@ use greece_macros::Block;
 
 use super::{Menu, MenuItem, Placement};
 use crate::blocks::{
-    ControlData, DisclosureHandle, FocusClaim, Layer, Overlay, OverlayData, Scope, Slot,
+    ControlData, DisclosureHandle, FieldData, FieldVariant, FocusClaim, Layer, Overlay, OverlayData, Scope, Slot,
     Transitions,
 };
 use crate::surface::Glass as _;
@@ -67,10 +67,10 @@ enum Look {
 
 /// A controlled select.
 #[derive(IntoElement, Block)]
-#[block(level = Control)]
+#[block(level = FieldBox)]
 #[block(level = Overlay, field = overlay)]
 pub struct Dropdown {
-    base: ControlData,
+    base: FieldData,
     overlay: OverlayData,
     selected: Option<usize>,
     options: Vec<DropdownOption>,
@@ -86,12 +86,15 @@ pub struct Dropdown {
 impl Dropdown {
     /// Creates an empty select. `selected` is the index of the chosen option.
     pub fn new(id: impl Into<ElementId>, selected: Option<usize>) -> Self {
-        let base = ControlData::new(id, Role::ComboBox);
-        let mut overlay = OverlayData::new(base.child_id("popover"));
+        let base = FieldData::new(ControlData::new(id, Role::ComboBox));
+        let mut overlay = OverlayData::new(base.control.child_id("popover"));
         overlay.focus = FocusClaim::FirstItem;
         // The list menu paints its own surface inside a padded frame (`surface_frame`).
         overlay.surface = Layer::Clear;
         overlay.transitions = Transitions::overlay();
+        // D1: a Dropdown in field look stays on the surface, as before.
+        let mut base = base;
+        base.variant = FieldVariant::Surface;
         Self {
             base,
             overlay,
@@ -183,30 +186,23 @@ fn opens_list(key: &str) -> bool {
 }
 
 impl Dropdown {
+    /// State styles on top of the `FieldBox` ones: text, and the fill a press or hover shows.
     fn trigger_style(&self, cx: &App) -> StateStyle {
         let theme = cx.theme();
-        let base = StyleRefinement::default()
-            .rounded(px(theme.metrics.radius_md))
-            .border(px(theme.metrics.border_width))
-            .border_color(theme.border)
-            .bg(theme.surface)
-            .text_color(theme.text_primary)
-            .text_size(px(theme.metrics.font_size_md));
         StateStyle::new()
-            .default(base)
+            .default(
+                StyleRefinement::default()
+                    .text_color(theme.text_primary)
+                    .text_size(px(theme.metrics.font_size_md)),
+            )
             .hover(StyleRefinement::default().bg(theme.surface_hover))
             .pressed(StyleRefinement::default().bg(theme.surface_active))
-            .disabled(
-                StyleRefinement::default()
-                    .bg(theme.surface_hover)
-                    .text_color(theme.text_disabled),
-            )
-            .overlay(&self.base.states)
+            .overlay(&self.base.control.states)
     }
 
     fn menu(&self, generation: u32, selected: Option<usize>, name: SharedString, close: Rc<CloseFn>) -> Menu {
         let mut menu = Menu::new(ElementId::NamedChild(
-            Arc::new(self.base.id.clone()),
+            Arc::new(self.base.control.id.clone()),
             format!("menu-{generation}").into(),
         ))
         .aria_label(Msg::literal(name))
@@ -218,7 +214,7 @@ impl Dropdown {
         .on_close(move |window, cx| close(window, cx));
         for (i, option) in self.options.iter().enumerate() {
             let mut item = MenuItem::new(
-                ElementId::NamedChild(Arc::new(self.base.id.clone()), format!("option-{i}").into()),
+                ElementId::NamedChild(Arc::new(self.base.control.id.clone()), format!("option-{i}").into()),
                 option.label.clone(),
             )
             .checked(selected == Some(i))
@@ -237,16 +233,16 @@ type CloseFn = dyn Fn(&mut Window, &mut App);
 
 impl RenderOnce for Dropdown {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let own_focus = Scope::new(&self.base.id)
+        let own_focus = Scope::new(&self.base.control.id)
             .slot(Slot::Focus, window, cx, |_, cx| cx.focus_handle().tab_stop(true))
             .read(cx)
             .clone();
-        let focus = self.base.focus.clone().unwrap_or(own_focus);
-        self.base.focus = Some(focus.clone());
+        let focus = self.base.control.focus.clone().unwrap_or(own_focus);
+        self.base.control.focus = Some(focus.clone());
         let name = self.spoken_name();
 
         let handle = self.overlay.state(window, cx);
-        let open = handle.is_open(cx) && !self.base.disabled;
+        let open = handle.is_open(cx) && !self.base.control.disabled;
         let close: Rc<CloseFn> = {
             let (handle, focus) = (handle.clone(), focus.clone());
             Rc::new(move |window, cx| {
@@ -279,15 +275,17 @@ impl Dropdown {
     fn spoken_name(&self) -> SharedString {
         let name = self
             .base
+            .control
             .name
             .as_ref()
+            .or(self.base.named_by_field.as_ref())
             .or(self.label.as_ref())
             .or(self.caption.as_ref())
             .map(Msg::resolve);
         debug_assert!(
             name.is_some(),
             "Dropdown {} needs .label() or .caption()",
-            self.base.id
+            self.base.control.id
         );
         name.unwrap_or_default()
     }
@@ -304,9 +302,9 @@ impl Dropdown {
     ) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
-        let disabled = self.base.disabled;
-        self.base.states = self.trigger_style(cx);
-        self.base.name = Some(Msg::literal(name));
+        let disabled = self.base.control.disabled;
+        self.base.control.states = self.trigger_style(cx);
+        self.base.control.name = Some(Msg::literal(name));
         let placeholder = self.placeholder.resolve();
         let labels: Vec<SharedString> = self.options.iter().map(|o| o.label.resolve()).collect();
         let value = chosen(self.selected, &labels).cloned();
@@ -315,22 +313,12 @@ impl Dropdown {
         let max_width = self.max_width;
         let mut trigger = self
             .base
-            .wire(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(metrics.spacing_2))
-                    .px(px(metrics.spacing_3))
-                    .min_h(px(metrics.control_height_md))
-                    .when(look == Look::Field, |d| {
-                        d.min_w(px(metrics.control_height_md * MIN_WIDTH_CONTROLS))
-                    })
-                    .when_some(max_width, |d, w| d.max_w(w))
-                    .cursor_pointer(),
-                window,
-                cx,
-            )
+            .box_(window, cx)
+            .when(look == Look::Field, |d| {
+                d.min_w(px(metrics.control_height_md * MIN_WIDTH_CONTROLS))
+            })
+            .when_some(max_width, |d, w| d.max_w(w))
+            .cursor_pointer()
             .aria_expanded(open);
         trigger = match &value {
             Some(value) => trigger.aria_value(value.clone()),
@@ -436,6 +424,11 @@ mod tests {
         assert_eq!(chosen(Some(1), &labels), Some(&"b"));
         assert_eq!(chosen(Some(2), &labels), None);
         assert_eq!(chosen(None, &labels), None);
+    }
+
+    #[test]
+    fn field_look_stays_on_the_surface() {
+        assert!(Dropdown::new("d", None).base.variant == FieldVariant::Surface);
     }
 
     #[test]
