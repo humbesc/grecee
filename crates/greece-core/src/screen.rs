@@ -152,39 +152,56 @@ impl ScreenReg {
     }
 }
 
-/// Object-safe lifecycle operations used by the root entity.
-///
-/// This is the type-erased counterpart of [`Screen`]. Applications normally
-/// obtain one through [`ScreenHandle`] rather than implementing it directly.
-pub trait ScreenLifecycle {
-    /// Called once after the entity is created.
-    fn init(&mut self, cx: &mut App);
+/// Declares [`ScreenLifecycle`] and its [`ScreenHandle`] implementation from
+/// one list, so a new [`Screen`] hook needs one line here and no second copy.
+macro_rules! screen_lifecycle {
+    (
+        update { $( $(#[$udoc:meta])* $uname:ident -> $uret:ty; )* }
+        read { $( $(#[$rdoc:meta])* $rname:ident -> $rret:ty; )* }
+    ) => {
+        /// Object-safe lifecycle operations used by the root entity.
+        ///
+        /// This is the type-erased counterpart of [`Screen`], generated from
+        /// the same hook list as its [`ScreenHandle`] implementation.
+        /// Applications normally obtain one through [`ScreenHandle`] rather
+        /// than implementing it directly.
+        pub trait ScreenLifecycle {
+            $( $(#[$udoc])* fn $uname(&mut self, cx: &mut App) -> $uret; )*
+            $( $(#[$rdoc])* fn $rname(&self, cx: &App) -> $rret; )*
+        }
 
-    /// Called every time navigation arrives at this screen.
-    fn set_active(&mut self, cx: &mut App);
+        impl<S: Screen> ScreenLifecycle for ScreenHandle<S> {
+            $( fn $uname(&mut self, cx: &mut App) -> $uret {
+                self.entity.update(cx, |screen, cx| screen.$uname(cx))
+            } )*
+            $( fn $rname(&self, cx: &App) -> $rret {
+                self.entity.read(cx).$rname(cx)
+            } )*
+        }
+    };
+}
 
-    /// Called when navigation leaves this screen.
-    fn set_inactive(&mut self, cx: &mut App);
-
-    /// Whether a reload should be skipped.
-    fn loading(&self, cx: &App) -> bool;
-
-    /// Re-fetches the screen's data.
-    fn refresh(&mut self, cx: &mut App);
-
-    /// Returns the screen's region overrides.
-    ///
-    /// Root calls this once when the screen is first created and caches the
-    /// result. The default inherits all shell defaults.
-    fn shell_regions(&mut self, cx: &mut App) -> RegionOverrides {
-        let _ = cx;
-        RegionOverrides::new()
+screen_lifecycle! {
+    update {
+        /// Called once after the entity is created.
+        init -> ();
+        /// Called every time navigation arrives at this screen.
+        set_active -> ();
+        /// Called when navigation leaves this screen.
+        set_inactive -> ();
+        /// Re-fetches the screen's data.
+        refresh -> ();
+        /// Returns the screen's region overrides.
+        ///
+        /// Root calls this once when the screen is first created and caches
+        /// the result.
+        shell_regions -> RegionOverrides;
+        /// Returns the screen's cached footing content.
+        footing -> crate::bar::BarContent;
     }
-
-    /// Returns the screen's cached footing content.
-    fn footing(&mut self, cx: &mut App) -> crate::bar::BarContent {
-        let _ = cx;
-        crate::bar::BarContent::new()
+    read {
+        /// Whether a reload should be skipped.
+        loading -> bool;
     }
 }
 
@@ -211,36 +228,5 @@ impl<S: Screen> ScreenHandle<S> {
     /// Returns the screen's type-erased view.
     pub fn view(&self) -> AnyView {
         self.view.clone()
-    }
-}
-
-impl<S: Screen> ScreenLifecycle for ScreenHandle<S> {
-    fn init(&mut self, cx: &mut App) {
-        self.entity.update(cx, |screen, cx| screen.init(cx));
-    }
-
-    fn set_active(&mut self, cx: &mut App) {
-        self.entity.update(cx, |screen, cx| screen.set_active(cx));
-    }
-
-    fn set_inactive(&mut self, cx: &mut App) {
-        self.entity.update(cx, |screen, cx| screen.set_inactive(cx));
-    }
-
-    fn loading(&self, cx: &App) -> bool {
-        self.entity.read(cx).loading(cx)
-    }
-
-    fn refresh(&mut self, cx: &mut App) {
-        self.entity.update(cx, |screen, cx| screen.refresh(cx));
-    }
-
-    fn shell_regions(&mut self, cx: &mut App) -> RegionOverrides {
-        self.entity
-            .update(cx, |screen, cx| screen.shell_regions(cx))
-    }
-
-    fn footing(&mut self, cx: &mut App) -> crate::bar::BarContent {
-        self.entity.update(cx, |screen, cx| screen.footing(cx))
     }
 }
