@@ -1,10 +1,17 @@
 //! Regions helpers for [`WorkspaceShell`].
 
 use gpui::{Context, IntoElement, ParentElement, Pixels, Styled, div, px};
-use greece_ui::ThemeContextExt;
+use greece_ui::{ScrollArea, ThemeContextExt};
 
 use super::super::{Region, RegionResizer, ResizeHandleStyle};
 use super::WorkspaceShell;
+
+/// Wraps a region view in a scroll area. The shell root stays clipped, so
+/// each region scrolls on its own. Keyboard handling is off: the region's own
+/// content owns focus and keys.
+fn scrolling(id: &'static str, view: impl IntoElement) -> ScrollArea {
+    ScrollArea::new(id).keyboard(false).size_full().child(view)
+}
 
 impl WorkspaceShell {
     pub(super) fn render_center(&self) -> impl IntoElement {
@@ -15,7 +22,7 @@ impl WorkspaceShell {
             .or_else(|| self.content.clone());
         let mut center = div().flex_1().min_w_0().h_full();
         if let Some(view) = view {
-            center = center.child(view);
+            center = center.child(scrolling("greece-scroll-center", view));
         }
         center
     }
@@ -46,10 +53,14 @@ impl WorkspaceShell {
             px(0.0)
         };
         let content_size = (size - handle_size).max(px(0.0));
+        let id = match region {
+            Region::Left => "greece-scroll-left",
+            _ => "greece-scroll-right",
+        };
         let content = div()
             .flex_none()
             .overflow_hidden()
-            .child(panel.view().clone());
+            .child(scrolling(id, panel.view().clone()));
 
         match region {
             Region::Left => {
@@ -142,10 +153,14 @@ impl WorkspaceShell {
         };
         // Clip panel content to the overlay, but keep the wrapper's overflow
         // visible so a zero-sized overlay still exposes its resize handle.
+        let id = match region {
+            Region::Left => "greece-scroll-overlay-left",
+            _ => "greece-scroll-overlay-right",
+        };
         let content = div()
             .size_full()
             .overflow_hidden()
-            .child(panel.view().clone());
+            .child(scrolling(id, panel.view().clone()));
         // Paint the handle after the panel so it sits above panel content.
         element = element.child(content);
         if show_handle {

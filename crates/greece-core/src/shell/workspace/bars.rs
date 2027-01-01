@@ -177,7 +177,13 @@ impl WorkspaceShell {
             .px(px(8.0));
         if overflow_open {
             if let Some(overflow) = bar.overflow_content() {
-                center = center.child(overflow.content.clone());
+                center = center.child(
+                    greece_ui::ScrollArea::new("greece-scroll-footing")
+                        .horizontal()
+                        .keyboard(false)
+                        .h_full()
+                        .child(overflow.content.clone()),
+                );
             }
         } else {
             center = center.child(Self::render_bar_items(bar.center_items(), false));

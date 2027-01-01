@@ -51,7 +51,7 @@ impl WorkspaceShell {
         cx: &mut App,
     ) -> AnyElement {
         let theme = cx.theme();
-        let mut nav = div()
+        let nav = div()
             .id("greece-nav-fallback")
             .flex()
             .flex_col()
@@ -59,10 +59,11 @@ impl WorkspaceShell {
             .overflow_hidden()
             .bg(theme.sidebar)
             .text_color(theme.text_primary);
+        let mut entries = div().flex().flex_col().w_full();
         for group in model.groups.iter() {
             if !model.collapsed {
                 if let Some(label) = group.label.as_ref() {
-                    nav = nav.child(
+                    entries = entries.child(
                         div()
                             .px(px(12.0))
                             .py(px(6.0))
@@ -102,10 +103,16 @@ impl WorkspaceShell {
                 if active {
                     item = item.bg(theme.sidebar_accent);
                 }
-                nav = nav.child(item);
+                entries = entries.child(item);
             }
         }
-        nav.into_any_element()
+        nav.child(
+            greece_ui::ScrollArea::new("greece-scroll-nav")
+                .keyboard(false)
+                .size_full()
+                .child(entries),
+        )
+        .into_any_element()
     }
 
     fn render_nav(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
