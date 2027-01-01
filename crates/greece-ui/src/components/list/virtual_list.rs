@@ -27,6 +27,7 @@ use gpui::{
 };
 
 use crate::a11y::{list_container, list_item};
+use crate::blocks::visual::FocusRing;
 use crate::components::scroll::ScrollKey;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -220,15 +221,13 @@ impl RenderOnce for VirtualList {
         let mut root = list_container(div(), self.id, self.label.resolve(), count)
             .size_full()
             .overflow_hidden()
-            .focus_visible(|style| style.border_color(theme.focus_ring))
-            .border(px(theme.metrics.border_width))
-            .border_color(gpui::transparent_black())
             .on_key_down(move |event, _window, cx| {
                 if let Some(key) = list_key(&event.keystroke.key) {
                     state.apply(key);
                     cx.stop_propagation();
                 }
             });
+        root = FocusRing::apply(root, theme);
         root = match &self.focus_handle {
             Some(handle) => root.track_focus(handle),
             None => root.focusable().tab_stop(true),

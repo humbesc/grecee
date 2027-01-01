@@ -23,6 +23,7 @@ use gpui::{
     point, px,
 };
 
+use crate::blocks::visual::FocusRing;
 use crate::components::list::edge_fade::{EdgeFade, FadeEdge};
 use crate::components::scroll::ScrollKey;
 use crate::interactive::{Interaction, interactive};
@@ -235,7 +236,6 @@ impl RenderOnce for NavButton {
         };
         let hover = theme.row_hover;
         let pressed = theme.row_active;
-        let focus = theme.focus_ring;
         let disabled = self.disabled;
         let on_press = self.on_press;
 
@@ -247,8 +247,6 @@ impl RenderOnce for NavButton {
                 .justify_center()
                 .size(size)
                 .rounded(px(metrics.radius_full))
-                .border(px(metrics.border_width))
-                .border_color(gpui::transparent_black())
                 .text_size(px(metrics.font_size_lg))
                 .text_color(color)
                 .child(self.glyph),
@@ -260,8 +258,8 @@ impl RenderOnce for NavButton {
                 focus: None,
                 focusable: true,
             },
-        )
-        .focus_visible(move |style| style.border_color(focus));
+        );
+        button = FocusRing::apply(button, theme);
         if !disabled {
             button = button
                 .cursor_pointer()
