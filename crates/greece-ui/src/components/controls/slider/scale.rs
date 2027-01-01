@@ -3,6 +3,11 @@
 //! Responsibility: pure value math, with no drawing and no input events, so
 //! it can be tested without a window.
 
+use gpui::Axis;
+use gpui::Modifiers;
+
+use crate::blocks::{Axis as BAxis, DragValue, KeyIntent, TextDir};
+
 /// The range and step sizes of a slider.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Scale {
@@ -51,9 +56,15 @@ impl Scale {
         ((value - self.min) / span).clamp(0.0, 1.0)
     }
 
-    /// The snapped value at `fraction` of the range.
-    pub fn at_fraction(&self, fraction: f32) -> f32 {
-        self.snap(self.min + (self.max - self.min) * fraction.clamp(0.0, 1.0))
+    /// The pointer-to-value mapping of a horizontal lane with this range and step.
+    pub fn drag(&self) -> DragValue {
+        DragValue {
+            axis: Axis::Horizontal,
+            min: self.min,
+            max: self.max,
+            step: Some(self.step),
+            invert: false,
+        }
     }
 
     /// The value a key moves `current` to, or `None` if the key does nothing.
@@ -64,13 +75,15 @@ impl Scale {
         } else {
             (self.max - self.min) / 100.0
         };
-        let target = match key {
-            "right" | "up" => current + small,
-            "left" | "down" => current - small,
-            "pageup" => current + self.page,
-            "pagedown" => current - self.page,
-            "home" => self.min,
-            "end" => self.max,
+        let intent = |axis| KeyIntent::from_key(key, Modifiers::default(), axis, TextDir::Ltr);
+        // Right and Up raise the value; the intents call Down and Right "next".
+        let target = match (intent(BAxis::Horizontal), intent(BAxis::Vertical)) {
+            (Some(KeyIntent::Next), _) | (_, Some(KeyIntent::Prev)) => current + small,
+            (Some(KeyIntent::Prev), _) | (_, Some(KeyIntent::Next)) => current - small,
+            (Some(KeyIntent::PagePrev), _) => current - self.page,
+            (Some(KeyIntent::PageNext), _) => current + self.page,
+            (Some(KeyIntent::First), _) => self.min,
+            (Some(KeyIntent::Last), _) => self.max,
             _ => return None,
         };
         Some(self.snap(target))
@@ -127,15 +140,12 @@ mod tests {
         assert_eq!((s.min, s.max), (0.0, 10.0));
         let flat = Scale::new(3.0, 3.0, 1.0, None);
         assert_eq!(flat.fraction(3.0), 0.0);
-        assert_eq!(flat.at_fraction(0.7), 3.0);
     }
 
     #[test]
-    fn fraction_round_trips() {
+    fn fraction_is_a_share_of_the_range() {
         let s = scale();
         assert_eq!(s.fraction(25.0), 0.25);
-        assert_eq!(s.at_fraction(0.25), 25.0);
-        assert_eq!(s.at_fraction(2.0), 100.0);
     }
 
     #[test]

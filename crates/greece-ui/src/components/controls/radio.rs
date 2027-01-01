@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px,
+    App, ElementId, FocusHandle, KeyDownEvent, Modifiers, Role, StyleRefinement, Window, div, px,
 };
 
 use super::toggle::Toggle;
@@ -206,33 +206,12 @@ impl RadioGroup {
     }
 }
 
-/// The index that receives Tab: the selected option if enabled, else the first enabled.
-fn tab_stop_index(selected: Option<usize>, enabled: &[bool]) -> Option<usize> {
-    selected
-        .filter(|&i| enabled.get(i).copied().unwrap_or(false))
-        .or_else(|| enabled.iter().position(|&e| e))
-}
-
-/// The next enabled index after `from`, wrapping, or `None` when no other is enabled.
-fn step_enabled(enabled: &[bool], from: usize, forward: bool) -> Option<usize> {
-    let n = enabled.len();
-    (1..n)
-        .map(|k| {
-            if forward {
-                (from + k) % n
-            } else {
-                (from + n - k) % n
-            }
-        })
-        .find(|&i| enabled[i])
-}
-
-/// `Some(true)` for the keys that move forward, `Some(false)` backward.
-fn key_direction(key: &str) -> Option<bool> {
-    match key {
-        "down" | "right" => Some(true),
-        "up" | "left" => Some(false),
-        _ => None,
+/// Radios wrap at the ends and skip disabled ones.
+fn stepper(enabled: &[bool]) -> Stepper<'_> {
+    Stepper {
+        enabled,
+        edge: Edge::Wrap,
+        page: 1,
     }
 }
 
@@ -267,7 +246,7 @@ impl RenderOnce for RadioGroup {
                 .collect(),
         );
         let handles = self.focus_handles(window, cx);
-        let stop = tab_stop_index(self.selected, &enabled);
+        let stop = stepper(&enabled).tab_stop(self.selected);
         for (i, handle) in handles.iter().enumerate() {
             // Roving tab stop: only one radio is reachable with Tab.
             handle.clone().tab_stop(Some(i) == stop);
@@ -279,24 +258,28 @@ impl RenderOnce for RadioGroup {
             self.base.id
         );
         let group_id = self.base.id.clone();
-        let mut root = self
-            .base
-            .wire(
-                div().flex().gap(px(spacing)).map(|d| {
-                    if self.horizontal {
-                        d.flex_row()
-                    } else {
-                        d.flex_col()
-                    }
-                }),
-                window,
-                cx,
-            );
+        let mut root = self.base.wire(
+            div().flex().gap(px(spacing)).map(|d| {
+                if self.horizontal {
+                    d.flex_row()
+                } else {
+                    d.flex_col()
+                }
+            }),
+            window,
+            cx,
+        );
 
         if let Some(on_change) = self.on_change.clone() {
             let (selected, enabled, handles) = (self.selected, enabled.clone(), handles.clone());
             root = root.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                let Some(forward) = key_direction(&event.keystroke.key) else {
+                let intent = KeyIntent::from_key(
+                    &event.keystroke.key,
+                    Modifiers::default(),
+                    Axis::Both,
+                    TextDir::Ltr,
+                );
+                let Some(intent @ (KeyIntent::Next | KeyIntent::Prev)) = intent else {
                     return;
                 };
                 let current = handles
@@ -304,7 +287,8 @@ impl RenderOnce for RadioGroup {
                     .position(|h| h.is_focused(window))
                     .or(selected)
                     .unwrap_or(0);
-                if let Some(next) = step_enabled(&enabled, current, forward) {
+                let next = stepper(&enabled).apply(Some(current), intent);
+                if let Some(next) = next.filter(|&n| n != current) {
                     window.focus(&handles[next], cx);
                     on_change(next, window, cx);
                     cx.stop_propagation();
@@ -327,43 +311,5 @@ impl RenderOnce for RadioGroup {
             }
             radio
         }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn step_wraps_and_skips_disabled() {
-        let enabled = [true, false, true, true];
-        assert_eq!(step_enabled(&enabled, 0, true), Some(2));
-        assert_eq!(step_enabled(&enabled, 3, true), Some(0));
-        assert_eq!(step_enabled(&enabled, 0, false), Some(3));
-        assert_eq!(step_enabled(&enabled, 2, false), Some(0));
-    }
-
-    #[test]
-    fn step_finds_nothing_when_alone() {
-        assert_eq!(step_enabled(&[true], 0, true), None);
-        assert_eq!(step_enabled(&[true, false], 0, true), None);
-        assert_eq!(step_enabled(&[], 0, true), None);
-    }
-
-    #[test]
-    fn tab_stop_prefers_selected_enabled() {
-        assert_eq!(tab_stop_index(Some(2), &[true, true, true]), Some(2));
-        assert_eq!(tab_stop_index(Some(1), &[true, false, true]), Some(0));
-        assert_eq!(tab_stop_index(None, &[false, true]), Some(1));
-        assert_eq!(tab_stop_index(None, &[false]), None);
-    }
-
-    #[test]
-    fn arrow_keys_map_to_directions() {
-        assert_eq!(key_direction("down"), Some(true));
-        assert_eq!(key_direction("right"), Some(true));
-        assert_eq!(key_direction("up"), Some(false));
-        assert_eq!(key_direction("left"), Some(false));
-        assert_eq!(key_direction("a"), None);
     }
 }
