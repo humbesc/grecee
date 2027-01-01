@@ -12,13 +12,13 @@ use std::sync::Arc;
 use gpui::accesskit::Orientation;
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, ElementId, Entity, FocusHandle, Hsla, Pixels, Role, SharedString, Stateful,
-    Window, canvas, div, px, relative,
+    App, Bounds, ElementId, Entity, FocusHandle, Hsla, Pixels, SharedString, Stateful, Window,
+    canvas, div, px, relative,
 };
 
 use super::input::{Shared, wire_handle, wire_pointer};
 use super::scale::Scale;
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::ControlData;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -45,12 +45,12 @@ pub(super) struct LaneState {
 
 /// Everything a lane needs to draw and to report.
 pub(super) struct Lane {
-    pub id: ElementId,
+    /// Identity, disabled state, size and caller hooks; each handle gets a copy.
+    pub base: ControlData,
     pub scale: Scale,
     pub values: Vec<f32>,
     /// Accessible name of each handle.
     pub names: Vec<Msg>,
-    pub disabled: bool,
     /// Show the value bubble above a handle while it is dragged or focused.
     pub bubble: bool,
     pub text: ValueText,
@@ -68,10 +68,13 @@ impl Lane {
     /// Draws the lane and wires its input. Returns the root element.
     pub fn render(self, window: &mut Window, cx: &mut App) -> Stateful<gpui::Div> {
         let count = self.values.len();
-        let state = window.use_keyed_state((self.id.clone(), "lane"), cx, |_, cx| LaneState {
+        let id = self.base.id.clone();
+        let state = window.use_keyed_state((id.clone(), "lane"), cx, |_, cx| LaneState {
             bounds: Bounds::default(),
             drag: None,
-            focus: (0..count).map(|_| cx.focus_handle().tab_stop(true)).collect(),
+            focus: (0..count)
+                .map(|_| cx.focus_handle().tab_stop(true))
+                .collect(),
         });
         let (drag, focus) = {
             let s = state.read(cx);
@@ -79,8 +82,9 @@ impl Lane {
         };
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let thumb = metrics.control_height_sm * THUMB_SHARE;
-        let disabled = self.disabled;
+        let height = self.base.frame.size.height(theme);
+        let thumb = height * THUMB_SHARE;
+        let disabled = self.base.disabled;
         let values: Rc<[f32]> = self.values.iter().copied().collect();
         let shared = (self.scale, values, self.on_change.clone());
         let look = Look {
@@ -102,18 +106,15 @@ impl Lane {
                 let handle = focus[i].clone();
                 let shown =
                     self.bubble && !disabled && (drag == Some(i) || handle.is_focused(window));
-                self.handle(&look, &shared, i, handle, shown, cx)
+                self.handle(&look, &shared, i, handle, shown, window, cx)
             }));
 
         let root = div()
-            .id(ElementId::NamedChild(
-                Arc::new(self.id.clone()),
-                "lane".into(),
-            ))
+            .id(ElementId::NamedChild(Arc::new(id), "lane".into()))
             .flex()
             .items_center()
             .w_full()
-            .h(px(metrics.control_height_sm))
+            .h(px(height))
             .px(px(thumb / 2.0))
             .child(lane);
         if disabled || self.on_change.is_none() {
@@ -138,7 +139,7 @@ impl Lane {
             [low, high, ..] => (*low, *high),
             [] => (0.0, 0.0),
         };
-        let fill = if self.disabled {
+        let fill = if self.base.disabled {
             theme.text_disabled
         } else {
             theme.progress
@@ -176,47 +177,44 @@ impl Lane {
         i: usize,
         focus: FocusHandle,
         shown: bool,
-        cx: &App,
+        window: &mut Window,
+        cx: &mut App,
     ) -> Stateful<gpui::Div> {
-        let theme = cx.theme();
-        let metrics = &theme.metrics;
-        let (scale, disabled) = (self.scale, self.disabled);
+        let (scale, disabled) = (self.scale, self.base.disabled);
         let value = self.values[i];
         let text = (self.text)(value).resolve();
-        let mut el = interactive(
-            div()
-                .absolute()
-                .top_0()
-                .left(relative(scale.fraction(value)))
-                .ml(px(-look.thumb / 2.0))
-                .size(px(look.thumb))
-                .rounded(px(metrics.radius_full))
-                .border(px(metrics.border_width * 2.0))
-                .border_color(look.edge)
-                .bg(if disabled {
-                    theme.surface_hover
-                } else {
-                    theme.surface
-                }),
-            Interaction {
-                id: handle_id(&self.id, self.values.len(), i),
-                role: Role::Slider,
-                label: self.names[i].resolve(),
-                disabled,
-                focus: Some(focus),
-                focusable: true,
-            },
-        )
-        .aria_numeric_value(f64::from(value))
-        .aria_min_numeric_value(f64::from(scale.min))
-        .aria_max_numeric_value(f64::from(scale.max))
-        .aria_numeric_value_step(f64::from(if scale.step > 0.0 {
-            scale.step
-        } else {
-            (scale.max - scale.min) / 100.0
-        }))
-        .aria_orientation(Orientation::Horizontal)
-        .aria_value(text.clone());
+        let mut data = self.base.clone();
+        data.id = handle_id(&self.base.id, self.values.len(), i);
+        data.name = Some(self.names[i].clone());
+        data.focus = Some(focus);
+        // The frame's layer is not used: the handle paints its own fill below.
+        let el = data.wire(div(), window, cx);
+        let theme = cx.theme();
+        let metrics = &theme.metrics;
+        let mut el = el
+            .absolute()
+            .top_0()
+            .left(relative(scale.fraction(value)))
+            .ml(px(-look.thumb / 2.0))
+            .size(px(look.thumb))
+            .rounded(px(metrics.radius_full))
+            .border(px(metrics.border_width * 2.0))
+            .border_color(look.edge)
+            .bg(if disabled {
+                theme.surface_hover
+            } else {
+                theme.surface
+            })
+            .aria_numeric_value(f64::from(value))
+            .aria_min_numeric_value(f64::from(scale.min))
+            .aria_max_numeric_value(f64::from(scale.max))
+            .aria_numeric_value_step(f64::from(if scale.step > 0.0 {
+                scale.step
+            } else {
+                (scale.max - scale.min) / 100.0
+            }))
+            .aria_orientation(Orientation::Horizontal)
+            .aria_value(text.clone());
         if disabled {
             return el;
         }
