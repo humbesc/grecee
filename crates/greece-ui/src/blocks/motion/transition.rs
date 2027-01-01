@@ -38,6 +38,7 @@ pub struct Transitions(Vec<Transition>);
 
 const COLORS: &[Prop] = &[Prop::Fill, Prop::Border, Prop::Text];
 const PRESS: &[Prop] = &[Prop::Fill, Prop::Scale];
+const BORDER: &[Prop] = &[Prop::Border];
 const STATE: &[Prop] = &[Prop::Fill, Prop::Border, Prop::Translate];
 const ENTER: &[Prop] = &[Prop::Opacity, Prop::Scale, Prop::Translate];
 const EXIT: &[Prop] = &[Prop::Opacity];
@@ -48,7 +49,7 @@ fn entry(intent: Intent, props: &'static [Prop]) -> Transition {
 }
 
 impl Transitions {
-    /// No motion. The default of every level until phase 6.
+    /// No motion. The default of a bare Frame, Container or Control.
     pub fn none() -> Self {
         Self(Vec::new())
     }
@@ -63,6 +64,11 @@ impl Transitions {
         let mut t = Self::pressable();
         t.0.push(entry(Intent::State, STATE));
         t
+    }
+
+    /// A field box: hover and state on the border.
+    pub fn field() -> Self {
+        Self(vec![entry(Intent::Hover, BORDER), entry(Intent::State, BORDER)])
     }
 
     /// Enter and exit of an overlay.

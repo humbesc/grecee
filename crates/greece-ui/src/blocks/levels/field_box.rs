@@ -5,6 +5,7 @@ use gpui::{AnyElement, App, Div, Stateful, StyleRefinement, Window, div, px};
 
 use super::control::{Control, ControlData};
 use super::frame::FrameData;
+use crate::blocks::motion::Transitions;
 use crate::blocks::visual::{Border, Layer, Radius, Shape};
 use crate::components::StateStyle;
 use crate::msg::Msg;
@@ -70,6 +71,7 @@ impl FieldData {
     /// gives one.
     pub fn new(mut control: ControlData) -> Self {
         control.own_focus = true;
+        control.frame.transitions = Transitions::field();
         Self {
             control,
             variant: FieldVariant::default(),

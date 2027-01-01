@@ -4,21 +4,31 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{
-    App, Div, ElementId, FocusHandle, HoverListenerMode, Role, SharedString, Stateful, Window,
+use gpui::{InteractiveElement as _,
+    App, Div, ElementId, Entity, EntityId, FocusHandle, HoverListenerMode, MouseButton, Role,
+    SharedString, Stateful, Window,
 };
 
 use super::frame::{Frame, FrameData};
-use crate::blocks::motion::{Animator, Transitions};
+use gpui::IsEmpty as _;
+use crate::blocks::motion::Animator;
 use crate::blocks::state::{Scope, Slot};
 use crate::blocks::visual::FocusRing;
 use crate::components::{StateStyle, apply_animated_state_style, apply_state_style};
 use crate::interactive::{Interaction, interactive, with_hover};
 use crate::msg::Msg;
-use crate::theme::{Intent, Motion, ThemeContextExt};
+use crate::theme::{Intent, ThemeContextExt};
 
 /// `Fn(hovered, window, app)`. Same shape as the callback Menu already uses.
 pub type HoverCb = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+
+/// Press or release: the flag, the Press target, then a re-render of the owner
+/// (its render advances the channel and asks for frames, never this handler).
+fn set_pressed(flag: &Entity<bool>, animator: &Entity<Animator>, down: bool, owner: EntityId, cx: &mut App) {
+    flag.update(cx, |p, _| *p = down);
+    animator.update(cx, |a, _| a.set(Intent::Press, if down { 1.0 } else { 0.0 }));
+    cx.notify(owner);
+}
 
 /// Whether hover survives keyboard input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,11 +86,6 @@ pub struct ControlData {
     /// Re-render the owning view on every hover change. An animating
     /// component sets it; without it a hover change costs no frame.
     pub hover_repaint: bool,
-    /// Which intents animate. `none()` by default: nothing moves until a level
-    /// or caller opts in.
-    /// shortcut: lives here, not in `FrameData` (design 2.3), because `frame.rs`
-    /// belongs to another agent; move it up when that file is free.
-    pub transitions: Transitions,
 }
 
 impl AsMut<FrameData> for ControlData {
@@ -112,7 +117,6 @@ impl ControlData {
             hover: Vec::new(),
             hover_mode: HoverMode::default(),
             hover_repaint: false,
-            transitions: Transitions::none(),
         }
     }
 
@@ -143,33 +147,66 @@ impl ControlData {
         if self.ring {
             element = FocusRing::apply(element, theme);
         }
-        // Hover animation (design 6.5): only for an enabled control whose set has Hover.
-        let hover = (self.transitions.has(Intent::Hover) && !self.disabled).then(|| {
+        // Hover and press animation (design 6.5): only for an enabled control whose
+        // set has the intent and whose style layer changes. Otherwise gpui's native
+        // `.hover()` / `.active()` stay and a hover change costs no frame.
+        let transitions = &self.frame.transitions;
+        let hover_on = transitions.has(Intent::Hover) && !self.disabled && !self.states.hover.is_empty();
+        let press_on = transitions.has(Intent::Press) && !self.disabled && !self.states.pressed.is_empty();
+        let motion = (hover_on || press_on).then(|| {
             let scope = Scope::new(&self.id);
-            let flag = scope.slot(Slot::Part("hovered"), window, cx, |_, _| false);
-            let rest = if *flag.read(cx) { 1.0 } else { 0.0 };
-            let animator = Animator::get(&scope, &self.transitions, |_| rest, window, cx)
-                .filter(|a| a.read(cx).drives(Intent::Hover));
-            (flag, animator)
+            let hovered = scope.slot(Slot::Part("hovered"), window, cx, |_, _| false);
+            let pressed = scope.slot(Slot::Press, window, cx, |_, _| false);
+            let (is_hovered, is_pressed) = (*hovered.read(cx), *pressed.read(cx));
+            let rest = move |intent| match intent {
+                Intent::Hover if is_hovered => 1.0,
+                Intent::Press if is_pressed => 1.0,
+                _ => 0.0,
+            };
+            let animator = Animator::get(&scope, transitions, rest, window, cx);
+            (hovered, pressed, animator)
         });
-        let amount = hover.as_ref().and_then(|(_, animator)| {
+        let amounts = motion.as_ref().and_then(|(_, _, animator)| {
             let animator = animator.as_ref()?;
             Some(animator.update(cx, |a, cx| {
                 a.tick(window, cx);
-                a.amount(Intent::Hover)
+                (
+                    (hover_on && a.drives(Intent::Hover)).then(|| a.amount(Intent::Hover)),
+                    (press_on && a.drives(Intent::Press)).then(|| a.amount(Intent::Press)),
+                )
             }))
         });
-        element = match amount {
-            Some(amount) => apply_animated_state_style(element, &self.states, self.disabled, amount),
-            None => apply_state_style(element, &self.states, self.disabled),
+        let (hover_amount, press_amount) = amounts.unwrap_or((None, None));
+        element = if hover_amount.is_some() || press_amount.is_some() {
+            apply_animated_state_style(element, &self.states, self.disabled, hover_amount, press_amount)
+        } else {
+            apply_state_style(element, &self.states, self.disabled)
         };
+        let animated = motion.as_ref().and_then(|(hovered, pressed, animator)| {
+            let animator = animator.clone()?;
+            Some((hovered.clone(), pressed.clone(), animator, hover_amount.is_some(), press_amount.is_some()))
+        });
+        if let Some((_, pressed, animator, _, true)) = animated.clone() {
+            let (down_pressed, down_animator) = (pressed.clone(), animator.clone());
+            element = element
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    set_pressed(&down_pressed, &down_animator, true, owner, cx);
+                })
+                .on_mouse_up(MouseButton::Left, {
+                    let (pressed, animator) = (pressed.clone(), animator.clone());
+                    move |_, _, cx| set_pressed(&pressed, &animator, false, owner, cx)
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                    set_pressed(&pressed, &animator, false, owner, cx);
+                });
+        }
 
         let subscribers = std::mem::take(&mut self.hover);
-        if subscribers.is_empty() && !self.hover_repaint && hover.is_none() {
+        let hover_animated = animated.as_ref().is_some_and(|a| a.4);
+        if subscribers.is_empty() && !self.hover_repaint && !hover_animated {
             return element;
         }
-        let animating = amount.is_some();
-        let repaint = self.hover_repaint || animating;
+        let repaint = self.hover_repaint || hover_animated;
         let mode = match self.hover_mode {
             HoverMode::Pointer => HoverListenerMode::InputModalityAware,
             HoverMode::Always => HoverListenerMode::InputModalityIndependent,
@@ -177,11 +214,9 @@ impl ControlData {
         // The handler runs outside a draw phase: no `request_animation_frame`
         // and no `current_view` here, only `notify` on the view captured above.
         with_hover(element, mode, move |hovered, window, cx| {
-            if let Some((flag, animator)) = &hover {
+            if let Some((flag, _, animator, true, _)) = &animated {
                 flag.update(cx, |h, _| *h = hovered);
-                if let Some(animator) = animator {
-                    animator.update(cx, |a, _| a.set(Intent::Hover, if hovered { 1.0 } else { 0.0 }));
-                }
+                animator.update(cx, |a, _| a.set(Intent::Hover, if hovered { 1.0 } else { 0.0 }));
             }
             for subscriber in &subscribers {
                 subscriber(hovered, window, cx);
@@ -251,18 +286,6 @@ pub trait Control: Frame {
     /// gpui listener that calls all of them.
     fn on_hover(mut self, cb: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
         self.control_mut().hover.push(Rc::new(cb));
-        self
-    }
-
-    /// Changes the motion of one intent (design 6.6). `Motion::Off` turns it off.
-    fn transition(mut self, intent: Intent, motion: Motion) -> Self {
-        self.control_mut().transitions.set(intent, motion);
-        self
-    }
-
-    /// Turns every intent of this control off.
-    fn still(mut self) -> Self {
-        self.control_mut().transitions.still();
         self
     }
 
