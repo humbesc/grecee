@@ -1,6 +1,6 @@
 //! Grouped navigation bar.
 //!
-//! Single responsibility: list navigation destinations in groups and report
+//! Responsibility: list navigation destinations in groups and report
 //! which one the user picks. The active id stays with the caller (controlled).
 //!
 //! Layer: `surface` with the `sidebar*` tokens; the list scrolls in a
@@ -25,7 +25,7 @@ use crate::interactive::{Interaction, interactive};
 
 use crate::components::{Icon, IconSource, ScrollArea};
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt as _;
+use crate::theme::{Theme, ThemeContextExt as _};
 
 /// One navigation destination.
 #[derive(Clone)]
@@ -208,134 +208,158 @@ fn fallback_icon(label: &str, color: Hsla, cx: &App) -> impl IntoElement {
 /// Opacity of the wash behind the letter shown when an item has no icon.
 const FALLBACK_ICON_ALPHA: f32 = 0.18;
 
+type Activate = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
 impl RenderOnce for NavBar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let metrics = &theme.metrics;
-        let collapsed = self.collapsed;
-        let active = self.active;
-        let on_activate = self.on_activate;
         let mut list = div().flex().flex_col();
-
         for group in self.groups {
-            if !collapsed && let Some(label) = group.label {
-                list = list.child(
-                    div()
-                        .px(px(metrics.spacing_3))
-                        .pt(px(metrics.spacing_3))
-                        .pb(px(metrics.spacing_1))
-                        .text_size(px(metrics.font_size_xs))
-                        .text_color(theme.text_secondary)
-                        .child(label.resolve()),
-                );
+            if !self.collapsed
+                && let Some(label) = group.label
+            {
+                list = list.child(group_heading(label, cx.theme()));
             }
-
             for item in group.items {
-                let is_active = active == Some(item.id);
-                let label = item.label.resolve();
-                let item_id = item.id;
-                let mut row = interactive(
-                    div()
-                        .debug_selector(|| format!("greece-nav-item-{item_id}"))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .min_h(px(metrics.row_height_md))
-                        .rounded(px(metrics.radius_sm))
-                        .border(px(metrics.border_width))
-                        .border_color(gpui::transparent_black())
-                        .cursor_pointer()
-                        .text_size(px(metrics.font_size_md)),
-                    Interaction {
-                        id: format!("greece-nav-item-{item_id}").into(),
-                        role: Role::Button,
-                        label: label.clone(),
-                        disabled: false,
-                        focus: None,
-                        focusable: true,
-                    },
-                )
-                .aria_selected(is_active)
-                .focus_visible(|s| s.border_color(theme.border_focused))
-                .on_key_down(|event, window, cx| {
-                    match event.keystroke.key.as_str() {
-                        "down" => {
-                            window.focus_next(cx);
-                            cx.stop_propagation();
-                        }
-                        "up" => {
-                            window.focus_prev(cx);
-                            cx.stop_propagation();
-                        }
-                        _ => {}
-                    }
-                });
-                row = if collapsed {
-                    row.justify_center().px(px(metrics.spacing_2))
-                } else {
-                    row.flex_row()
-                        .gap(px(metrics.spacing_3))
-                        .px(px(metrics.spacing_3))
-                };
-                row = if is_active {
-                    row.bg(theme.sidebar_accent).text_color(theme.text_primary)
-                } else {
-                    row.text_color(theme.text_secondary)
-                        .hover(|s| s.bg(theme.row_hover).text_color(theme.text_primary))
-                        .active(|s| s.bg(theme.row_active))
-                };
-                if let Some(on_activate) = on_activate.clone() {
-                    row = row.on_click(move |_, window, cx| on_activate(item_id, window, cx));
-                }
-
-                let icon_color = if is_active {
-                    theme.accent
-                } else {
-                    theme.text_secondary
-                };
-                let icon_size = px(metrics.icon_size_lg);
-                let icon_element = match item.icon {
-                    Some(IconSource::SvgPath(path)) if !path.is_empty() => Icon::new(path)
-                        .size(icon_size)
-                        .color(icon_color)
-                        .into_any_element(),
-                    Some(source @ IconSource::Image(_)) => Icon::new(source)
-                        .size(icon_size)
-                        .color(icon_color)
-                        .into_any_element(),
-                    _ => fallback_icon(&label, icon_color, cx).into_any_element(),
-                };
-                row = row.child(icon_element);
-                if !collapsed {
-                    row = row.child(label);
-                }
-                list = list.child(row);
+                let is_active = self.active == Some(item.id);
+                list = list.child(item_row(
+                    item,
+                    is_active,
+                    self.collapsed,
+                    self.on_activate.clone(),
+                    cx,
+                ));
             }
         }
+        frame(self.collapsed, cx.theme())
+            .child(ScrollArea::new("greece-nav-scroll").size_full().child(list))
+    }
+}
 
-        let mut nav = div()
-            .id("greece-nav-bar")
-            .debug_selector(|| "greece-nav-bar".to_string())
-            .accessibility_id("greece-nav-bar")
-            .role(Role::Navigation)
-            .aria_label(Msg::key("greece-navbar-label").resolve())
+/// The heading above a group of items.
+fn group_heading(label: Msg, theme: &Theme) -> impl IntoElement {
+    let metrics = &theme.metrics;
+    div()
+        .px(px(metrics.spacing_3))
+        .pt(px(metrics.spacing_3))
+        .pb(px(metrics.spacing_1))
+        .text_size(px(metrics.font_size_xs))
+        .text_color(theme.text_secondary)
+        .child(label.resolve())
+}
+
+/// One destination row: icon, and the label unless collapsed.
+fn item_row(
+    item: NavBarItem,
+    is_active: bool,
+    collapsed: bool,
+    on_activate: Option<Activate>,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    let metrics = &theme.metrics;
+    let label = item.label.resolve();
+    let item_id = item.id;
+    let mut row = interactive(
+        div()
+            .debug_selector(|| format!("greece-nav-item-{item_id}"))
             .flex()
-            .flex_col()
             .flex_none()
-            .h_full()
-            .overflow_hidden()
-            .bg(theme.sidebar)
-            .border_r(px(metrics.border_width))
-            .border_color(theme.sidebar_border)
-            .text_color(theme.text_primary);
-        nav = if collapsed {
-            nav.w(px(
-                metrics.icon_size_lg + (metrics.spacing_3 + metrics.spacing_2) * 2.0
-            ))
-        } else {
-            nav.w_full()
-        };
-        nav.child(ScrollArea::new("greece-nav-scroll").size_full().child(list))
+            .items_center()
+            .min_h(px(metrics.row_height_md))
+            .rounded(px(metrics.radius_sm))
+            .border(px(metrics.border_width))
+            .border_color(gpui::transparent_black())
+            .cursor_pointer()
+            .text_size(px(metrics.font_size_md)),
+        Interaction {
+            id: format!("greece-nav-item-{item_id}").into(),
+            role: Role::Button,
+            label: label.clone(),
+            disabled: false,
+            focus: None,
+            focusable: true,
+        },
+    )
+    .aria_selected(is_active)
+    .focus_visible(|s| s.border_color(theme.border_focused))
+    .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
+        "down" => {
+            window.focus_next(cx);
+            cx.stop_propagation();
+        }
+        "up" => {
+            window.focus_prev(cx);
+            cx.stop_propagation();
+        }
+        _ => {}
+    });
+    row = if collapsed {
+        row.justify_center().px(px(metrics.spacing_2))
+    } else {
+        row.flex_row()
+            .gap(px(metrics.spacing_3))
+            .px(px(metrics.spacing_3))
+    };
+    row = if is_active {
+        row.bg(theme.sidebar_accent).text_color(theme.text_primary)
+    } else {
+        row.text_color(theme.text_secondary)
+            .hover(|s| s.bg(theme.row_hover).text_color(theme.text_primary))
+            .active(|s| s.bg(theme.row_active))
+    };
+    if let Some(on_activate) = on_activate {
+        row = row.on_click(move |_, window, cx| on_activate(item_id, window, cx));
+    }
+    let icon_color = if is_active {
+        theme.accent
+    } else {
+        theme.text_secondary
+    };
+    row = row.child(item_icon(item.icon, &label, icon_color, cx));
+    if !collapsed {
+        row = row.child(label);
+    }
+    row
+}
+
+/// The item's icon, or a lettered disc when it has none.
+fn item_icon(icon: Option<IconSource>, label: &str, color: Hsla, cx: &App) -> gpui::AnyElement {
+    let size = px(cx.theme().metrics.icon_size_lg);
+    match icon {
+        Some(IconSource::SvgPath(path)) if !path.is_empty() => {
+            Icon::new(path).size(size).color(color).into_any_element()
+        }
+        Some(source @ IconSource::Image(_)) => {
+            Icon::new(source).size(size).color(color).into_any_element()
+        }
+        _ => fallback_icon(label, color, cx).into_any_element(),
+    }
+}
+
+/// The outer navigation landmark, full width or an icon rail.
+fn frame(collapsed: bool, theme: &Theme) -> gpui::Stateful<gpui::Div> {
+    let metrics = &theme.metrics;
+    let nav = div()
+        .id("greece-nav-bar")
+        .debug_selector(|| "greece-nav-bar".to_string())
+        .accessibility_id("greece-nav-bar")
+        .role(Role::Navigation)
+        .aria_label(Msg::key("greece-navbar-label").resolve())
+        .flex()
+        .flex_col()
+        .flex_none()
+        .h_full()
+        .overflow_hidden()
+        .bg(theme.sidebar)
+        .border_r(px(metrics.border_width))
+        .border_color(theme.sidebar_border)
+        .text_color(theme.text_primary);
+    if collapsed {
+        nav.w(px(
+            metrics.icon_size_lg + (metrics.spacing_3 + metrics.spacing_2) * 2.0
+        ))
+    } else {
+        nav.w_full()
     }
 }
 

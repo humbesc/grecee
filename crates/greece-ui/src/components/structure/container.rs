@@ -1,4 +1,7 @@
 //! Flexible row/column container with reusable GPUI styling.
+//!
+//! Responsibility: hold children in a flex row or column that takes any GPUI
+//! style.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Axis, ParentElement, Refineable, StyleRefinement, Styled, div};

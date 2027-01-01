@@ -1,6 +1,6 @@
 //! A row of dots for a paged view.
 //!
-//! Single responsibility: show which page of a paged view is current and
+//! Responsibility: show which page of a paged view is current and
 //! report a request for another page. The page stays with the caller
 //! (controlled).
 //!

@@ -2,7 +2,7 @@
 //!
 //! Named `SidePanel` because `greece-core` already exports `Panel`.
 //!
-//! Single responsibility: draw a fixed-edge panel whose width the user can
+//! Responsibility: draw a fixed-edge panel whose width the user can
 //! drag, and report the width they ask for. The width stays with the caller
 //! (controlled), so the caller decides whether to apply or save it.
 //!
@@ -25,11 +25,14 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Bounds, ElementId, Empty, MouseButton, Pixels, Role, Window, div, px};
+use gpui::{
+    AnyElement, App, Bounds, Div, ElementId, Empty, MouseButton, Pixels, Role, SharedString,
+    Stateful, Window, div, px,
+};
 
 use super::child_id;
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt as _;
+use crate::theme::{Theme, ThemeContextExt as _};
 
 /// Which window edge the panel sits against.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -161,7 +164,6 @@ impl RenderOnce for SidePanel {
             self.max.map_or(f32::MAX, Pixels::as_f32),
         );
         let side = self.side;
-        let grip_width = metrics.scrollbar_hit_width;
         let gutter = if self.clear_scrollbar {
             metrics.scrollbar_width
         } else {
@@ -179,76 +181,112 @@ impl RenderOnce for SidePanel {
         };
         body = body.children(self.children);
 
-        let mut grip = div()
-            .id(child_id(&self.id, "grip"))
-            .accessibility_id(child_id(&self.id, "grip").to_string())
-            .role(Role::Splitter)
-            .aria_label(Msg::key("greece-panel-resize").resolve())
-            .focusable()
-            .tab_stop(true)
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .w(px(grip_width))
-            .cursor_col_resize()
-            .bg(theme.resize_handle)
-            .hover(|s| s.bg(theme.resize_handle_hover))
-            .focus_visible(|s| s.bg(theme.border_focused));
-        grip = match side {
-            PanelSide::Left => grip.right_0(),
-            PanelSide::Right => grip.left_0(),
-        };
-        let mut root = div()
-            .id(self.id.clone())
-            .accessibility_id(self.id.to_string())
-            .role(Role::Complementary)
-            .aria_label(label)
-            .relative()
-            .flex_none()
-            .h_full()
-            .w(self.width)
-            .bg(theme.sidebar)
-            .text_color(theme.text_primary);
-        root = match side {
-            PanelSide::Left => root.border_r(px(metrics.border_width)),
-            PanelSide::Right => root.border_l(px(metrics.border_width)),
-        }
-        .border_color(theme.sidebar_border);
-
+        let mut grip = grip_element(&self.id, side, theme);
+        let mut root = frame(&self.id, side, self.width, label, theme);
         if let Some(on_resize) = self.on_resize {
-            let (width, step) = (self.width.as_f32(), metrics.spacing_4);
+            let step = metrics.spacing_4;
             let keys = on_resize.clone();
-            let id = self.id.clone();
-            grip = grip
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_drag(PanelDrag(id.clone()), |_, _, _, cx| cx.new(|_| Empty))
-                .on_key_down(move |event, window, cx| {
-                    if let Some(next) =
-                        keyed_width(side, event.keystroke.key.as_str(), width, step, min, max)
-                    {
-                        keys(px(next), window, cx);
-                        cx.stop_propagation();
-                    }
-                });
-            root = root.on_drag_move::<PanelDrag>(move |event, window, cx| {
-                if event.drag(cx).0 != id {
-                    return;
-                }
-                let Bounds { origin, size } = event.bounds;
-                let left = origin.x.as_f32();
-                let next = dragged_width(
-                    side,
-                    event.event.position.x.as_f32(),
-                    left,
-                    left + size.width.as_f32(),
-                    min,
-                    max,
-                );
-                on_resize(px(next), window, cx);
-            });
+            grip = with_keys(grip, side, self.width.as_f32(), step, (min, max), keys);
+            root = with_drag(root, self.id.clone(), side, (min, max), on_resize);
+            grip = grip.on_drag(PanelDrag(self.id), |_, _, _, cx| cx.new(|_| Empty));
         }
         root.child(body).child(grip)
     }
+}
+
+/// The resize grip on the edge facing the content.
+fn grip_element(id: &ElementId, side: PanelSide, theme: &Theme) -> Stateful<Div> {
+    let grip = div()
+        .id(child_id(id, "grip"))
+        .accessibility_id(child_id(id, "grip").to_string())
+        .role(Role::Splitter)
+        .aria_label(Msg::key("greece-panel-resize").resolve())
+        .focusable()
+        .tab_stop(true)
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w(px(theme.metrics.scrollbar_hit_width))
+        .cursor_col_resize()
+        .bg(theme.resize_handle)
+        .hover(|s| s.bg(theme.resize_handle_hover))
+        .focus_visible(|s| s.bg(theme.border_focused));
+    match side {
+        PanelSide::Left => grip.right_0(),
+        PanelSide::Right => grip.left_0(),
+    }
+}
+
+/// The panel landmark with its fill and edge border.
+fn frame(
+    id: &ElementId,
+    side: PanelSide,
+    width: Pixels,
+    label: SharedString,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let root = div()
+        .id(id.clone())
+        .accessibility_id(id.to_string())
+        .role(Role::Complementary)
+        .aria_label(label)
+        .relative()
+        .flex_none()
+        .h_full()
+        .w(width)
+        .bg(theme.sidebar)
+        .text_color(theme.text_primary);
+    match side {
+        PanelSide::Left => root.border_r(px(theme.metrics.border_width)),
+        PanelSide::Right => root.border_l(px(theme.metrics.border_width)),
+    }
+    .border_color(theme.sidebar_border)
+}
+
+/// Lets the grip start a drag and step the width with the arrow keys.
+fn with_keys(
+    grip: Stateful<Div>,
+    side: PanelSide,
+    width: f32,
+    step: f32,
+    (min, max): (f32, f32),
+    on_resize: Resize,
+) -> Stateful<Div> {
+    grip.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_key_down(move |event, window, cx| {
+            if let Some(next) =
+                keyed_width(side, event.keystroke.key.as_str(), width, step, min, max)
+            {
+                on_resize(px(next), window, cx);
+                cx.stop_propagation();
+            }
+        })
+}
+
+/// Follows a grip drag that started on this panel.
+fn with_drag(
+    root: Stateful<Div>,
+    id: ElementId,
+    side: PanelSide,
+    (min, max): (f32, f32),
+    on_resize: Resize,
+) -> Stateful<Div> {
+    root.on_drag_move::<PanelDrag>(move |event, window, cx| {
+        if event.drag(cx).0 != id {
+            return;
+        }
+        let Bounds { origin, size } = event.bounds;
+        let left = origin.x.as_f32();
+        let next = dragged_width(
+            side,
+            event.event.position.x.as_f32(),
+            left,
+            left + size.width.as_f32(),
+            min,
+            max,
+        );
+        on_resize(px(next), window, cx);
+    })
 }
 
 #[cfg(test)]

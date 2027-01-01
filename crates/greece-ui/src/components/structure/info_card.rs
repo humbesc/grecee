@@ -1,6 +1,6 @@
 //! A card of label and value rows.
 //!
-//! Single responsibility: lay out facts as a titled list of label and value
+//! Responsibility: lay out facts as a titled list of label and value
 //! pairs. Layer: `surface`. It is read-only, so it has no states beyond
 //! default. Each row is announced as an item of a list, with its label and
 //! value read together.
