@@ -166,6 +166,67 @@ fn tabs_right_and_left_pick_the_neighbour_without_wrapping() {
     assert_eq!(*changed.borrow(), vec![1, 2, 1]);
 }
 
+/// Tabs followed by one more tab stop, to see where Tab goes.
+struct TabsThenStop {
+    changed: Rc<RefCell<Vec<usize>>>,
+    after: FocusHandle,
+}
+
+impl Render for TabsThenStop {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui::InteractiveElement as _;
+        let changed = self.changed.clone();
+        let selected = changed.borrow().last().copied().unwrap_or(0);
+        div()
+            .w(px(500.0))
+            .child(
+                TabBar::new("tabs")
+                    .tab(Tab::new("one", Msg::literal("One")))
+                    .tab(Tab::new("two", Msg::literal("Two")))
+                    .tab(Tab::new("three", Msg::literal("Three")))
+                    .selected(selected)
+                    .on_change(move |ix, _, _| changed.borrow_mut().push(ix)),
+            )
+            .child(
+                div()
+                    .id("after")
+                    .track_focus(&self.after)
+                    .size(px(10.0)),
+            )
+    }
+}
+
+#[test]
+fn tabs_are_one_tab_stop_and_home_end_move() {
+    let mut cx = TestAppContext::single();
+    let changed = Rc::new(RefCell::new(Vec::new()));
+    let (host, mut visual) = cx.add_window_view({
+        let changed = changed.clone();
+        move |_, cx| TabsThenStop {
+            changed,
+            after: cx.focus_handle().tab_stop(true),
+        }
+    });
+    settle(&mut visual);
+    tab_in(&mut visual);
+    tab_in(&mut visual);
+    use gpui::AppContext as _;
+    let after = visual.read_entity(&host, |h, _| h.after.clone());
+    assert!(
+        visual.update(|window, _| after.is_focused(window)),
+        "one Tab leaves the strip"
+    );
+    press(&mut visual, "right");
+    assert!(changed.borrow().is_empty(), "arrows do nothing outside the strip");
+    // Back into the strip: the chosen tab is the stop.
+    visual.update(|window, cx| window.focus_prev(cx));
+    settle(&mut visual);
+    press(&mut visual, "end");
+    assert_eq!(*changed.borrow(), vec![2]);
+    press(&mut visual, "home");
+    assert_eq!(*changed.borrow(), vec![2, 0]);
+}
+
 // ----------------------------------------------------------------- Menu
 
 struct MenuHost {

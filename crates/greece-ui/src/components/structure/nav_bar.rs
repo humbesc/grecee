@@ -7,8 +7,9 @@
 //! [`ScrollArea`]. It is expanded (icon and label) or collapsed to an icon
 //! rail. States: default, hover, pressed, focus-visible, active.
 //!
-//! Keyboard: Tab enters the bar, Up and Down move between items, Enter or
-//! Space activates the focused item.
+//! Keyboard: the bar is one tab stop (a [`Roving`] set: the active item, else
+//! the first entry). Up, Down, Home and End move between items, Enter or
+//! Space activates the focused item. Tab leaves the bar.
 //!
 //! Collapsible groups (opt-in): `collapsible_groups(true)` turns each group
 //! heading into a button with a disclosure chevron and `aria-expanded`;
@@ -26,12 +27,13 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, Hsla, Role, StyleRefinement, Window, div, px, transparent_black};
+use gpui::{App, ClickEvent, FocusHandle, Hsla, Role, StyleRefinement, Window, div, px, transparent_black};
 
+use crate::blocks::behavior::TabStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
 
-use super::nav_group::{arrow_keys, group_heading};
+use super::nav_group::{group_heading, roving_keys};
 
 use crate::components::{Icon, IconSource, ScrollArea};
 use crate::msg::Msg;
@@ -249,27 +251,69 @@ const FALLBACK_ICON_ALPHA: f32 = 0.18;
 type Activate = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 impl RenderOnce for NavBar {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let mut list = div().flex().flex_col();
-        for (index, group) in self.groups.into_iter().enumerate() {
-            let fold = (!self.collapsed).then_some(&self.fold);
-            let folded = fold.is_some_and(|fold| fold.is_folded(index));
+        // Entries in order: a foldable heading or an item. Each has one handle.
+        let shown_heading = |group: &NavBarGroup| {
+            !self.collapsed && self.fold.collapsible && group.label.is_some()
+        };
+        let mut chosen = None;
+        let mut len = 0;
+        for (index, group) in self.groups.iter().enumerate() {
+            len += usize::from(shown_heading(group));
+            if self.fold.is_folded(index) && !self.collapsed {
+                continue;
+            }
+            for item in &group.items {
+                if self.active == Some(item.id) {
+                    chosen = Some(len);
+                }
+                len += 1;
+            }
+        }
+        let roving = Roving {
+            id: "greece-nav-roving".into(),
+            len,
+            axis: Axis::Vertical,
+            mode: RovingMode::Handles,
+            edge: Edge::Clamp,
+            follow: false,
+            typeahead: false,
+        };
+        let state = roving.state(window, cx);
+        let enabled = vec![true; len];
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            (0..len)
+                .filter_map(|p| state.read(cx).handle(p).cloned())
+                .enumerate()
+                .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == TabStop::Own))
+                .collect(),
+        );
+        let mut next = 0;
+        let mut list = div().flex().flex_col().on_key_down(roving_keys(roving, handles.clone()));
+        for (index, group) in std::mem::take(&mut self.groups).into_iter().enumerate() {
+            let folded = !self.collapsed && self.fold.is_folded(index);
             if !self.collapsed
-                && let Some(label) = group.label
+                && let Some(label) = group.label.clone()
             {
-                list = list.child(group_heading(label, index, &self.fold, &theme, window, cx));
+                let focus = self.fold.collapsible.then(|| {
+                    next += 1;
+                    handles[next - 1].clone()
+                });
+                list = list.child(group_heading(label, index, &self.fold, focus, &theme, window, cx));
             }
             if folded {
                 continue;
             }
             for item in group.items {
                 let is_active = self.active == Some(item.id);
+                next += 1;
                 list = list.child(item_row(
                     item,
                     is_active,
                     self.collapsed,
                     self.on_activate.clone(),
+                    handles[next - 1].clone(),
                     window,
                     cx,
                 ));
@@ -286,6 +330,7 @@ fn item_row(
     is_active: bool,
     collapsed: bool,
     on_activate: Option<Activate>,
+    focus: FocusHandle,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
@@ -300,6 +345,7 @@ fn item_row(
     };
     let icon = item_icon(item.icon, &label, icon_color, cx);
     let mut control = ControlData::new(format!("greece-nav-item-{item_id}"), Role::Button);
+    control.focus = Some(focus);
     control.frame.shape = Shape::new(Radius::Sm, Border::Hairline);
     // A row has no surface of its own: clear the level's default fill. The
     // active and hover fills come from the Row level (`RowTint`).
@@ -332,7 +378,6 @@ fn item_row(
         .map(|on_activate| Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| on_activate(item_id, window, cx)) as ClickCallback);
     div()
         .debug_selector(|| format!("greece-nav-item-{item_id}"))
-        .on_key_down(arrow_keys)
         .child(data.root(window, cx))
 }
 

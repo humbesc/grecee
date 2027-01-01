@@ -1,13 +1,18 @@
 //! Group headings of the [`NavBar`](super::NavBar), plain or collapsible.
 //!
 //! Responsibility: draw a group heading and, when the caller opts in, make
-//! it a disclosure button (chevron, `aria-expanded`, Enter or Space).
+//! it a disclosure button (chevron, `aria-expanded`, Enter or Space). Headings and items share one
+//! [`Roving`] set in the bar: one tab stop, Up and Down (and Home and End) move.
 //! State is controlled by the caller (see `NavBar::folded_groups`).
 
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, KeyDownEvent, Role, StyleRefinement, Window, div, px, transparent_black};
+use gpui::{
+    App, ClickEvent, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px,
+    transparent_black,
+};
+use unic_langid::CharacterDirection;
 
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
@@ -34,18 +39,35 @@ impl GroupFold {
     }
 }
 
-/// Up and Down move focus between the bar's tab stops.
-pub(super) fn arrow_keys(event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
-    match event.keystroke.key.as_str() {
-        "down" => {
-            window.focus_next(cx);
+/// The text direction of the first requested locale.
+fn locale_dir() -> TextDir {
+    match crate::i18n::locale_chain().first() {
+        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
+        _ => TextDir::Ltr,
+    }
+}
+
+/// Up, Down, Home and End move focus between the bar's entries (headings and
+/// items), one tab stop for the whole set.
+pub(super) fn roving_keys(
+    roving: Roving,
+    handles: Rc<Vec<FocusHandle>>,
+) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |event, window, cx| {
+        // Page Up and Page Down are not bar keys.
+        if matches!(event.keystroke.key.as_str(), "pageup" | "pagedown") {
+            return;
+        }
+        let Some(pos) = handles.iter().position(|h| h.is_focused(window)) else {
+            return;
+        };
+        let enabled = vec![true; handles.len()];
+        if let Some(target) = roving.on_key(event, Some(pos), &enabled, locale_dir())
+            && let Some(handle) = handles.get(target)
+        {
+            window.focus(handle, cx);
             cx.stop_propagation();
         }
-        "up" => {
-            window.focus_prev(cx);
-            cx.stop_propagation();
-        }
-        _ => {}
     }
 }
 
@@ -54,6 +76,7 @@ pub(super) fn group_heading(
     label: Msg,
     index: usize,
     fold: &GroupFold,
+    focus: Option<FocusHandle>,
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
@@ -74,6 +97,7 @@ pub(super) fn group_heading(
     let folded = fold.is_folded(index);
     let name = label.resolve();
     let mut control = ControlData::new(format!("greece-nav-group-{index}"), Role::Button);
+    control.focus = focus;
     // A heading has no surface of its own: clear the level's default fill.
     control.states = StateStyle::new()
         .default(
@@ -100,8 +124,5 @@ pub(super) fn group_heading(
             on_toggle(index, folded, window, cx)
         }));
     }
-    div()
-        .on_key_down(arrow_keys)
-        .child(data.root(window, cx))
-        .into_any_element()
+    data.root(window, cx)
 }

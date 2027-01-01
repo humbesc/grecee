@@ -14,9 +14,10 @@
 //! Depends on `overlay` (`Menu`, `Popover`) for the "More" menu, through their
 //! public items only. That edge is not drawn in plan 11.5.
 //!
-//! Keyboard (WAI-ARIA tabs, automatic activation): Left and Right choose the
-//! previous or next enabled tab and move focus to it, without wrapping.
-//! Tab enters and leaves the strip. Enter and Space activate a focused tab.
+//! Keyboard (WAI-ARIA tabs, automatic activation): the strip is one tab stop
+//! (a [`Roving`] set). Left and Right (swapped in right-to-left locales) and
+//! Home and End choose an enabled tab and move focus to it, without wrapping.
+//! Tab leaves the strip. Enter and Space activate a focused tab.
 //!
 //! ```ignore
 //! Tabs::new("view")
@@ -31,16 +32,34 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, Role, SharedString, Stateful, StyleRefinement, Window, div,
-    px, transparent_black,
+    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, KeyDownEvent, Role, SharedString,
+    Stateful, StyleRefinement, Window, div, px, transparent_black,
 };
+use unic_langid::CharacterDirection;
 
+use crate::blocks::behavior::TabStop;
 use crate::blocks::prelude::*;
 use crate::components::overlay::{Menu, MenuItem, Placement, Popover, Popovers};
 use crate::components::structure::child_id;
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
+
+/// The text direction of the first requested locale.
+fn locale_dir() -> TextDir {
+    match crate::i18n::locale_chain().first() {
+        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
+        _ => TextDir::Ltr,
+    }
+}
+
+/// The tabs drawn in the strip when `chosen` must stay visible.
+fn visible(count: usize, chosen: usize, max: Option<usize>) -> std::ops::Range<usize> {
+    match max {
+        Some(max) => crate::blocks::window(count, chosen, max, WindowMode::KeepChosen),
+        None => 0..count,
+    }
+}
 
 /// How the strip draws the chosen tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,7 +164,7 @@ impl TabBar {
         &self,
         index: usize,
         position: usize,
-        disabled_flags: &Rc<Vec<bool>>,
+        handle: FocusHandle,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -157,6 +176,7 @@ impl TabBar {
         let style = tab_style(theme, selected, segmented);
         let mut control = ControlData::new(child_id(&self.id, tab.id.clone()), Role::Tab);
         control.disabled = disabled;
+        control.focus = Some(handle);
         control.states = style;
         let mut data = RowData::new(control, tab.label.clone());
         data.mark = Some(ChosenMark {
@@ -164,14 +184,13 @@ impl TabBar {
             semantics: Semantics::Select,
         });
         data.position = Some((position + 1, self.tabs.len()));
-        let mut element = div().flex_none();
+        let element = div().flex_none();
         if !disabled && let Some(on_change) = self.on_change.clone() {
-            let click = on_change.clone();
+            let click = on_change;
             data.press.on_click =
                 Some(Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                     click(index, window, cx)
                 }));
-            element = with_tab_keys(element, index, on_change, disabled_flags.clone());
         }
         let row = data.root(window, cx);
         element.child(row).into_any_element()
@@ -231,37 +250,6 @@ fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     style
 }
 
-/// Left and Right pick the neighbor and move focus.
-fn with_tab_keys<E: InteractiveElement>(
-    element: E,
-    index: usize,
-    on_change: Change,
-    flags: Rc<Vec<bool>>,
-) -> E {
-    element
-        .on_key_down(move |event, window, cx| {
-            let Some(intent @ (KeyIntent::Prev | KeyIntent::Next)) = KeyIntent::from_key(
-                &event.keystroke.key,
-                event.keystroke.modifiers,
-                Axis::Horizontal,
-                TextDir::Ltr,
-            ) else {
-                return;
-            };
-            let enabled: Vec<bool> = flags.iter().map(|d| !d).collect();
-            let stepper = Stepper { enabled: &enabled, edge: Edge::Clamp, page: 1 };
-            if let Some(next) = stepper.apply(Some(index), intent).filter(|&n| n != index) {
-                on_change(next, window, cx);
-                if intent == KeyIntent::Prev {
-                    window.focus_prev(cx);
-                } else {
-                    window.focus_next(cx);
-                }
-                cx.stop_propagation();
-            }
-        })
-}
-
 /// The "…" button that opens the More menu.
 fn more_trigger(
     theme: &Theme,
@@ -302,16 +290,59 @@ impl RenderOnce for TabBar {
             .read(cx)
             .clone();
         let theme = &cx.theme().clone();
-        let flags = Rc::new(self.tabs.iter().map(|t| t.disabled).collect::<Vec<_>>());
         let count = self.tabs.len();
-        let shown = match self.max_visible {
-            Some(max) => crate::blocks::window(count, self.selected, max, WindowMode::KeepChosen),
-            None => 0..count,
-        };
+        let shown = visible(count, self.selected, self.max_visible);
         let rest: Vec<usize> = (0..count).filter(|i| !shown.contains(i)).collect();
+        // One tab stop: the chosen tab, or the first enabled one.
+        let roving = Roving {
+            id: child_id(&self.id, "roving"),
+            len: shown.len(),
+            axis: Axis::Horizontal,
+            mode: RovingMode::Handles,
+            edge: Edge::Clamp,
+            follow: true,
+            typeahead: false,
+        };
+        let state = roving.state(window, cx);
+        let enabled: Vec<bool> = shown.clone().map(|i| !self.tabs[i].disabled).collect();
+        let chosen = self.selected.checked_sub(shown.start);
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            (0..shown.len())
+                .filter_map(|p| state.read(cx).handle(p).cloned())
+                .enumerate()
+                .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == TabStop::Own))
+                .collect(),
+        );
         let mut strip = self.strip(theme);
+        if let Some(on_change) = self.on_change.clone() {
+            let (handles, roving, max, start) =
+                (handles.clone(), roving.clone(), self.max_visible, shown.start);
+            let disabled: Vec<bool> = self.tabs.iter().map(|t| t.disabled).collect();
+            strip = strip.on_key_down(move |event: &KeyDownEvent, window, cx| {
+                let Some(pos) = handles.iter().position(|h| h.is_focused(window)) else {
+                    return;
+                };
+                let enabled: Vec<bool> =
+                    disabled[start..start + handles.len()].iter().map(|d| !d).collect();
+                let Some(target) = roving
+                    .on_key(event, Some(pos), &enabled, locale_dir())
+                    .filter(|&t| t != pos)
+                    .map(|t| start + t)
+                else {
+                    return;
+                };
+                // The caller will choose `target`; focus the slot it lands in.
+                let landing = target - visible(disabled.len(), target, max).start;
+                if let Some(handle) = handles.get(landing) {
+                    window.focus(handle, cx);
+                }
+                on_change(target, window, cx);
+                cx.stop_propagation();
+            });
+        }
         for (position, index) in shown.enumerate() {
-            strip = strip.child(self.tab_element(index, position, &flags, window, cx));
+            let handle = handles[position].clone();
+            strip = strip.child(self.tab_element(index, position, handle, window, cx));
         }
         if !rest.is_empty() {
             let more_id = child_id(&self.id, "more");
