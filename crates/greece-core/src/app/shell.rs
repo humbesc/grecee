@@ -39,14 +39,9 @@ pub trait AnyShell: 'static {
     fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut GpuiApp) {
         let _ = (overrides, cx);
     }
-    /// Applies the active screen's cached Top/Bottom bar content.
-    fn set_bar_content(
-        &mut self,
-        top: crate::bar::BarContent,
-        bottom: crate::bar::BarContent,
-        cx: &mut GpuiApp,
-    ) {
-        let _ = (top, bottom, cx);
+    /// Applies the active screen's cached footing content.
+    fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut GpuiApp) {
+        let _ = (content, cx);
     }
     /// Chrome options for the window title bar.
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions;
@@ -109,14 +104,9 @@ impl<S: Shell> AnyShell for ShellHandle<S> {
             .update(cx, |shell, cx| shell.set_region_overrides(overrides, cx));
     }
 
-    fn set_bar_content(
-        &mut self,
-        top: crate::bar::BarContent,
-        bottom: crate::bar::BarContent,
-        cx: &mut GpuiApp,
-    ) {
+    fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut GpuiApp) {
         self.entity
-            .update(cx, |shell, cx| shell.set_bar_content(top, bottom, cx));
+            .update(cx, |shell, cx| shell.set_footing_content(content, cx));
     }
 
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions {

@@ -1537,7 +1537,7 @@ impl Screen for RecordingScreen {
         let panel = cx.new(|_| MarkerPanel);
         RegionOverrides::new()
             .set(Region::Right, panel)
-            .hide(Region::Top)
+            .hide(Region::Floating)
     }
 }
 
@@ -1583,7 +1583,7 @@ fn shell_changes_apply_arriving_screen_overrides(cx: &mut TestAppContext) {
         assert_eq!(shell.apply_calls, 1);
         assert_eq!(shell.overrides.len(), 2);
         assert!(shell.overrides.contains(Region::Right));
-        assert!(shell.overrides.contains(Region::Top));
+        assert!(shell.overrides.contains(Region::Floating));
     });
 
     // Leaving the shell does not push the previous screen's overrides into it.
@@ -1666,14 +1666,7 @@ struct BarScreen;
 impl Screen for BarScreen {
     type Route = TestRoute;
 
-    fn top_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
-        crate::bar::BarContent::new()
-            .center(crate::bar::BarItem::new(cx.new(|_| MarkerPanel)))
-            .center_min_width(px(200.0))
-            .height(px(38.0))
-    }
-
-    fn bottom_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
+    fn footing(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
         crate::bar::BarContent::new()
             .center(crate::bar::BarItem::new(cx.new(|_| MarkerPanel)))
             .center_min_width(px(140.0))
@@ -1688,7 +1681,7 @@ impl Render for BarScreen {
 }
 
 #[gpui::test]
-fn workspace_renders_screen_bars_and_shell_controls(cx: &mut TestAppContext) {
+fn workspace_renders_screen_footing_and_shell_controls(cx: &mut TestAppContext) {
     let app = App::new("dev.greece.bars")
         .initial(TestRoute::Home)
         .shell_with(|cx| {
@@ -1714,15 +1707,9 @@ fn workspace_renders_screen_bars_and_shell_controls(cx: &mut TestAppContext) {
     render_frame(&mut visual);
 
     let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
-    assert_eq!(layout.safe_insets.top, px(38.0));
+    assert_eq!(layout.safe_insets.top, px(0.0));
     assert_eq!(layout.safe_insets.bottom, px(32.0));
-    for selector in [
-        "greece-top-bar",
-        "greece-bottom-bar",
-        "greece-bar-back",
-        "greece-bar-forward",
-        "greece-bar-right-toggle",
-    ] {
+    for selector in ["greece-footing", "greece-bar-right-toggle"] {
         assert!(
             visual.debug_bounds(selector).is_some(),
             "missing {selector}"

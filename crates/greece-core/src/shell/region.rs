@@ -9,19 +9,15 @@ use std::collections::HashMap;
 pub enum Region {
     Left,
     Right,
-    Top,
-    Bottom,
     Center,
     Floating,
 }
 
 impl Region {
     /// Every region, in declaration order.
-    pub const ALL: [Region; 6] = [
+    pub const ALL: [Region; 4] = [
         Region::Left,
         Region::Right,
-        Region::Top,
-        Region::Bottom,
         Region::Center,
         Region::Floating,
     ];
@@ -29,11 +25,6 @@ impl Region {
     /// True for regions that consume horizontal space beside the content.
     pub const fn is_horizontal(self) -> bool {
         matches!(self, Region::Left | Region::Right)
-    }
-
-    /// True for regions that consume vertical space above or below content.
-    pub const fn is_vertical(self) -> bool {
-        matches!(self, Region::Top | Region::Bottom)
     }
 
     /// The edge a region exposes for resizing.
@@ -44,8 +35,6 @@ impl Region {
         match self {
             Region::Left => Some(RegionEdge::Left),
             Region::Right => Some(RegionEdge::Right),
-            Region::Top => Some(RegionEdge::Top),
-            Region::Bottom => Some(RegionEdge::Bottom),
             Region::Center | Region::Floating => None,
         }
     }
@@ -59,7 +48,6 @@ impl Region {
     pub const fn resize_axis(self) -> Option<Axis> {
         match self {
             Region::Left | Region::Right => Some(Axis::Horizontal),
-            Region::Top | Region::Bottom => Some(Axis::Vertical),
             Region::Center | Region::Floating => None,
         }
     }
@@ -71,8 +59,8 @@ impl Region {
 
     /// Returns the size produced by dragging this region's edge by `delta`.
     ///
-    /// Left and Top grow with positive pointer deltas; Right and Bottom grow
-    /// with negative pointer deltas. Center and Floating return `None`.
+    /// Left grows with positive pointer deltas; Right grows with negative
+    /// pointer deltas. Center and Floating return `None`.
     pub fn resized_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Option<Pixels> {
         self.resize_edge()
             .map(|edge| edge.resized_size_for_drag(start_size, delta))
@@ -89,26 +77,17 @@ impl Region {
 pub enum RegionEdge {
     Left,
     Right,
-    Top,
-    Bottom,
 }
 
 impl RegionEdge {
     /// Every resize edge, in declaration order.
-    pub const ALL: [RegionEdge; 4] = [
-        RegionEdge::Left,
-        RegionEdge::Right,
-        RegionEdge::Top,
-        RegionEdge::Bottom,
-    ];
+    pub const ALL: [RegionEdge; 2] = [RegionEdge::Left, RegionEdge::Right];
 
     /// The region this edge belongs to.
     pub const fn region(self) -> Region {
         match self {
             RegionEdge::Left => Region::Left,
             RegionEdge::Right => Region::Right,
-            RegionEdge::Top => Region::Top,
-            RegionEdge::Bottom => Region::Bottom,
         }
     }
 
@@ -116,7 +95,6 @@ impl RegionEdge {
     pub const fn axis(self) -> Axis {
         match self {
             RegionEdge::Left | RegionEdge::Right => Axis::Horizontal,
-            RegionEdge::Top | RegionEdge::Bottom => Axis::Vertical,
         }
     }
 
@@ -125,24 +103,16 @@ impl RegionEdge {
         matches!(self.axis(), Axis::Horizontal)
     }
 
-    /// True when this edge changes inline height.
-    pub const fn is_vertical(self) -> bool {
-        matches!(self.axis(), Axis::Vertical)
-    }
-
     /// The cursor shown while dragging this edge.
     pub fn resize_cursor(self) -> CursorStyle {
-        match self.axis() {
-            Axis::Horizontal => CursorStyle::ResizeLeftRight,
-            Axis::Vertical => CursorStyle::ResizeUpDown,
-        }
+        CursorStyle::ResizeLeftRight
     }
 
     /// Returns the size produced by dragging this edge by `delta`.
     pub fn resized_size_for_drag(self, start_size: Pixels, delta: Pixels) -> Pixels {
         match self {
-            RegionEdge::Left | RegionEdge::Top => start_size + delta,
-            RegionEdge::Right | RegionEdge::Bottom => start_size - delta,
+            RegionEdge::Left => start_size + delta,
+            RegionEdge::Right => start_size - delta,
         }
     }
 

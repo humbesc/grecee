@@ -109,7 +109,7 @@ mod tests {
         assert_eq!(overrides.len(), 2);
         assert!(overrides.contains(Region::Left));
         assert!(overrides.contains(Region::Right));
-        assert!(!overrides.contains(Region::Top));
+        assert!(!overrides.contains(Region::Center));
         assert!(matches!(
             overrides.get(Region::Left),
             Some(RegionOverride::Panel(_))
@@ -118,7 +118,7 @@ mod tests {
             overrides.get(Region::Right),
             Some(RegionOverride::Hidden)
         ));
-        assert!(overrides.get(Region::Top).is_none());
+        assert!(overrides.get(Region::Center).is_none());
     }
 
     #[test]

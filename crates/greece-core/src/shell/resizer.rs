@@ -140,7 +140,7 @@ impl RegionResizer {
     /// Thickness of a drag handle in logical pixels.
     pub const HANDLE_SIZE: Pixels = px(5.0);
 
-    /// Creates a resizer with Left, Right, Top, and Bottom enabled.
+    /// Creates a resizer with Left and Right enabled.
     ///
     /// Each region defaults to a zero minimum and no maximum. Center and
     /// Floating never receive handles.
@@ -236,8 +236,7 @@ impl RegionResizer {
     /// The limit applies in addition to the configured static maximum; the
     /// smaller of the two wins. It is intended for shells that can measure the
     /// opposite region, so a panel cannot consume the space reserved for
-    /// content. Pass a size in the region's inline axis (width for Left/Right,
-    /// height for Top/Bottom).
+    /// content. Pass a size in the region's inline axis (width for Left/Right).
     pub fn set_available_inline_size(&mut self, region: Region, size: Pixels) {
         self.available.insert(region, size.max(px(0.0)));
     }
@@ -405,10 +404,7 @@ impl RegionResizer {
                 }
                 let origin = drag.origin.get();
                 let pointer = event.event.position;
-                let delta = match edge.axis() {
-                    gpui::Axis::Horizontal => pointer.x - origin.x,
-                    gpui::Axis::Vertical => pointer.y - origin.y,
-                };
+                let delta = pointer.x - origin.x;
                 let Some(size) = region.resized_size_for_drag(drag.start_size, delta) else {
                     return;
                 };
@@ -423,10 +419,7 @@ impl RegionResizer {
                 |_, _, _, cx| cx.new(|_| Empty),
             );
 
-        handle = match edge.axis() {
-            gpui::Axis::Horizontal => handle.top_0().bottom_0().w(Self::HANDLE_SIZE),
-            gpui::Axis::Vertical => handle.left_0().right_0().h(Self::HANDLE_SIZE),
-        };
+        handle = handle.top_0().bottom_0().w(Self::HANDLE_SIZE);
 
         // At zero size the outer edge is the only visible/reachable anchor.
         handle = match region {
@@ -434,10 +427,6 @@ impl RegionResizer {
             Region::Left => handle.right_0(),
             Region::Right if start_size <= px(0.0) => handle.right_0(),
             Region::Right => handle.left_0(),
-            Region::Top if start_size <= px(0.0) => handle.top_0(),
-            Region::Top => handle.bottom_0(),
-            Region::Bottom if start_size <= px(0.0) => handle.bottom_0(),
-            Region::Bottom => handle.top_0(),
             Region::Center | Region::Floating => handle,
         };
 
@@ -465,8 +454,6 @@ fn region_name(region: Region) -> &'static str {
     match region {
         Region::Left => "left",
         Region::Right => "right",
-        Region::Top => "top",
-        Region::Bottom => "bottom",
         Region::Center => "center",
         Region::Floating => "floating",
     }

@@ -42,7 +42,7 @@ pub use routing::{
     AnyRoute, NavigationEvent, Route, RouteKey, RouteRegistration, Router, RouterHandle, amend,
     back, can_go_back, can_go_forward, forward, navigate, navigate_boxed, replace,
 };
-pub use screen::{Screen, ScreenBars, ScreenHandle, ScreenLifecycle, ScreenReg};
+pub use screen::{Screen, ScreenHandle, ScreenLifecycle, ScreenReg};
 pub use shell::{
     BehaviorMap, Footing, FullscreenShell, MIN_CONTENT_GUTTER, Panel, PanelSpring, Region,
     RegionBehavior, RegionEdge, RegionGeometry, RegionOverrides, RegionResize, RegionResizer,

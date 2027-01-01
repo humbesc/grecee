@@ -63,11 +63,6 @@ impl WorkspaceShell {
         if !self.resizer.is_resizable(region) || !panel.is_open() {
             return false;
         }
-        if self.bar_top_visible && region == Region::Top
-            || self.bar_bottom_visible && region == Region::Bottom
-        {
-            return false;
-        }
         matches!(
             self.effective_behavior_for_room(region, self.app_width, _room),
             RegionBehavior::Visible | RegionBehavior::Overlay
@@ -161,17 +156,10 @@ impl WorkspaceShell {
         let mut regions = Vec::new();
         let mut left = 0.0;
         let mut right = 0.0;
-        let mut top = 0.0;
-        let mut bottom = 0.0;
         let nav_active = self.nav_active();
-        let top_bar_active = self.bar_top_visible;
-        let bottom_bar_active = self.bar_bottom_visible;
 
         for region in Region::ALL {
-            if region == Region::Left && nav_active
-                || region == Region::Top && top_bar_active
-                || region == Region::Bottom && bottom_bar_active
-            {
+            if region == Region::Left && nav_active {
                 continue;
             }
             if !self.regions.contains_key(&region) {
@@ -184,8 +172,6 @@ impl WorkspaceShell {
                 match region {
                     Region::Left => left = inline_size.as_f32(),
                     Region::Right => right = inline_size.as_f32(),
-                    Region::Top => top = inline_size.as_f32(),
-                    Region::Bottom => bottom = inline_size.as_f32(),
                     Region::Center | Region::Floating => {}
                 }
             }
@@ -206,24 +192,6 @@ impl WorkspaceShell {
                 inline_size,
             });
         }
-        if top_bar_active {
-            let inline_size = self.top_bar.inline_height();
-            top = inline_size.as_f32();
-            regions.push(RegionGeometry {
-                region: Region::Top,
-                behavior: RegionBehavior::Visible,
-                inline_size,
-            });
-        }
-        if bottom_bar_active {
-            let inline_size = self.bottom_bar.inline_height();
-            bottom = inline_size.as_f32();
-            regions.push(RegionGeometry {
-                region: Region::Bottom,
-                behavior: RegionBehavior::Visible,
-                inline_size,
-            });
-        }
 
         let content_width = px((viewport.width.as_f32() - left - right).max(0.0));
         let content_room = Room::from_width(content_width.as_f32(), &self.breakpoints);
@@ -233,9 +201,9 @@ impl WorkspaceShell {
             room: content_room,
             content_width,
             safe_insets: Edges {
-                top: px(top),
+                top: px(0.0),
                 right: px(right),
-                bottom: px(bottom),
+                bottom: self.footing_height(),
                 left: px(left),
             },
             regions,
@@ -358,12 +326,6 @@ impl WorkspaceShell {
                 AppWidth::Narrow | AppWidth::Regular => AvailableRegionSize::fixed(size),
             };
         }
-        if region == Region::Top && self.bar_top_visible {
-            return AvailableRegionSize::fixed(self.top_bar.inline_height());
-        }
-        if region == Region::Bottom && self.bar_bottom_visible {
-            return AvailableRegionSize::fixed(self.bottom_bar.inline_height());
-        }
         let Some(panel) = self.regions.get(&region) else {
             return AvailableRegionSize::fixed(px(0.0));
         };
@@ -458,11 +420,8 @@ impl WorkspaceShell {
     ) -> BTreeMap<Region, Pixels> {
         let left = self.available_region_size(&self.resizer, Region::Left, room, app_width);
         let right = self.available_region_size(&self.resizer, Region::Right, room, app_width);
-        let top = self.available_region_size(&self.resizer, Region::Top, room, app_width);
-        let bottom = self.available_region_size(&self.resizer, Region::Bottom, room, app_width);
 
         let (left_size, right_size) = Self::resolve_available_pair(viewport.width, left, right);
-        let (top_size, bottom_size) = Self::resolve_available_pair(viewport.height, top, bottom);
 
         let mut available = BTreeMap::new();
         available.insert(
@@ -472,14 +431,6 @@ impl WorkspaceShell {
         available.insert(
             Region::Right,
             (viewport.width - left_size - MIN_CONTENT_GUTTER).max(px(0.0)),
-        );
-        available.insert(
-            Region::Top,
-            (viewport.height - bottom_size - MIN_CONTENT_GUTTER).max(px(0.0)),
-        );
-        available.insert(
-            Region::Bottom,
-            (viewport.height - top_size - MIN_CONTENT_GUTTER).max(px(0.0)),
         );
         available
     }

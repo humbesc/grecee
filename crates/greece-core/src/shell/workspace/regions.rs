@@ -24,10 +24,7 @@ impl WorkspaceShell {
         region: Region,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
-        if region == Region::Left && self.nav_active()
-            || region == Region::Top && self.bar_top_visible
-            || region == Region::Bottom && self.bar_bottom_visible
-        {
+        if region == Region::Left && self.nav_active() {
             return None;
         }
         let panel = self.regions.get(&region)?;
@@ -87,39 +84,6 @@ impl WorkspaceShell {
                 }
                 Some(wrapper)
             }
-            Region::Top => {
-                let mut wrapper = div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .w_full()
-                    .h(size)
-                    .child(content.h(content_size).w_full());
-                if show_handle {
-                    if let Some(handle) = self.render_resize_handle(region, size, cx) {
-                        wrapper = wrapper.child(handle);
-                    }
-                }
-                Some(wrapper)
-            }
-            Region::Bottom => {
-                let mut wrapper = div()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .justify_end()
-                    .flex_none()
-                    .w_full()
-                    .h(size)
-                    .child(content.h(content_size).w_full());
-                if show_handle {
-                    if let Some(handle) = self.render_resize_handle(region, size, cx) {
-                        wrapper = wrapper.child(handle);
-                    }
-                }
-                Some(wrapper)
-            }
             Region::Center | Region::Floating => None,
         }
     }
@@ -145,7 +109,7 @@ impl WorkspaceShell {
     ///
     /// Overlay regions share the same resize handles as inline regions. The
     /// shared handle places itself on the inner edge (Right for Left, Left for
-    /// Right, Bottom for Top, Top for Bottom), inside the overlay wrapper and
+    /// Right), inside the overlay wrapper and
     /// above the panel content so the overlay can be dragged back to inline.
     pub(super) fn render_overlay_region(
         &self,
@@ -168,8 +132,6 @@ impl WorkspaceShell {
         element = match region {
             Region::Left => element.left_0().top_0().bottom_0().w(size),
             Region::Right => element.right_0().top_0().bottom_0().w(size),
-            Region::Top => element.left_0().right_0().top_0().h(size),
-            Region::Bottom => element.left_0().right_0().bottom_0().h(size),
             Region::Center | Region::Floating => element.inset_0(),
         };
         // Clip panel content to the overlay, but keep the wrapper's overflow

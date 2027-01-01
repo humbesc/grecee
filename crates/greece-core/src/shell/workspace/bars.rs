@@ -1,4 +1,4 @@
-//! Bars helpers for [`WorkspaceShell`].
+//! Footing row helpers for [`WorkspaceShell`].
 
 use crate::room::AppWidth;
 use gpui::{
@@ -39,40 +39,19 @@ impl WorkspaceShell {
         required + optional_width > viewport_width
     }
 
-    pub(super) fn open_overflow(&mut self, top: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let (focus, subscription) = if top {
-            self.top_overflow_open = true;
-            let focus = self
-                .top_focus
-                .get_or_insert_with(|| cx.focus_handle())
-                .clone();
-            self.top_focus_subscription = None;
-            (focus, true)
-        } else {
-            self.bottom_overflow_open = true;
-            let focus = self
-                .bottom_focus
-                .get_or_insert_with(|| cx.focus_handle())
-                .clone();
-            self.bottom_focus_subscription = None;
-            (focus, false)
-        };
+    pub(super) fn open_overflow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.footing_overflow_open = true;
+        let focus = self
+            .footing_focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
         window.focus(&focus, cx);
-        let next_subscription = cx.on_focus_out(&focus, window, move |shell, _, _, cx| {
-            if top {
-                shell.top_overflow_open = false;
-                shell.top_focus_subscription = None;
-            } else {
-                shell.bottom_overflow_open = false;
-                shell.bottom_focus_subscription = None;
-            }
-            cx.notify();
-        });
-        if subscription {
-            self.top_focus_subscription = Some(next_subscription);
-        } else {
-            self.bottom_focus_subscription = Some(next_subscription);
-        }
+        self.footing_focus_subscription =
+            Some(cx.on_focus_out(&focus, window, move |shell, _, _, cx| {
+                shell.footing_overflow_open = false;
+                shell.footing_focus_subscription = None;
+                cx.notify();
+            }));
         cx.notify();
     }
 
@@ -123,36 +102,39 @@ impl WorkspaceShell {
         row
     }
 
-    pub(super) fn render_bar_region(
+    /// Height of the footing row, or zero when it is not shown.
+    pub(super) fn footing_height(&self) -> Pixels {
+        if self.footing_visible {
+            self.footing_bar.inline_height()
+        } else {
+            px(0.0)
+        }
+    }
+
+    /// Renders the footing row at the bottom of the shell.
+    ///
+    /// The row holds the screen's footing content plus the shell's Left and
+    /// Right panel toggles.
+    pub(super) fn render_footing(
         &self,
-        region: Region,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
-        let top = region == Region::Top;
-        if top && !self.bar_top_visible || !top && !self.bar_bottom_visible {
+        if !self.footing_visible {
             return None;
         }
-        let bar = if top { &self.top_bar } else { &self.bottom_bar };
-        let overflow_open = if top {
-            self.top_overflow_open
-        } else {
-            self.bottom_overflow_open
-        };
+        let bar = &self.footing_bar;
+        let overflow_open = self.footing_overflow_open;
         let app_width = self.app_width;
         let viewport_width = window.viewport_size().width;
-        let has_left_toggle = !top && self.regions.contains_key(&Region::Left);
-        let has_right_toggle = !top && self.regions.contains_key(&Region::Right);
+        let has_left_toggle = self.regions.contains_key(&Region::Left);
+        let has_right_toggle = self.regions.contains_key(&Region::Right);
         let mut shell_controls_width = px(0.0);
-        if top {
-            shell_controls_width += px(64.0);
-        } else {
-            if has_left_toggle {
-                shell_controls_width += px(32.0);
-            }
-            if has_right_toggle {
-                shell_controls_width += px(32.0);
-            }
+        if has_left_toggle {
+            shell_controls_width += px(32.0);
+        }
+        if has_right_toggle {
+            shell_controls_width += px(32.0);
         }
         let overflow_needed =
             self.bar_overflow_needed(bar, app_width, shell_controls_width, viewport_width);
@@ -163,26 +145,7 @@ impl WorkspaceShell {
             .min_w_0()
             .items_center()
             .gap(px(4.0));
-        if top {
-            let (can_back, can_forward) = crate::shell::router_navigation(cx);
-            left = left
-                .child(Self::render_bar_control(
-                    "greece-bar-back",
-                    "‹",
-                    can_back,
-                    |_, _, cx| {
-                        let _ = crate::routing::back(cx);
-                    },
-                ))
-                .child(Self::render_bar_control(
-                    "greece-bar-forward",
-                    "›",
-                    can_forward,
-                    |_, _, cx| {
-                        let _ = crate::routing::forward(cx);
-                    },
-                ));
-        } else if has_left_toggle {
+        if has_left_toggle {
             let shell = cx.weak_entity();
             left = left.child(Self::render_bar_control(
                 "greece-bar-left-toggle",
@@ -231,18 +194,8 @@ impl WorkspaceShell {
                 let shell = cx.weak_entity();
                 let icon = overflow.icon.path().clone();
                 let mut button = div()
-                    .id(if top {
-                        "greece-bar-top-overflow"
-                    } else {
-                        "greece-bar-bottom-overflow"
-                    })
-                    .debug_selector(|| {
-                        if top {
-                            "greece-bar-top-overflow".to_string()
-                        } else {
-                            "greece-bar-bottom-overflow".to_string()
-                        }
-                    })
+                    .id("greece-footing-overflow")
+                    .debug_selector(|| "greece-footing-overflow".to_string())
                     .flex()
                     .flex_none()
                     .items_center()
@@ -252,7 +205,7 @@ impl WorkspaceShell {
                     .cursor_pointer()
                     .on_click(move |_, window, cx| {
                         let _ = shell.update(cx, |shell, cx| {
-                            shell.open_overflow(top, window, cx);
+                            shell.open_overflow(window, cx);
                         });
                     });
                 if icon.is_empty() {
@@ -268,7 +221,7 @@ impl WorkspaceShell {
                 right = right.child(button);
             }
         }
-        if !top && has_right_toggle {
+        if has_right_toggle {
             let shell = cx.weak_entity();
             right = right.child(Self::render_bar_control(
                 "greece-bar-right-toggle",
@@ -283,19 +236,9 @@ impl WorkspaceShell {
             ));
         }
 
-        let mut bar_element = div()
-            .id(if top {
-                "greece-top-bar"
-            } else {
-                "greece-bottom-bar"
-            })
-            .debug_selector(|| {
-                if top {
-                    "greece-top-bar".to_string()
-                } else {
-                    "greece-bottom-bar".to_string()
-                }
-            })
+        let mut footing = div()
+            .id("greece-footing")
+            .debug_selector(|| "greece-footing".to_string())
             .relative()
             .flex()
             .flex_row()
@@ -311,15 +254,10 @@ impl WorkspaceShell {
             .child(center)
             .child(right);
         if overflow_open {
-            let focus = if top {
-                self.top_focus.clone()
-            } else {
-                self.bottom_focus.clone()
-            };
-            if let Some(focus) = focus {
-                bar_element = bar_element.track_focus(&focus);
+            if let Some(focus) = self.footing_focus.clone() {
+                footing = footing.track_focus(&focus);
             }
         }
-        Some(bar_element)
+        Some(footing)
     }
 }

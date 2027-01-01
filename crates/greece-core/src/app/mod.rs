@@ -469,7 +469,7 @@ impl App {
                 screens: screen_keys.into_iter().map(|key| (key, None)).collect(),
                 lifecycle: HashMap::new(),
                 region_overrides: HashMap::new(),
-                screen_bars: HashMap::new(),
+                screen_footings: HashMap::new(),
                 registrations,
                 screen_types,
                 active_screen: None,

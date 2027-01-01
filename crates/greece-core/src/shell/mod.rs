@@ -78,17 +78,12 @@ pub trait Shell: Render + 'static {
         let _ = (overrides, cx);
     }
 
-    /// Applies the active screen's cached Top/Bottom bar content.
+    /// Applies the active screen's cached footing content.
     ///
-    /// Shells with bars can override this. The default ignores it so custom
-    /// shells and shells without bars stay source-compatible.
-    fn set_bar_content(
-        &mut self,
-        top: crate::bar::BarContent,
-        bottom: crate::bar::BarContent,
-        cx: &mut Context<Self>,
-    ) {
-        let _ = (top, bottom, cx);
+    /// Shells with a footing row can override this. The default ignores it so
+    /// custom shells without one stay source-compatible.
+    fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut Context<Self>) {
+        let _ = (content, cx);
     }
 }
 fn router_navigation(cx: &App) -> (bool, bool) {

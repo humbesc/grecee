@@ -78,7 +78,7 @@ impl BarOverflow {
     }
 }
 
-/// Content for one Top or Bottom bar.
+/// Content for a screen's footing row.
 #[derive(Clone)]
 pub struct BarContent {
     left: Vec<BarItem>,

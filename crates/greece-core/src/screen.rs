@@ -65,20 +65,12 @@ pub trait Screen: Render {
         RegionOverrides::new()
     }
 
-    /// Declares the screen's Top bar content.
+    /// Declares the screen's footing content: the action row at the bottom of
+    /// the shell.
     ///
     /// Called once, immediately after [`Screen::shell_regions`], when the
     /// screen is first created. The result is cached for later visits.
-    fn top_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
-        let _ = cx;
-        crate::bar::BarContent::new()
-    }
-
-    /// Declares the screen's Bottom bar content.
-    ///
-    /// Called once, immediately after [`Screen::top_bar`], when the screen is
-    /// first created. The result is cached for later visits.
-    fn bottom_bar(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
+    fn footing(&mut self, cx: &mut Context<Self>) -> crate::bar::BarContent {
         let _ = cx;
         crate::bar::BarContent::new()
     }
@@ -189,14 +181,8 @@ pub trait ScreenLifecycle {
         RegionOverrides::new()
     }
 
-    /// Returns the screen's cached Top bar content.
-    fn top_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
-        let _ = cx;
-        crate::bar::BarContent::new()
-    }
-
-    /// Returns the screen's cached Bottom bar content.
-    fn bottom_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
+    /// Returns the screen's cached footing content.
+    fn footing(&mut self, cx: &mut App) -> crate::bar::BarContent {
         let _ = cx;
         crate::bar::BarContent::new()
     }
@@ -254,20 +240,7 @@ impl<S: Screen> ScreenLifecycle for ScreenHandle<S> {
             .update(cx, |screen, cx| screen.shell_regions(cx))
     }
 
-    fn top_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
-        self.entity.update(cx, |screen, cx| screen.top_bar(cx))
+    fn footing(&mut self, cx: &mut App) -> crate::bar::BarContent {
+        self.entity.update(cx, |screen, cx| screen.footing(cx))
     }
-
-    fn bottom_bar(&mut self, cx: &mut App) -> crate::bar::BarContent {
-        self.entity.update(cx, |screen, cx| screen.bottom_bar(cx))
-    }
-}
-
-/// Cached Top/Bottom content for one screen.
-#[derive(Clone, Default)]
-pub struct ScreenBars {
-    /// Top bar content.
-    pub top: crate::bar::BarContent,
-    /// Bottom bar content.
-    pub bottom: crate::bar::BarContent,
 }

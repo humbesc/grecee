@@ -29,7 +29,8 @@ pub(super) const SIDE_REGION_MIN_SIZE: Pixels = px(150.0);
 /// Width restored when a drag-hidden side panel is toggled back on.
 pub(super) const SIDE_TOGGLE_RESTORE_SIZE: Pixels = px(151.0);
 
-/// A split-panel shell with Left, Right, Top, and Bottom regions.
+/// A split-panel shell with Left, Right, Center, and Floating regions and a
+/// footing row at the bottom.
 pub struct WorkspaceShell {
     /// Shell-level content registered through [`WorkspaceShell::region`].
     pub(super) defaults: BTreeMap<Region, Panel>,
@@ -43,7 +44,6 @@ pub struct WorkspaceShell {
     pub(super) content: Option<AnyView>,
     title_bar: TitleBarOptions,
     title_bar_content: TitleBarContent,
-    footing: Footing,
     pub(super) breakpoints: Breakpoints,
     pub(super) spring: PanelSpring,
     pub(super) springs: BTreeMap<Region, Sprung>,
@@ -58,16 +58,12 @@ pub struct WorkspaceShell {
     pub(super) nav_bar: bool,
     pub(super) nav_visible: bool,
     pub(super) nav_hovered: bool,
-    pub(super) top_bar: crate::bar::BarContent,
-    pub(super) bottom_bar: crate::bar::BarContent,
-    pub(super) bar_top_visible: bool,
-    pub(super) bar_bottom_visible: bool,
-    pub(super) top_overflow_open: bool,
-    pub(super) bottom_overflow_open: bool,
-    pub(super) top_focus: Option<FocusHandle>,
-    pub(super) bottom_focus: Option<FocusHandle>,
-    pub(super) top_focus_subscription: Option<Subscription>,
-    pub(super) bottom_focus_subscription: Option<Subscription>,
+    /// Screen-provided content of the footing row.
+    pub(super) footing_bar: crate::bar::BarContent,
+    pub(super) footing_visible: bool,
+    pub(super) footing_overflow_open: bool,
+    pub(super) footing_focus: Option<FocusHandle>,
+    pub(super) footing_focus_subscription: Option<Subscription>,
 }
 
 impl Default for WorkspaceShell {
@@ -82,8 +78,7 @@ impl WorkspaceShell {
     /// Ordinary Left and Right panels use the adaptive [`AppWidth`] rules:
     /// hidden when Narrow, capped at 200px when Regular, and restored to
     /// their last expanded size when Wide or Spacious. Their real resize
-    /// minimum is 150px; dragging below it hides the panel. Top and Bottom
-    /// keep the content-based behavior map and dynamic sizing model.
+    /// minimum is 150px; dragging below it hides the panel.
     ///
     /// The default nav bar is available as the Left region when no
     /// user-provided Left panel exists and nav metadata has been registered.
@@ -107,7 +102,6 @@ impl WorkspaceShell {
             content: None,
             title_bar: TitleBarOptions::default(),
             title_bar_content: TitleBarContent::default(),
-            footing: Footing::zero(),
             breakpoints: Breakpoints::default(),
             spring: PanelSpring::default(),
             springs: BTreeMap::new(),
@@ -120,16 +114,11 @@ impl WorkspaceShell {
             nav_bar: true,
             nav_visible: false,
             nav_hovered: false,
-            top_bar: crate::bar::BarContent::new(),
-            bottom_bar: crate::bar::BarContent::new(),
-            bar_top_visible: false,
-            bar_bottom_visible: false,
-            top_overflow_open: false,
-            bottom_overflow_open: false,
-            top_focus: None,
-            bottom_focus: None,
-            top_focus_subscription: None,
-            bottom_focus_subscription: None,
+            footing_bar: crate::bar::BarContent::new(),
+            footing_visible: false,
+            footing_overflow_open: false,
+            footing_focus: None,
+            footing_focus_subscription: None,
         }
     }
 
@@ -237,12 +226,9 @@ impl WorkspaceShell {
             self.nav_hovered = false;
         }
 
-        self.bar_top_visible = self.top_bar.has_content();
         let has_left_panel = self.regions.contains_key(&Region::Left);
         let has_right_panel = self.regions.contains_key(&Region::Right);
-        let has_bottom_panel = self.regions.contains_key(&Region::Bottom);
-        self.bar_bottom_visible = self.bottom_bar.has_content()
-            || !has_bottom_panel && (has_left_panel || has_right_panel);
+        self.footing_visible = self.footing_bar.has_content() || has_left_panel || has_right_panel;
     }
 
     /// Applies a dragged size to `region`, clamped to the shell-level limits.
@@ -324,7 +310,7 @@ impl WorkspaceShell {
     /// Replaces the behavior map.
     ///
     /// Left/Right entries in the supplied map opt those regions out of the
-    /// adaptive default behavior. Top and Bottom always use the map.
+    /// adaptive default behavior.
     pub fn behaviors(mut self, behaviors: BehaviorMap) -> Self {
         for region in [Region::Left, Region::Right] {
             if behaviors.declares(region) {
@@ -401,12 +387,6 @@ impl WorkspaceShell {
         self
     }
 
-    /// Sets the footing descriptor.
-    pub fn with_footing(mut self, footing: Footing) -> Self {
-        self.footing = footing;
-        self
-    }
-
     /// The room used to resolve behaviors for the current layout.
     pub fn behavior_room(&self) -> Room {
         self.room
@@ -468,26 +448,9 @@ impl Render for WorkspaceShell {
         }
 
         let mut root = div().flex().flex_col().size_full().overflow_hidden();
-        if self.bar_top_visible {
-            if let Some(top) = self.render_bar_region(Region::Top, window, cx) {
-                root = root.child(top);
-            }
-        } else if let Some(top) = self.render_inline_region(Region::Top, cx) {
-            root = root.child(top);
-        }
         root = root.child(middle);
-        if self.bar_bottom_visible {
-            if let Some(bottom) = self.render_bar_region(Region::Bottom, window, cx) {
-                root = root.child(bottom);
-            }
-        } else if let Some(bottom) = self.render_inline_region(Region::Bottom, cx) {
-            root = root.child(bottom);
-        }
-        if let Some(top) = self.render_overlay_region(Region::Top, cx) {
-            root = root.child(top);
-        }
-        if let Some(bottom) = self.render_overlay_region(Region::Bottom, cx) {
-            root = root.child(bottom);
+        if let Some(footing) = self.render_footing(window, cx) {
+            root = root.child(footing);
         }
         if let Some(floating) = self.render_floating() {
             root = root.child(floating);
@@ -506,7 +469,7 @@ impl Shell for WorkspaceShell {
     }
 
     fn footing(&self, _window: &Window, _cx: &App) -> Footing {
-        self.footing
+        Footing::new(self.footing_height(), px(0.0))
     }
 
     fn set_content(&mut self, view: AnyView, cx: &mut Context<Self>) {
@@ -541,18 +504,10 @@ impl Shell for WorkspaceShell {
         cx.notify();
     }
 
-    fn set_bar_content(
-        &mut self,
-        top: crate::bar::BarContent,
-        bottom: crate::bar::BarContent,
-        cx: &mut Context<Self>,
-    ) {
-        self.top_bar = top;
-        self.bottom_bar = bottom;
-        self.top_overflow_open = false;
-        self.bottom_overflow_open = false;
-        self.top_focus_subscription = None;
-        self.bottom_focus_subscription = None;
+    fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut Context<Self>) {
+        self.footing_bar = content;
+        self.footing_overflow_open = false;
+        self.footing_focus_subscription = None;
         cx.notify();
     }
 }

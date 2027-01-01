@@ -46,7 +46,7 @@ fn test_shell(
 
 fn visible_edge_behaviors() -> BehaviorMap {
     let mut behaviors = BehaviorMap::new();
-    for region in [Region::Left, Region::Right, Region::Top, Region::Bottom] {
+    for region in [Region::Left, Region::Right] {
         for room in ROOMS {
             behaviors.set(region, room, RegionBehavior::Visible);
         }
@@ -216,8 +216,6 @@ fn resize_drag_direction_matches_the_region_edge() {
 
     assert_eq!(drag(Region::Left, start, px(30.0)), Some(px(230.0)));
     assert_eq!(drag(Region::Right, start, px(30.0)), Some(px(170.0)));
-    assert_eq!(drag(Region::Top, start, px(30.0)), Some(px(230.0)));
-    assert_eq!(drag(Region::Bottom, start, px(30.0)), Some(px(170.0)));
     assert_eq!(drag(Region::Center, start, px(30.0)), None);
     assert_eq!(drag(Region::Floating, start, px(30.0)), None);
 }
@@ -226,17 +224,15 @@ fn resize_drag_direction_matches_the_region_edge() {
 fn regions_expose_their_resize_edges_and_axes() {
     assert_eq!(Region::Left.resize_edge(), Some(RegionEdge::Left));
     assert_eq!(Region::Right.resize_edge(), Some(RegionEdge::Right));
-    assert_eq!(Region::Top.resize_edge(), Some(RegionEdge::Top));
-    assert_eq!(Region::Bottom.resize_edge(), Some(RegionEdge::Bottom));
     assert_eq!(Region::Center.resize_edge(), None);
     assert_eq!(Region::Floating.resize_edge(), None);
 
     assert_eq!(Region::Left.resize_axis(), Some(gpui::Axis::Horizontal));
-    assert_eq!(Region::Top.resize_axis(), Some(gpui::Axis::Vertical));
+    assert_eq!(Region::Right.resize_axis(), Some(gpui::Axis::Horizontal));
     assert_eq!(Region::Center.resize_axis(), None);
 
     assert_eq!(RegionEdge::Left.region(), Region::Left);
-    assert_eq!(RegionEdge::Bottom.region(), Region::Bottom);
+    assert_eq!(RegionEdge::Right.region(), Region::Right);
 }
 
 #[test]
@@ -372,7 +368,7 @@ fn shared_resizer_clamps_and_resolves_region_geometry() {
 #[test]
 fn shared_resizer_defaults_enable_only_inline_edges() {
     let resizer = RegionResizer::new();
-    for region in [Region::Left, Region::Right, Region::Top, Region::Bottom] {
+    for region in [Region::Left, Region::Right] {
         assert!(resizer.is_resizable(region));
     }
     assert!(!resizer.is_resizable(Region::Center));
@@ -381,8 +377,6 @@ fn shared_resizer_defaults_enable_only_inline_edges() {
     let resizer = RegionResizer::for_regions([Region::Left]);
     assert!(resizer.is_resizable(Region::Left));
     assert!(!resizer.is_resizable(Region::Right));
-    assert!(!resizer.is_resizable(Region::Top));
-    assert!(!resizer.is_resizable(Region::Bottom));
 
     let resizer = RegionResizer::none();
     assert!(!resizer.is_resizable(Region::Left));
@@ -441,8 +435,6 @@ fn resize_handles_include_visible_and_overlay_edge_regions(cx: &mut TestAppConte
             .region(Region::Left, panel(cx).inline_size(px(240.0)))
             .resizable(Region::Right, false)
             .region(Region::Right, panel(cx).inline_size(px(240.0)))
-            .region(Region::Top, panel(cx).inline_size(px(120.0)))
-            .region(Region::Bottom, panel(cx).inline_size(px(120.0)))
             .region(Region::Center, panel(cx))
             .region(Region::Floating, panel(cx))
             .behavior(Region::Left, Room::Narrow, RegionBehavior::Overlay)
@@ -461,8 +453,6 @@ fn resize_handles_include_visible_and_overlay_edge_regions(cx: &mut TestAppConte
         assert!(!shell.resize_handle_visible(Region::Left, Room::Regular));
         assert!(!shell.resize_handle_visible(Region::Left, Room::Spacious));
         assert!(!shell.resize_handle_visible(Region::Right, Room::Wide));
-        assert!(shell.resize_handle_visible(Region::Top, Room::Wide));
-        assert!(shell.resize_handle_visible(Region::Bottom, Room::Wide));
         assert!(!shell.resize_handle_visible(Region::Center, Room::Wide));
         assert!(!shell.resize_handle_visible(Region::Floating, Room::Wide));
     });
@@ -521,7 +511,7 @@ fn workspace_defaults_use_adaptive_side_rules_and_150_minimum() {
     // Side regions use the AppWidth-driven adaptive model unless a custom
     // behavior is declared. The map itself stays empty by default.
     assert!(behaviors.is_empty());
-    for region in [Region::Left, Region::Right, Region::Top, Region::Bottom] {
+    for region in [Region::Left, Region::Right] {
         for room in ROOMS {
             assert_eq!(
                 behaviors.get(region, room),
@@ -1109,42 +1099,6 @@ fn workspace_dynamic_limits_keep_two_side_panels_stable(cx: &mut TestAppContext)
         );
         visual.run_until_parked_with_frame();
     }
-}
-
-#[gpui::test]
-fn workspace_dynamic_limits_apply_to_top_and_bottom(cx: &mut TestAppContext) {
-    cx.update(routing::init);
-
-    let shell = cx.update(|cx| {
-        WorkspaceShell::new()
-            .behaviors(visible_edge_behaviors())
-            .region(Region::Top, panel(cx).inline_size(px(1000.0)))
-            .region(Region::Bottom, panel(cx).inline_size(px(80.0)))
-            .content(cx.new(|_| TestPanel))
-    });
-    let (shell, mut visual) = open_workspace(Size::new(px(1000.0), px(800.0)), shell, cx);
-    visual.run_until_parked_with_frame();
-
-    let resizer = visual.read(|cx| shell.read(cx).resizer().clone());
-    assert_eq!(resizer.available_inline_size(Region::Top), Some(px(710.0)));
-    assert_eq!(
-        resizer.available_inline_size(Region::Bottom),
-        Some(px(80.0))
-    );
-
-    shell.update(&mut visual, |shell, cx| {
-        assert_eq!(
-            shell.resizer_mut().resize_region(Region::Top, px(1000.0)),
-            Some(px(710.0))
-        );
-        cx.notify();
-    });
-    visual.run_until_parked_with_frame();
-
-    let layout = read_layout(&mut visual);
-    assert_eq!(layout.safe_insets.top, px(710.0));
-    assert_eq!(layout.safe_insets.bottom, px(80.0));
-    assert_eq!(layout.content_width, px(1000.0));
 }
 
 #[gpui::test]
@@ -1776,12 +1730,12 @@ fn zero_sized_overlay_keeps_a_resize_handle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn overlay_handles_sit_on_inner_edges_for_all_edge_regions(cx: &mut TestAppContext) {
+fn overlay_handles_sit_on_inner_edges_for_side_regions(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
     let shell = cx.update(|cx| {
         let mut behaviors = BehaviorMap::new();
-        for region in [Region::Left, Region::Right, Region::Top, Region::Bottom] {
+        for region in [Region::Left, Region::Right] {
             for room in ROOMS {
                 behaviors.set(region, room, RegionBehavior::Overlay);
             }
@@ -1790,8 +1744,6 @@ fn overlay_handles_sit_on_inner_edges_for_all_edge_regions(cx: &mut TestAppConte
         WorkspaceShell::new()
             .region(Region::Left, panel(cx).inline_size(px(200.0)))
             .region(Region::Right, panel(cx).inline_size(px(180.0)))
-            .region(Region::Top, panel(cx).inline_size(px(100.0)))
-            .region(Region::Bottom, panel(cx).inline_size(px(80.0)))
             .behaviors(behaviors)
             .content(cx.new(|_| TestPanel))
     });
@@ -1810,30 +1762,16 @@ fn overlay_handles_sit_on_inner_edges_for_all_edge_regions(cx: &mut TestAppConte
         .expect("right overlay handle");
     assert_eq!(right.origin.x, px(820.0));
     assert_eq!(right.size.width, RegionResizer::HANDLE_SIZE);
-
-    let top = visual
-        .debug_bounds("greece-region-resize-top")
-        .expect("top overlay handle");
-    assert_eq!(top.origin.y, px(95.0));
-    assert_eq!(top.size.height, RegionResizer::HANDLE_SIZE);
-
-    let bottom = visual
-        .debug_bounds("greece-region-resize-bottom")
-        .expect("bottom overlay handle");
-    assert_eq!(bottom.origin.y, px(720.0));
-    assert_eq!(bottom.size.height, RegionResizer::HANDLE_SIZE);
 }
 
 #[gpui::test]
-fn right_and_top_handles_resize_along_their_axes(cx: &mut TestAppContext) {
+fn right_handle_resizes_along_its_axis(cx: &mut TestAppContext) {
     cx.update(routing::init);
 
     let shell = cx.update(|cx| {
         WorkspaceShell::new()
             .region(Region::Left, panel(cx).inline_size(px(200.0)))
             .region(Region::Right, panel(cx).inline_size(px(180.0)))
-            .region(Region::Top, panel(cx).inline_size(px(100.0)))
-            .region(Region::Bottom, panel(cx).inline_size(px(80.0)))
             .content(cx.new(|_| TestPanel))
     });
     let window = cx.open_window(Size::new(px(1200.0), px(800.0)), |_, _| shell);
@@ -1847,17 +1785,6 @@ fn right_and_top_handles_resize_along_their_axes(cx: &mut TestAppContext) {
     );
     visual.run_until_parked_with_frame();
     let layout = read_layout(&mut visual);
-    assert_eq!(layout.safe_insets.right, px(220.0));
-    assert_eq!(layout.content_width, px(780.0));
-
-    drag_handle(
-        &mut visual,
-        "greece-region-resize-top",
-        gpui::point(px(0.0), px(30.0)),
-    );
-    visual.run_until_parked_with_frame();
-    let layout = read_layout(&mut visual);
-    assert_eq!(layout.safe_insets.top, px(130.0));
     assert_eq!(layout.safe_insets.right, px(220.0));
     assert_eq!(layout.content_width, px(780.0));
 }
