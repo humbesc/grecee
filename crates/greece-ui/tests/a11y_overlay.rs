@@ -77,3 +77,94 @@ fn overlays_are_announced() {
     }
     assert!(tree.find_by_author_id("open").is_some());
 }
+
+// Phase 3 (design 9.6): Popover and Popup on the Overlay level.
+
+use gpui::{Entity, Modifiers, MouseButton, Styled as _, point, px};
+use greece_ui::blocks::Overlay as _;
+
+/// A caller that owns `open` for a controlled Popover.
+struct Toggled {
+    open: bool,
+}
+
+impl Render for Toggled {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Popover::new("reopen")
+            .open(self.open)
+            .aria_label(Msg::literal("Again"))
+            .trigger(div().child("Trigger"))
+            .content(div().child("Body"))
+    }
+}
+
+fn draw(vcx: &mut VisualTestContext) {
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+}
+
+fn set_open(view: &Entity<Toggled>, vcx: &mut VisualTestContext, open: bool) {
+    view.update(vcx, |t, cx| {
+        t.open = open;
+        cx.notify();
+    });
+    draw(vcx);
+}
+
+#[test]
+fn second_popover_opening_gets_fresh_state() {
+    let mut cx = TestAppContext::single();
+    let (view, vcx) = cx.add_window_view(|_, _| Toggled { open: true });
+    let mut vcx = vcx.clone();
+    draw(&mut vcx);
+    let first = vcx.update(|window, cx| window.focused(cx)).expect("opening takes focus");
+    set_open(&view, &mut vcx, false);
+    vcx.update(|window, cx| window.blur(cx));
+    set_open(&view, &mut vcx, true);
+    let second = vcx.update(|window, cx| window.focused(cx)).expect("reopening takes focus");
+    assert_ne!(first, second, "each opening has its own surface focus handle");
+}
+
+#[test]
+fn open_true_equals_the_keyed_default() {
+    let build = |controlled: bool| {
+        let mut cx = TestAppContext::single();
+        let mut p = Popover::new("same")
+            .aria_label(Msg::literal("Same"))
+            .trigger(div().child("T"))
+            .content(div().child("B"));
+        p = if controlled { p.open(true) } else { p.default_open(true) };
+        greece_ui::a11y_tree_for_element(p, &mut cx).summary()
+    };
+    assert_eq!(build(true), build(false));
+}
+
+struct Menus;
+
+impl Render for Menus {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Popup::new("again")
+            .target(div().size(px(100.0)).child("Target"))
+            .aria_label(Msg::literal("Again menu"))
+            .item(MenuItem::new("a", Msg::literal("Rename")))
+    }
+}
+
+#[test]
+fn popup_reopens_with_a_fresh_menu() {
+    let mut cx = TestAppContext::single();
+    let (_, vcx) = cx.add_window_view(|_, _| Menus);
+    let mut vcx = vcx.clone();
+    draw(&mut vcx);
+    let at = point(px(10.0), px(10.0));
+    for _ in 0..2 {
+        vcx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        draw(&mut vcx);
+        assert!(vcx.update(|window, cx| window.focused(cx)).is_some(), "menu takes focus");
+        // Any click outside the menu, on the shield, closes it.
+        vcx.simulate_click(point(px(300.0), px(300.0)), Modifiers::default());
+        draw(&mut vcx);
+    }
+}
