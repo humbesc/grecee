@@ -23,17 +23,18 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Axis, ElementId, Pixels, Role, ScrollHandle, SharedString, Window, div,
-    px,
+    AnyElement, App, Axis, ElementId, Pixels, Role, ScrollHandle, SharedString, StyleRefinement,
+    Window, div, px,
 };
 
 use crate::blocks::behavior::{page_offset, set_axis};
-use crate::blocks::visual::{EdgeFade, FadeEdge, FocusRing};
+use crate::blocks::visual::{EdgeFade, FadeEdge};
 use crate::blocks::motion::glides;
 use crate::blocks::{Scope, Slot};
 use crate::components::scroll::{ScrollKey, SmoothScroll};
 use crate::motion::MotionSettings;
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::{Border, ControlData, Layer, Radius, Shape, Transitions};
+use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -237,48 +238,42 @@ impl NavButton {
 }
 
 impl RenderOnce for NavButton {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let size = px(metrics.control_height_sm);
         let color = if self.disabled {
             theme.text_disabled
         } else {
             theme.text_primary
         };
-        let hover = theme.row_hover;
-        let pressed = theme.row_active;
         let disabled = self.disabled;
         let on_press = self.on_press;
-
-        let mut button = interactive(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(size)
-                .rounded(px(metrics.radius_full))
-                .text_size(px(metrics.font_size_lg))
-                .text_color(color)
-                .child(self.glyph),
-            Interaction {
-                id: self.id.into(),
-                role: Role::Button,
-                label: self.label.resolve(),
-                disabled,
-                focus: None,
-                focusable: true,
-            },
-        );
-        button = FocusRing::apply(button, theme);
-        if !disabled {
-            button = button
+        // No fill of its own: the button sits on the strip's surface.
+        let mut control = ControlData::new(self.id, Role::Button);
+        control.name = Some(self.label);
+        control.disabled = disabled;
+        control.frame.layer = Layer::Clear;
+        control.frame.shape = Shape::new(Radius::Full, Border::None);
+        control.frame.transitions = Transitions::pressable();
+        control.states = StateStyle::new()
+            .hover(StyleRefinement::default().bg(theme.row_hover))
+            .pressed(StyleRefinement::default().bg(theme.row_active));
+        let base = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(metrics.control_height_sm))
+            .text_size(px(metrics.font_size_lg))
+            .text_color(color)
+            .child(self.glyph);
+        let button = control.wire(base, window, cx);
+        if disabled {
+            button
+        } else {
+            button
                 .cursor_pointer()
-                .hover(move |style| style.bg(hover))
-                .active(move |style| style.bg(pressed))
-                .on_click(move |_, window, cx| on_press(window, cx));
+                .on_click(move |_, window, cx| on_press(window, cx))
         }
-        button
     }
 }
