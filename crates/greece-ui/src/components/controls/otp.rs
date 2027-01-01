@@ -1,7 +1,246 @@
 //! Fixed-length one-time-code input.
 //!
-//! Placeholder created in Step 0 and owned by agent 9. The owning agent
-//! replaces the placeholder type with the real component.
+//! Responsibility: draw N single-character slots over one value and accept
+//! characters for it. The value is controlled, like [`TextInput`](super::TextInput).
+//! The whole input is one tab stop and one accessibility node.
+//!
+//! ```ignore
+//! OtpInput::new("code", self.code.clone(), 6)
+//!     .on_change(|code, _window, _cx| { /* store it */ })
+//!     .on_complete(|code, _window, _cx| { /* all six slots are full */ });
+//! ```
+//!
+//! Keys: a typed character fills the next slot (focus moves on by itself);
+//! `backspace` empties the last filled slot; `ctrl-v` (`cmd-v` on macOS)
+//! spreads pasted text over the slots. Characters that do not fit the
+//! character set are ignored.
 
-/// Placeholder for `OtpInput`. Replaced by its owning agent.
-pub struct OtpInput;
+use std::rc::Rc;
+
+use gpui::prelude::*;
+use gpui::{App, ElementId, FocusHandle, Role, SharedString, Window, div, px};
+
+use super::input::clipboard_text;
+use crate::components::style::{StateStyle, apply_state_style};
+use crate::interactive::{Interaction, interactive, props};
+use crate::msg::Msg;
+use crate::theme::ThemeContextExt as _;
+
+type CodeCallback = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+/// Which characters a slot accepts.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Charset {
+    #[default]
+    Digits,
+    Alphanumeric,
+}
+
+impl Charset {
+    fn accepts(self, c: char) -> bool {
+        match self {
+            Charset::Digits => c.is_ascii_digit(),
+            Charset::Alphanumeric => c.is_alphanumeric(),
+        }
+    }
+}
+
+/// `current` with `input` added: characters that fit are appended, up to `len`.
+fn accept(current: &str, input: &str, len: usize, charset: Charset) -> String {
+    let mut next = current.to_owned();
+    let room = len.saturating_sub(next.chars().count());
+    next.extend(input.chars().filter(|c| charset.accepts(*c)).take(room));
+    next
+}
+
+/// A controlled one-time-code input.
+#[derive(IntoElement)]
+pub struct OtpInput {
+    id: ElementId,
+    value: SharedString,
+    len: usize,
+    charset: Charset,
+    label: Option<Msg>,
+    aria_label: Option<SharedString>,
+    disabled: bool,
+    invalid: bool,
+    focus_handle: Option<FocusHandle>,
+    style: StateStyle,
+    on_change: Option<CodeCallback>,
+    on_complete: Option<CodeCallback>,
+}
+
+impl OtpInput {
+    /// Creates an input of `len` slots showing `value`. Digits only by default.
+    pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>, len: usize) -> Self {
+        Self {
+            id: id.into(),
+            value: value.into(),
+            len: len.max(1),
+            charset: Charset::default(),
+            label: None,
+            aria_label: None,
+            disabled: false,
+            invalid: false,
+            focus_handle: None,
+            style: StateStyle::new(),
+            on_change: None,
+            on_complete: None,
+        }
+    }
+
+    /// Accepts letters and digits instead of digits only.
+    pub fn alphanumeric(mut self) -> Self {
+        self.charset = Charset::Alphanumeric;
+        self
+    }
+
+    /// Sets the accessible name message. The default is "One-time code".
+    pub fn label(mut self, label: impl Into<Msg>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Marks the code as wrong: the slots use the destructive color.
+    pub fn invalid(mut self, invalid: bool) -> Self {
+        self.invalid = invalid;
+        self
+    }
+
+    props!();
+
+    /// Reports the next code after every edit.
+    pub fn on_change(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Reports the code once every slot is full.
+    pub fn on_complete(
+        mut self,
+        handler: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_complete = Some(Rc::new(handler));
+        self
+    }
+}
+
+impl RenderOnce for OtpInput {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let metrics = &theme.metrics;
+        let own_focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
+            cx.focus_handle()
+        });
+        let focus = self
+            .focus_handle
+            .unwrap_or_else(|| own_focus.read(cx).clone());
+        let focused = focus.is_focused(window) && !self.disabled;
+        let name = self
+            .aria_label
+            .unwrap_or_else(|| self.label.unwrap_or_else(|| Msg::key("greece-otp-label")).resolve());
+        let chars: Vec<char> = self.value.chars().take(self.len).collect();
+        let active = chars.len().min(self.len - 1);
+        let (len, charset) = (self.len, self.charset);
+        let value = self.value.clone();
+
+        let slot_style = StateStyle::new()
+            .default(
+                gpui::StyleRefinement::default()
+                    .bg(theme.surface)
+                    .text_color(theme.text_primary)
+                    .border_color(if self.invalid {
+                        theme.destructive
+                    } else {
+                        theme.border
+                    })
+                    .rounded(px(metrics.radius_md))
+                    .border(px(metrics.border_width))
+                    .text_size(px(metrics.font_size_lg)),
+            )
+            .disabled(
+                gpui::StyleRefinement::default()
+                    .bg(theme.surface_hover)
+                    .text_color(theme.text_disabled),
+            )
+            .overlay(&self.style);
+
+        let mut root = interactive(
+            div().flex().flex_row().gap(px(metrics.spacing_2)),
+            Interaction {
+                id: self.id.clone(),
+                role: Role::TextInput,
+                label: name,
+                disabled: self.disabled,
+                focus: Some(focus),
+                focusable: true,
+            },
+        )
+        .aria_value(self.value.clone());
+
+        if !self.disabled && let Some(on_change) = self.on_change.clone() {
+            let on_complete = self.on_complete.clone();
+            root = root.on_key_down(move |event, window, cx| {
+                let stroke = &event.keystroke;
+                let next = if stroke.key == "backspace" {
+                    let mut text = value.to_string();
+                    text.pop();
+                    text
+                } else if (stroke.modifiers.control || stroke.modifiers.platform)
+                    && stroke.key == "v"
+                {
+                    accept(&value, &clipboard_text(cx).unwrap_or_default(), len, charset)
+                } else if stroke.modifiers.control || stroke.modifiers.platform || stroke.modifiers.alt {
+                    return;
+                } else if let Some(typed) = stroke.key_char.as_deref() {
+                    accept(&value, typed, len, charset)
+                } else {
+                    return;
+                };
+                cx.stop_propagation();
+                if *value == *next {
+                    return;
+                }
+                let complete = next.chars().count() == len;
+                on_change(next.clone(), window, cx);
+                if complete && let Some(on_complete) = &on_complete {
+                    on_complete(next, window, cx);
+                }
+            });
+        }
+
+        let slot_size = px(metrics.control_height_lg);
+        let focus_color = theme.border_focused;
+        root.children((0..len).map(|index| {
+            let shown = chars.get(index).map(char::to_string).unwrap_or_default();
+            let slot = div()
+                .id(SharedString::from(format!("{}-slot-{index}", self.id)))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(slot_size)
+                .when(focused && index == active, |this| {
+                    this.border_color(focus_color)
+                })
+                .child(shown);
+            apply_state_style(slot, &slot_style, self.disabled)
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digits_only_and_capped() {
+        assert_eq!(accept("12", "a3-4", 6, Charset::Digits), "1234");
+        assert_eq!(accept("1234", "56789", 6, Charset::Digits), "123456");
+        assert_eq!(accept("123456", "7", 6, Charset::Digits), "123456");
+    }
+
+    #[test]
+    fn alphanumeric_accepts_letters() {
+        assert_eq!(accept("", "a-1 b", 4, Charset::Alphanumeric), "a1b");
+    }
+}
