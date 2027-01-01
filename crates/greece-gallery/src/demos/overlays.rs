@@ -6,7 +6,7 @@
 //! the keys that work.
 
 use greece::gpui::{
-    AnyElement, App, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
+    AnyElement, App, Entity, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
 use greece::{
     Button, Menu, MenuItem, Msg, Placement, Popover, Popovers, Popup, Room, ThemeContextExt as _,
@@ -35,19 +35,13 @@ pub fn entries() -> Vec<Entry> {
     ]
 }
 
-/// A value the caller holds across frames, for the live readouts.
-fn held(window: &mut Window, cx: &mut App, key: &'static str) -> SharedString {
-    window
-        .use_keyed_state(key, cx, |_, _| SharedString::default())
-        .read(cx)
-        .clone()
-}
+/// The last picked row of a demo, held across frames for the live readouts.
+type Picked = Entity<SharedString>;
 
-/// Stores `value` under `key`. Pair with [`held`].
-fn hold(window: &mut Window, cx: &mut App, key: &'static str, value: SharedString) {
-    let state = window.use_keyed_state(key, cx, |_, _| SharedString::default());
-    state.update(cx, |v, _| *v = value);
-    window.refresh();
+/// Gets the held pick for `key`. Call it in render only: `use_keyed_state`
+/// panics inside an event handler, so handlers get the entity instead.
+fn held(window: &mut Window, cx: &mut App, key: &'static str) -> Picked {
+    window.use_keyed_state(key, cx, |_, _| SharedString::default())
 }
 
 fn readout(cx: &App, label: &'static str, value: &SharedString) -> AnyElement {
@@ -59,12 +53,16 @@ fn readout(cx: &App, label: &'static str, value: &SharedString) -> AnyElement {
         .into_any_element()
 }
 
-/// A menu row that writes its own id into the readout `key`.
-fn row(id: &'static str, label: &'static str, key: &'static str) -> MenuItem {
-    MenuItem::new(id, label).on_select(move |window, cx| hold(window, cx, key, id.into()))
+/// A menu row that writes its own id into `picked`.
+fn row(id: &'static str, label: &'static str, picked: &Picked) -> MenuItem {
+    let picked = picked.clone();
+    MenuItem::new(id, label).on_select(move |window, cx| {
+        picked.update(cx, |v, _| *v = id.into());
+        window.refresh();
+    })
 }
 
-fn plain_menu(id: &'static str, key: &'static str) -> Menu {
+fn plain_menu(id: &'static str, key: &Picked) -> Menu {
     Menu::new(id)
         .heading("gallery-overlays-menu-heading")
         .item(row("copy", "gallery-overlays-menu-copy", key).shortcut(Msg::literal("Ctrl+C")))
@@ -74,8 +72,8 @@ fn plain_menu(id: &'static str, key: &'static str) -> Menu {
 }
 
 fn menu(window: &mut Window, cx: &mut App) -> AnyElement {
-    let picked = held(window, cx, "menu-picked");
-    let key = "menu-picked";
+    let key = &held(window, cx, "menu-picked");
+    let picked = key.read(cx).clone();
     let states = StateRow::new()
         .state(
             "gallery-overlays-state-plain",
@@ -160,7 +158,8 @@ fn popover(window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn popup(window: &mut Window, cx: &mut App) -> AnyElement {
-    let picked = held(window, cx, "popup-picked");
+    let key = &held(window, cx, "popup-picked");
+    let picked = key.read(cx).clone();
     let theme = cx.theme();
     let area = |text: &'static str| {
         div()
@@ -170,7 +169,6 @@ fn popup(window: &mut Window, cx: &mut App) -> AnyElement {
             .rounded(px(theme.metrics.radius_md))
             .child(Msg::key(text).resolve())
     };
-    let key = "popup-picked";
     let host = Popup::new("popup-demo")
         .target(area("gallery-overlays-popup-target"))
         .heading("gallery-overlays-menu-heading")
