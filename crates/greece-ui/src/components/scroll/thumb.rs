@@ -111,10 +111,7 @@ impl ScrollKey {
     }
 }
 
-/// The one page share for the scroll group: a page moves this share of the
-/// viewport, so a tenth of the old view stays as context. Non-scaling ratio.
-/// (The carousel pages by its own, smaller share: see `PAGE_FRACTION`.)
-pub(crate) const PAGE_SHARE: f32 = 0.9;
+pub(crate) use crate::blocks::behavior::PAGE_SHARE;
 
 #[cfg(test)]
 mod tests {

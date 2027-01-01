@@ -33,7 +33,8 @@ use gpui::{
 };
 
 use super::smooth_scroll::SmoothScroll;
-use super::thumb::{PAGE_SHARE, Thumb, drag_target};
+use super::thumb::{Thumb, drag_target};
+use crate::blocks::behavior::{PAGE_SHARE, set_axis};
 use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -140,16 +141,6 @@ fn length(size: gpui::Size<Pixels>, axis: Axis) -> f32 {
         Axis::Vertical => size.height.as_f32(),
         Axis::Horizontal => size.width.as_f32(),
     }
-}
-
-/// Moves `handle` so that `scrolled` is the distance from the start on `axis`.
-fn set_scrolled(handle: &ScrollHandle, axis: Axis, scrolled: f32) {
-    let mut offset = handle.offset();
-    match axis {
-        Axis::Vertical => offset.y = px(-scrolled),
-        Axis::Horizontal => offset.x = px(-scrolled),
-    }
-    handle.set_offset(offset);
 }
 
 /// Everything the pointer handlers need, read fresh at event time.
@@ -329,7 +320,7 @@ fn track_press(
         } else {
             let step = measure.viewport() * PAGE_SHARE * f32::from(side);
             let target = (measure.scrolled() + step).clamp(0.0, measure.max());
-            set_scrolled(&measure.handle, measure.axis, target);
+            set_axis(&measure.handle, measure.axis, px(target));
         }
         window.refresh();
         cx.stop_propagation();
@@ -354,7 +345,7 @@ fn drag_move(
             measure.max(),
             measure.track(),
         );
-        set_scrolled(&measure.handle, measure.axis, target);
+        set_axis(&measure.handle, measure.axis, px(target));
         window.refresh();
     }
 }
