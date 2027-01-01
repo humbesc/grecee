@@ -34,7 +34,7 @@ const MIXED_MARK: &str = "–";
 /// Clicking reports `!checked` through `on_change`; the application owns the
 /// state and decides whether to update it.
 #[derive(IntoElement, Block)]
-#[block(level = Control, via = toggle)]
+#[block(level = Chosen, via = toggle)]
 pub struct Checkbox {
     checked: bool,
     indeterminate: bool,

@@ -43,7 +43,7 @@ const DOT_RATIO: f32 = 0.5;
 ///
 /// Clicking an unselected radio calls `on_select`. Clicking a selected one does nothing.
 #[derive(IntoElement, Block)]
-#[block(level = Control, via = toggle)]
+#[block(level = Chosen, via = toggle)]
 pub struct Radio {
     selected: bool,
     toggle: Toggle,

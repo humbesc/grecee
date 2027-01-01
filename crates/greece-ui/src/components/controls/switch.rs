@@ -62,7 +62,7 @@ fn thumb_left(position: f32, off: f32, on: f32) -> f32 {
 ///
 /// Clicking reports `!on` through `on_change`; the application updates state.
 #[derive(IntoElement, Block)]
-#[block(level = Control, via = toggle)]
+#[block(level = Chosen, via = toggle)]
 pub struct Switch {
     on: bool,
     toggle: Toggle,
