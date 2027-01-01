@@ -24,7 +24,7 @@ pub use overlay::*;
 pub use scroll::*;
 pub use settings::*;
 pub use structure::*;
-pub use style::{ControlState, StateStyle};
+pub use style::{ControlState, StateStyle, apply_state_style};
 pub use text::*;
 
 /// Alias matching the naming used by some component collections.

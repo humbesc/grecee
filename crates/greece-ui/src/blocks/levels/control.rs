@@ -5,13 +5,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Div, ElementId, FocusHandle, HoverListenerMode, IsEmpty, Refineable, Role, SharedString,
-    Stateful, Window, prelude::*,
+    App, Div, ElementId, FocusHandle, HoverListenerMode, Role, SharedString, Stateful, Window,
 };
 
 use super::frame::{Frame, FrameData};
 use crate::blocks::visual::FocusRing;
-use crate::components::StateStyle;
+use crate::components::{StateStyle, apply_state_style};
 use crate::interactive::{Interaction, interactive, with_hover};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt;
@@ -136,7 +135,7 @@ impl ControlData {
         if self.ring {
             element = FocusRing::apply(element, theme);
         }
-        element = apply_states(element, &self.states, self.disabled);
+        element = apply_state_style(element, &self.states, self.disabled);
 
         let subscribers = std::mem::take(&mut self.hover);
         if subscribers.is_empty() && !self.hover_repaint {
@@ -171,33 +170,6 @@ impl ControlData {
                 .clone()
         })
     }
-}
-
-/// Same rule as `components::style::apply_state_style`: default first, then
-/// hover and pressed, or the disabled layer alone.
-/// shortcut: copy, because that module is private to `components` and
-/// `components/mod.rs` is frozen. REQUEST: re-export `apply_state_style`, then
-/// delete this copy (phase 7).
-fn apply_states(mut element: Stateful<Div>, states: &StateStyle, disabled: bool) -> Stateful<Div> {
-    let [default, hover, pressed, off] = states.ordered_layers().map(Clone::clone);
-    element.style().refine(&default);
-    if disabled {
-        element.style().refine(&off);
-        return element;
-    }
-    if !hover.is_empty() {
-        element = element.hover(move |mut style| {
-            style.refine(&hover);
-            style
-        });
-    }
-    if !pressed.is_empty() {
-        element = element.active(move |mut style| {
-            style.refine(&pressed);
-            style
-        });
-    }
-    element
 }
 
 /// Builders of the control level. Implemented by `#[derive(Block)]`.
