@@ -1,3 +1,6 @@
+//! The client-drawn title bar: a draggable strip with optional left, center and
+//! right views, and the space reserved for the window buttons.
+
 use gpui::{
     AnyView, App as GpuiApp, Decorations, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, SharedString, Styled, WindowButton, WindowControlArea, WindowControls,
@@ -8,19 +11,28 @@ use greece_ui::{Container, ThemeContextExt, WindowButtons};
 use crate::app::resize::window_controls_inset;
 use crate::shell::TitleBarOptions;
 
+/// Width of one window button (minimize, maximize or close).
 pub(super) const TITLE_BAR_CONTROL_WIDTH: Pixels = px(44.0);
+/// Title bar height used when `TitleBarOptions::height` is `None`.
 pub(super) const DEFAULT_CLIENT_TITLE_BAR_HEIGHT: Pixels = px(32.0);
+
 /// Optional left, center, and right views rendered inside the client title bar.
 #[derive(Clone, Default)]
 pub struct TitleBarContent {
+    /// Shown at the left edge. When `None`, the window title is drawn instead.
     pub left: Option<AnyView>,
+    /// Shown after the left drag spacer, with a second spacer after it.
     pub center: Option<AnyView>,
+    /// Shown just before the window buttons.
     pub right: Option<AnyView>,
 }
 
+/// The title bar height: the option when set, else the default.
 pub(super) fn client_title_bar_height(options: TitleBarOptions) -> Pixels {
     options.height.unwrap_or(DEFAULT_CLIENT_TITLE_BAR_HEIGHT)
 }
+
+/// The window buttons this platform offers, in display order.
 pub(super) fn available_window_buttons(
     controls: WindowControls,
 ) -> impl Iterator<Item = WindowButton> {
@@ -33,6 +45,7 @@ pub(super) fn available_window_buttons(
     .filter(move |button| window_control_available(*button, controls))
 }
 
+/// Whether `button` is offered. Close is always available.
 pub(super) fn window_control_available(button: WindowButton, controls: WindowControls) -> bool {
     match button {
         WindowButton::Minimize => controls.minimize,
@@ -40,6 +53,7 @@ pub(super) fn window_control_available(button: WindowButton, controls: WindowCon
         WindowButton::Close => true,
     }
 }
+/// A flexible strip that moves the window on drag and maximizes on double click.
 fn title_bar_drag_spacer(id: &'static str) -> impl IntoElement {
     div()
         .id(id)
@@ -56,6 +70,7 @@ fn title_bar_drag_spacer(id: &'static str) -> impl IntoElement {
             }
         })
 }
+/// Wraps a caller view so clicks on it do not start a window drag.
 fn title_bar_slot(view: AnyView) -> impl IntoElement {
     div()
         .flex_none()
@@ -66,6 +81,7 @@ fn title_bar_slot(view: AnyView) -> impl IntoElement {
         .child(view)
 }
 
+/// The window buttons, sized to the bar.
 fn window_controls_row(
     controls: WindowControls,
     maximized: bool,
@@ -78,9 +94,11 @@ fn window_controls_row(
         .height(height)
         .debug_prefix("greece-titlebar")
 }
+/// Whether the client title bar is drawn: client decorations and not hidden.
 pub(super) fn client_title_bar_visible(decorations: Decorations, options: TitleBarOptions) -> bool {
     matches!(decorations, Decorations::Client { .. }) && !options.hide && !options.controls_only
 }
+/// The full-width title bar, with its drag regions and reserved button space.
 pub(super) fn client_title_bar(
     title: SharedString,
     content: TitleBarContent,
@@ -161,6 +179,7 @@ pub(super) fn client_title_bar(
         .child(bar)
 }
 
+/// Only the window buttons, at the top-right corner, above the resize handles.
 pub(super) fn controls_only_overlay(
     options: TitleBarOptions,
     controls: WindowControls,
@@ -186,4 +205,39 @@ pub(super) fn controls_only_overlay(
             false, // shortcut: restore glyph needs the window; pass it in from root.rs
             client_title_bar_height(options) - top_inset,
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn controls(minimize: bool, maximize: bool) -> WindowControls {
+        WindowControls {
+            fullscreen: false,
+            maximize,
+            minimize,
+            window_menu: false,
+        }
+    }
+
+    #[test]
+    fn height_uses_the_option_or_the_default() {
+        let mut options = TitleBarOptions::default();
+        assert_eq!(client_title_bar_height(options), DEFAULT_CLIENT_TITLE_BAR_HEIGHT);
+        options.height = Some(px(40.0));
+        assert_eq!(client_title_bar_height(options), px(40.0));
+    }
+
+    #[test]
+    fn buttons_follow_the_platform_and_close_always_stays() {
+        let all: Vec<_> = available_window_buttons(controls(true, true)).collect();
+        assert_eq!(
+            all,
+            [WindowButton::Minimize, WindowButton::Maximize, WindowButton::Close]
+        );
+        let none: Vec<_> = available_window_buttons(controls(false, false)).collect();
+        assert_eq!(none, [WindowButton::Close]);
+        let some: Vec<_> = available_window_buttons(controls(false, true)).collect();
+        assert_eq!(some, [WindowButton::Maximize, WindowButton::Close]);
+    }
 }

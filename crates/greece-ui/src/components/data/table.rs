@@ -212,10 +212,29 @@ fn cell_box(column: &ColumnSpec, theme: &Theme) -> Div {
     }
 }
 
+/// Id prefixes built once per render, so a row only clones a `SharedString`.
+struct Ids {
+    head: SharedString,
+    head_row: ElementId,
+    row: SharedString,
+    cells: Vec<SharedString>,
+}
+
+impl Ids {
+    fn new(table: &ElementId, columns: usize) -> Self {
+        Self {
+            head: format!("{table}-head").into(),
+            head_row: ElementId::Name(format!("{table}-head-row").into()),
+            row: format!("{table}-row").into(),
+            cells: (0..columns).map(|col| format!("{table}-cell-{col}").into()).collect(),
+        }
+    }
+}
+
 /// Everything a header or a row needs from the table, cloned cheaply.
 #[derive(Clone)]
 struct Shared {
-    kind: SharedString,
+    ids: Rc<Ids>,
     columns: Rc<Vec<ColumnSpec>>,
     delegate: Rc<dyn TableDelegate>,
     state: TableState,
@@ -229,13 +248,13 @@ impl Shared {
     fn header(&self, sort: Option<SortState>, on_sort: Option<Rc<SortFn>>, theme: &Theme) -> Stateful<Div> {
         let m = &theme.metrics;
         let cells = self.columns.iter().enumerate().map(|(ix, column)| {
-            let id = compound_id(format!("{}-head", self.kind), column.id.clone());
+            let id = compound_id(self.ids.head.clone(), column.id.clone());
             let sorted = sort.filter(|s| s.column == ix);
             let mut head = cell_box(column, theme)
                 .gap(px(m.spacing_1))
                 .id(id)
                 .accessibility_id(compound_accessibility_id(
-                    format!("{}-head", self.kind),
+                    self.ids.head.clone(),
                     column.id.clone(),
                 ))
                 .role(Role::ColumnHeader)
@@ -277,7 +296,7 @@ impl Shared {
             .border_b(px(m.border_width))
             .border_color(theme.table_row_border)
             .children(cells)
-            .id(ElementId::Name(format!("{}-head-row", self.kind).into()))
+            .id(self.ids.head_row.clone())
             .role(Role::Row)
             .aria_row_index(1)
     }
@@ -294,7 +313,7 @@ impl Shared {
             .enumerate()
             .map(|(col, column)| {
                 let content = self.delegate.cell(ix, col, window, cx);
-                let id = compound_id(format!("{}-cell-{col}", self.kind), stable.clone());
+                let id = compound_id(self.ids.cells[col].clone(), stable.clone());
                 cell_box(column, &theme)
                     .id(id)
                     .role(Role::Cell)
@@ -318,8 +337,8 @@ impl Shared {
             .text_size(px(m.font_size_md))
             .hover(move |s| s.bg(hover))
             .children(cells)
-            .id(compound_id(format!("{}-row", self.kind), stable.clone()))
-            .accessibility_id(compound_accessibility_id(format!("{}-row", self.kind), stable))
+            .id(compound_id(self.ids.row.clone(), stable.clone()))
+            .accessibility_id(compound_accessibility_id(self.ids.row.clone(), stable))
             .role(Role::Row)
             .aria_row_index(ix + 2)
             .aria_position_in_set(ix + 1)
@@ -390,10 +409,10 @@ impl RenderOnce for Table {
         let count = self.delegate.row_count();
         self.state.rows.set_item_count(count);
         let focused = self.state.focus.contains_focused(window, cx);
-        let kind: SharedString = format!("{}", self.id).into();
         let columns = Rc::new(self.columns);
+        let ids = Rc::new(Ids::new(&self.id, columns.len()));
         let shared = Shared {
-            kind,
+            ids,
             columns: columns.clone(),
             delegate: self.delegate,
             state: self.state.clone(),
