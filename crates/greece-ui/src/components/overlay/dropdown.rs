@@ -28,8 +28,8 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ElementId, Entity, FocusHandle, KeyDownEvent, Role, SharedString, StyleRefinement, Window,
-    div, px,
+    App, ElementId, Entity, FocusHandle, KeyDownEvent, Pixels, Role, SharedString,
+    StyleRefinement, Window, div, px,
 };
 
 use super::{Menu, MenuItem, Placement, Popover};
@@ -77,6 +77,7 @@ pub struct Dropdown {
     style: StateStyle,
     on_change: Option<OnPick>,
     close_on_leave: bool,
+    max_width: Option<Pixels>,
 }
 
 impl Dropdown {
@@ -97,6 +98,7 @@ impl Dropdown {
             style: StateStyle::new(),
             on_change: None,
             close_on_leave: true,
+            max_width: None,
         }
     }
 
@@ -135,6 +137,14 @@ impl Dropdown {
     /// until a pick, Escape or an outside click.
     pub fn close_on_leave(mut self, close: bool) -> Self {
         self.close_on_leave = close;
+        self
+    }
+
+    /// Caps the trigger's width. A longer chosen label is cut with an
+    /// ellipsis instead of widening the trigger. Without it the trigger still
+    /// shrinks to its parent's width and cuts the label there.
+    pub fn max_width(mut self, width: impl Into<Pixels>) -> Self {
+        self.max_width = Some(width.into());
         self
     }
 
@@ -339,6 +349,7 @@ impl Dropdown {
                 .when(self.look == Look::Field, |d| {
                     d.min_w(px(metrics.control_height_md * MIN_WIDTH_CONTROLS))
                 })
+                .when_some(self.max_width, |d, w| d.max_w(w))
                 .cursor_pointer(),
             Interaction {
                 id: self.id.clone(),
@@ -365,25 +376,62 @@ impl Dropdown {
             theme.text_secondary
         };
         if let Some(caption) = &self.caption {
-            trigger = trigger.child(div().text_color(dim).child(caption.resolve()));
+            trigger = trigger.child(
+                div()
+                    .flex_none()
+                    .text_color(dim)
+                    .child(caption.resolve()),
+            );
         }
         let shown = value.is_some();
-        let text = value.unwrap_or(placeholder);
+        let text = value.unwrap_or(placeholder.clone());
         trigger
+            .child(value_cell(
+                text,
+                labels.into_iter().chain(std::iter::once(placeholder)),
+                (!shown && !disabled).then_some(theme.text_secondary),
+            ))
             .child(
                 div()
-                    .flex_1()
-                    .truncate()
-                    .when(!shown && !disabled, |d| d.text_color(theme.text_secondary))
-                    .child(text),
-            )
-            .child(
-                div()
+                    .flex_none()
                     .text_size(px(metrics.font_size_sm))
                     .text_color(dim)
                     .child(CHEVRON),
             )
     }
+}
+
+/// The value cell. Its width is the widest option (or the placeholder), so
+/// picking a longer or shorter option never resizes the trigger: every label
+/// is laid out invisibly at zero height, and the shown text sits on top.
+/// `min_w_0` lets the cell still shrink under a `max_width` or a narrow parent;
+/// the shown text is then cut with an ellipsis.
+fn value_cell(
+    text: SharedString,
+    all: impl IntoIterator<Item = SharedString>,
+    color: Option<gpui::Hsla>,
+) -> impl IntoElement {
+    div()
+        .relative()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .children(all.into_iter().map(|label| {
+            div()
+                .invisible()
+                .h(px(0.0))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(label)
+        }))
+        .child(
+            div()
+                .w_full()
+                .truncate()
+                .when_some(color, |d, c| d.text_color(c))
+                .child(text),
+        )
 }
 
 /// Click toggles the list. The open keys show it.

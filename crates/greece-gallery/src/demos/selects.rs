@@ -111,7 +111,7 @@ fn dropdown(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-selects-state-long",
-            sizes_dropdown("dd-long", Some(3)),
+            sizes_dropdown("dd-long", Some(3)).max_width(px(220.0)),
         )
         .state(
             "gallery-selects-state-short",
@@ -154,7 +154,7 @@ fn menu_button(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-selects-state-long",
-            sort_button("mb-long", Some(3)),
+            sort_button("mb-long", Some(3)).max_width(px(220.0)),
         )
         .state(
             "gallery-selects-state-short",

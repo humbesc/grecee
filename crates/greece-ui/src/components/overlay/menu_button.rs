@@ -58,6 +58,12 @@ impl MenuButton {
         self
     }
 
+    /// Caps the button's width; a longer chosen label is cut with an ellipsis.
+    pub fn max_width(mut self, width: impl Into<gpui::Pixels>) -> Self {
+        self.inner = self.inner.max_width(width);
+        self
+    }
+
     /// Sets the side the menu opens on. It flips when it does not fit.
     pub fn placement(mut self, placement: Placement) -> Self {
         self.inner = self.inner.placement(placement);
