@@ -247,8 +247,12 @@ impl OverlayData {
             .id((self.id.clone(), "surface"))
             .role(Role::Dialog)
             .track_focus(focus)
-            .occlude()
             .opacity(opacity);
+        // A surface that keeps focus (a tooltip) is passive: it must not take
+        // the hover from its trigger, or it would close itself as it opens.
+        if !matches!(self.focus, FocusClaim::Keep) {
+            wrap = wrap.occlude();
+        }
         if let Some(label) = &self.label {
             wrap = wrap.aria_label(label.resolve());
         }
