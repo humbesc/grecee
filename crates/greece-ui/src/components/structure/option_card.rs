@@ -21,7 +21,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, Role, SharedString, StyleRefinement, Toggled, Window, div, px};
+use gpui::{App, ElementId, Role, SharedString, StyleRefinement, Window, div, px};
 
 use crate::Block;
 use crate::blocks::prelude::*;
@@ -38,29 +38,25 @@ type OnSelect = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A controlled, selectable card.
 #[derive(IntoElement, Block)]
-#[block(level = Control)]
+#[block(level = Chosen)]
 pub struct OptionCard {
-    base: ControlData,
-    selected: bool,
+    base: ChosenData,
     title: Msg,
     description: Option<Msg>,
     icon: Option<IconSource>,
-    position: Option<(usize, usize)>,
-    on_select: Option<OnSelect>,
 }
 
 impl OptionCard {
     /// Creates a card with a stable id, a title and a controlled selected state.
     /// A `&'static str` title is an i18n key.
     pub fn new(id: impl Into<ElementId>, title: impl Into<Msg>, selected: bool) -> Self {
+        let mut base = ChosenData::new(ControlData::new(id, Role::RadioButton));
+        base.mark.state = selected.into();
         Self {
-            base: ControlData::new(id, Role::RadioButton),
-            selected,
+            base,
             title: title.into(),
             description: None,
             icon: None,
-            position: None,
-            on_select: None,
         }
     }
 
@@ -78,13 +74,17 @@ impl OptionCard {
 
     /// Announces the card as item `position` of `size` (both 1-based).
     pub fn in_set(mut self, position: usize, size: usize) -> Self {
-        self.position = Some((position, size));
+        self.base.position = Some((position, size));
         self
     }
 
     /// Called when the user picks this card while it is not selected.
     pub fn on_select(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.on_select = Some(Rc::new(handler));
+        self.base.on_change = Some(Rc::new(move |next, window, cx| {
+            if next == Tri::On {
+                handler(window, cx);
+            }
+        }));
         self
     }
 }
@@ -93,7 +93,7 @@ impl OptionCard {
     /// The per-state look of the card.
     fn state_style(&self, theme: &Theme) -> StateStyle {
         let metrics = &theme.metrics;
-        let selected = self.selected;
+        let selected = self.base.mark.state == Tri::On;
         StateStyle::new()
             .default(
                 StyleRefinement::default()
@@ -114,7 +114,7 @@ impl OptionCard {
                     .bg(theme.surface_hover)
                     .text_color(theme.text_disabled),
             )
-            .overlay(&self.base.states)
+            .overlay(&self.base.press.control.states)
     }
 }
 
@@ -174,12 +174,13 @@ impl RenderOnce for OptionCard {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = &cx.theme().clone();
         let metrics = &theme.metrics;
-        let (selected, disabled) = (self.selected, self.base.disabled);
+        let selected = self.base.mark.state == Tri::On;
+        let disabled = self.base.press.control.disabled;
         let title = self.title.resolve();
-        self.base.states = self.state_style(theme);
-        self.base
-            .name
-            .get_or_insert_with(|| Msg::literal(title.clone()));
+        let states = self.state_style(theme);
+        let control = &mut self.base.press.control;
+        control.states = states;
+        control.name.get_or_insert_with(|| Msg::literal(title.clone()));
 
         let base = div()
             .relative()
@@ -188,32 +189,32 @@ impl RenderOnce for OptionCard {
             .gap(px(metrics.spacing_1))
             .p(px(metrics.spacing_3))
             .cursor_pointer();
-        let mut card = self
-            .base
-            .wire(base, window, cx)
-            .aria_toggled(Toggled::from(selected));
-        if let Some((position, size)) = self.position {
-            card = card.aria_position_in_set(position).aria_size_of_set(size);
-        }
-        if let Some(description) = &self.description {
-            card = card.aria_description(description.resolve());
-        }
-
-        if !disabled
-            && !selected
-            && let Some(on_select) = self.on_select
-        {
-            card = card.on_click(move |_, window, cx| on_select(window, cx));
-        }
-
-        add_content(
-            card,
+        let description = self.description.as_ref().map(Msg::resolve);
+        let card = add_content(
+            base,
             self.icon,
             title,
             self.description,
             selected,
             disabled,
             theme,
-        )
+        );
+        // shortcut: `ChosenData::root` cannot set `aria_description`, so the
+        // click and state wiring is repeated here; fold back when it can.
+        let (mark, position) = (self.base.mark, self.base.position);
+        if let Some(on_change) = self.base.on_change.take() {
+            let next = mark.state.next();
+            self.base.press.on_click = Some(Rc::new(move |_, window, cx| on_change(next, window, cx)));
+        }
+        self.base.press.root_with(card, window, cx, |element, _| {
+            let mut element = mark.wire(element);
+            if let Some((index, of)) = position {
+                element = element.aria_position_in_set(index).aria_size_of_set(of);
+            }
+            match description {
+                Some(text) => element.aria_description(text),
+                None => element,
+            }
+        })
     }
 }
