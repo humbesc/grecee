@@ -7,12 +7,15 @@
 //! release. With [`LongPress::item`] it also opens a [`Menu`] at the press, so
 //! the gesture "hold, slide onto a row, let go" can pick a row.
 //!
-//! Keyboard: a long press has no key. The context-menu key or Shift+F10
-//! opens the same menu under the target, as [`Popup`](crate::Popup) does.
+//! Keyboard: a long press has no key. With a menu, the target takes focus and
+//! the context-menu key or Shift+F10 opens the same menu under it, as
+//! [`Popup`](crate::Popup) does. The target is a labeled group
+//! ([`LongPress::label`]).
 //!
-//! Picking a row on release needs a hook in `Menu` (see [`row_at`] and the
-//! request in the group docs): until `Menu` has it, the menu stays open after
-//! the release and the row is picked by a click.
+//! While the press is held the menu follows the pointer
+//! (`Menu::track_pointer`) and picks the row under it on release
+//! (`Menu::pick_on_release`). [`row_at`] is the same hit test, kept for
+//! callers that draw their own rows.
 //!
 //! ```ignore
 //! LongPress::new("card")
@@ -21,19 +24,24 @@
 //!     .child(card)
 //! ```
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, ElementId, LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, TouchPhase, Window, anchored, canvas, deferred, div, point, px,
+    AnyElement, App, Bounds, ElementId, FocusHandle, LongPressEvent, MouseButton, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, Role, TouchPhase, Window, anchored, canvas, deferred, div, point,
+    px,
 };
 
 use super::super::overlay::{Menu, MenuEntry, MenuItem};
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
+/// The message key that names the target when the caller gives no label.
+const LABEL_KEY: &str = "greece-interaction-long-press";
 /// How long a press must be held, as in gpui's own touch tuning.
 pub const LONG_PRESS_DURATION: Duration = Duration::from_millis(500);
 /// How far a press may wander before it stops being a long press.
@@ -106,6 +114,10 @@ struct PressState {
     tracker: PressTracker,
     /// Where the menu opened, while it is open.
     open: Option<Point<Pixels>>,
+    /// The held pointer, for the menu to follow; `None` once released.
+    pointer: Option<Point<Pixels>>,
+    /// Bounds of the target, so the key can open the menu below it.
+    bounds: Rc<Cell<Bounds<Pixels>>>,
 }
 
 /// Reports a long press, the pointer while held, and the release.
@@ -115,6 +127,8 @@ pub struct LongPress {
     child: Option<AnyElement>,
     entries: Vec<MenuEntry>,
     label: Option<Msg>,
+    target_label: Option<Msg>,
+    focus: Option<FocusHandle>,
     duration: Duration,
     on_long_press: Option<PointFn>,
     on_drag: Option<PointFn>,
@@ -129,6 +143,8 @@ impl LongPress {
             child: None,
             entries: Vec::new(),
             label: None,
+            target_label: None,
+            focus: None,
             duration: LONG_PRESS_DURATION,
             on_long_press: None,
             on_drag: None,
@@ -151,6 +167,19 @@ impl LongPress {
     /// Adds a hairline to the menu.
     pub fn separator(mut self) -> Self {
         self.entries.push(MenuEntry::Separator);
+        self
+    }
+
+    /// Names the target for assistive technology. The default is
+    /// "Press and hold for more".
+    pub fn label(mut self, label: impl Into<Msg>) -> Self {
+        self.target_label = Some(label.into());
+        self
+    }
+
+    /// Tracks a caller-owned focus handle for the target.
+    pub fn focus_handle(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone());
         self
     }
 
@@ -197,20 +226,14 @@ impl LongPress {
 type StateHandle = gpui::Entity<PressState>;
 
 /// The hold time passed (or the platform recognized a touch long press).
-fn fire(
-    state: &StateHandle,
-    at: Point<Pixels>,
-    has_menu: bool,
-    on_long_press: &Option<PointFn>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn fire(state: &StateHandle, at: Point<Pixels>, hooks: &Hooks, window: &mut Window, cx: &mut App) {
     state.update(cx, |s, _| {
-        if has_menu {
+        if hooks.has_menu {
             s.open = Some(at);
+            s.pointer = Some(at);
         }
     });
-    if let Some(handler) = on_long_press {
+    if let Some(handler) = &hooks.on_long_press {
         handler(at, window, cx);
     }
     window.refresh();
@@ -220,136 +243,241 @@ impl RenderOnce for LongPress {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state =
             window.use_keyed_state((self.id.clone(), "press"), cx, |_, _| PressState::default());
-        let gap = cx.theme().metrics.spacing_1;
-        let open = state.read(cx).open;
-        let has_menu = !self.entries.is_empty();
-        let duration = self.duration;
-        let (on_long_press, on_drag, on_release) =
-            (self.on_long_press, self.on_drag, self.on_release);
-
-        let down_state = state.clone();
-        let down_cb = on_long_press.clone();
-        let down = move |event: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
-            let at = event.position;
-            let generation = down_state.update(cx, |s, _| s.tracker.begin(at));
-            let (state, cb) = (down_state.clone(), down_cb.clone());
-            window
-                .spawn(cx, async move |cx| {
-                    cx.background_executor().timer(duration).await;
-                    cx.update(|window, cx| {
-                        if state.update(cx, |s, _| s.tracker.fire(generation)) {
-                            fire(&state, at, has_menu, &cb, window, cx);
-                        }
-                    })
-                    .ok();
-                })
-                .detach();
+        let (open, pointer) = {
+            let s = state.read(cx);
+            (s.open, s.pointer)
         };
+        let has_menu = !self.entries.is_empty();
+        let hooks = Hooks {
+            has_menu,
+            on_long_press: self.on_long_press,
+            on_drag: self.on_drag,
+            on_release: self.on_release,
+        };
+        let down = mouse_down(&state, self.duration, &hooks);
+        let listener = listener(&state, hooks);
 
-        let (listen, listen_cb) = (state.clone(), on_long_press.clone());
-        let (drag_cb, release_cb) = (on_drag.clone(), on_release.clone());
-        let listener = canvas(
-            |bounds, _, _| bounds,
-            move |bounds, _, window, _| {
-                // Touch: the platform recognizes the long press for us.
-                let (s, cb, drag, release) = (
-                    listen.clone(),
-                    listen_cb.clone(),
-                    drag_cb.clone(),
-                    release_cb.clone(),
-                );
-                window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
-                    if !phase.bubble() {
-                        return;
-                    }
-                    match event.phase {
-                        TouchPhase::Started if bounds.contains(&event.start_position) => {
-                            s.update(cx, |s, _| {
-                                let g = s.tracker.begin(event.start_position);
-                                s.tracker.fire(g);
-                            });
-                            fire(&s, event.position, has_menu, &cb, window, cx);
-                        }
-                        TouchPhase::Moved if s.read(cx).tracker.held() => {
-                            if let Some(drag) = &drag {
-                                drag(event.position, window, cx);
-                            }
-                        }
-                        TouchPhase::Ended | TouchPhase::Cancelled
-                            if s.update(cx, |s, _| s.tracker.end()) =>
-                        {
-                            if let Some(release) = &release {
-                                release(event.position, window, cx);
-                            }
-                        }
-                        _ => {}
-                    }
-                });
-                // Mouse: follow the held pointer wherever it goes, even onto
-                // the menu that opened under it.
-                let (s, drag) = (listen.clone(), drag_cb.clone());
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if !phase.bubble() {
-                        return;
-                    }
-                    if s.update(cx, |s, _| s.tracker.moved(event.position, LONG_PRESS_SLOP))
-                        && s.read(cx).tracker.held()
-                        && let Some(drag) = &drag
-                    {
-                        drag(event.position, window, cx);
-                    }
-                });
-                let (s, release) = (listen.clone(), release_cb.clone());
-                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                    if phase.bubble()
-                        && event.button == MouseButton::Left
-                        && s.update(cx, |s, _| s.tracker.end())
-                        && let Some(release) = &release
-                    {
-                        release(event.position, window, cx);
-                    }
-                });
+        let label = self.target_label.unwrap_or_else(|| Msg::key(LABEL_KEY));
+        let key_state = state.clone();
+        let mut root = interactive(
+            div().relative(),
+            Interaction {
+                id: self.id.clone(),
+                role: Role::Group,
+                label: label.resolve(),
+                disabled: false,
+                focus: self.focus,
+                focusable: has_menu,
             },
         )
-        .absolute()
-        .size_full();
-
-        let mut root = div()
-            .id(self.id.clone())
-            .relative()
-            .child(listener)
-            .on_mouse_down(MouseButton::Left, down)
-            .children(self.child);
-
+        .child(listener)
+        .on_mouse_down(MouseButton::Left, down);
+        if has_menu {
+            root = root.on_key_down(move |event, window, cx| {
+                let k = &event.keystroke;
+                if is_menu_key(&k.key, k.modifiers.shift) {
+                    let at = key_state.read(cx).bounds.get();
+                    let at = point(at.origin.x, at.origin.y + at.size.height);
+                    key_state.update(cx, |s, _| {
+                        s.open = Some(at);
+                        s.pointer = None;
+                    });
+                    cx.stop_propagation();
+                    window.refresh();
+                }
+            });
+        }
+        let mut root = root.children(self.child);
         if let Some(at) = open {
-            let close_state = state.clone();
-            let close = move |window: &mut Window, cx: &mut App| {
-                close_state.update(cx, |s, _| s.open = None);
-                window.refresh();
-            };
-            let (menu_close, out_close) = (close.clone(), close);
-            let mut menu = Menu::new((self.id.clone(), "menu"))
-                .autofocus(true)
-                .on_close(menu_close);
-            if let Some(label) = self.label {
-                menu = menu.aria_label(label);
-            }
-            for entry in self.entries {
-                menu = menu.entry(entry);
-            }
-            root = root.child(deferred(
-                anchored()
-                    .position(point(at.x + px(gap), at.y + px(gap)))
-                    .snap_to_window_with_margin(px(cx.theme().metrics.spacing_2))
-                    .child(
-                        div()
-                            .on_mouse_down_out(move |_, window, cx| out_close(window, cx))
-                            .child(menu),
-                    ),
+            root = root.child(menu_overlay(
+                &self.id,
+                &state,
+                at,
+                pointer,
+                self.label,
+                self.entries,
+                cx,
             ));
         }
         root
     }
+}
+
+/// Whether a key press asks for the context menu.
+fn is_menu_key(key: &str, shift: bool) -> bool {
+    key == "menu" || (shift && key == "f10")
+}
+
+/// The caller's callbacks and whether a menu is attached.
+#[derive(Clone)]
+struct Hooks {
+    has_menu: bool,
+    on_long_press: Option<PointFn>,
+    on_drag: Option<PointFn>,
+    on_release: Option<PointFn>,
+}
+
+/// Starts the hold timer on a mouse press.
+fn mouse_down(
+    state: &StateHandle,
+    duration: Duration,
+    hooks: &Hooks,
+) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static {
+    let (state, hooks) = (state.clone(), hooks.clone());
+    move |event, window, cx| {
+        let at = event.position;
+        let generation = state.update(cx, |s, _| s.tracker.begin(at));
+        let (state, hooks) = (state.clone(), hooks.clone());
+        window
+            .spawn(cx, async move |cx| {
+                cx.background_executor().timer(duration).await;
+                cx.update(|window, cx| {
+                    if state.update(cx, |s, _| s.tracker.fire(generation)) {
+                        fire(&state, at, &hooks, window, cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+    }
+}
+
+/// Keeps the held pointer in the menu's hands and reports the release.
+fn finish(
+    state: &StateHandle,
+    hooks: &Hooks,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if hooks.has_menu {
+        state.update(cx, |s, _| s.pointer = None);
+        window.refresh();
+    }
+    if let Some(release) = &hooks.on_release {
+        release(at, window, cx);
+    }
+}
+
+/// Reports the held pointer to the caller and to the menu.
+fn follow(
+    state: &StateHandle,
+    hooks: &Hooks,
+    at: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if hooks.has_menu {
+        state.update(cx, |s, _| s.pointer = Some(at));
+        window.refresh();
+    }
+    if let Some(drag) = &hooks.on_drag {
+        drag(at, window, cx);
+    }
+}
+
+/// An invisible layer that records the bounds and listens for touch and for
+/// the mouse after the press, wherever it goes.
+fn listener(state: &StateHandle, hooks: Hooks) -> impl IntoElement {
+    let state = state.clone();
+    canvas(
+        |bounds, _, _| bounds,
+        move |bounds, _, window, cx| {
+            state.read(cx).bounds.set(bounds);
+            let (s, h) = (state.clone(), hooks.clone());
+            window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                if !phase.bubble() {
+                    return;
+                }
+                match event.phase {
+                    TouchPhase::Started if bounds.contains(&event.start_position) => {
+                        s.update(cx, |s, _| {
+                            let g = s.tracker.begin(event.start_position);
+                            s.tracker.fire(g);
+                        });
+                        fire(&s, event.position, &h, window, cx);
+                    }
+                    TouchPhase::Moved if s.read(cx).tracker.held() => {
+                        follow(&s, &h, event.position, window, cx);
+                    }
+                    TouchPhase::Ended | TouchPhase::Cancelled
+                        if s.update(cx, |s, _| s.tracker.end()) =>
+                    {
+                        finish(&s, &h, event.position, window, cx);
+                    }
+                    _ => {}
+                }
+            });
+            // Mouse: follow the held pointer wherever it goes, even onto the
+            // menu that opened under it.
+            let (s, h) = (state.clone(), hooks.clone());
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if !phase.bubble() {
+                    return;
+                }
+                if s.update(cx, |s, _| s.tracker.moved(event.position, LONG_PRESS_SLOP))
+                    && s.read(cx).tracker.held()
+                {
+                    follow(&s, &h, event.position, window, cx);
+                }
+            });
+            let (s, h) = (state.clone(), hooks.clone());
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                if phase.bubble()
+                    && event.button == MouseButton::Left
+                    && s.update(cx, |s, _| s.tracker.end())
+                {
+                    finish(&s, &h, event.position, window, cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
+/// The menu, anchored at `at`. `pointer` is the held pointer, if any: the
+/// menu highlights the row under it and picks that row when it goes away.
+fn menu_overlay(
+    id: &ElementId,
+    state: &StateHandle,
+    at: Point<Pixels>,
+    pointer: Option<Point<Pixels>>,
+    label: Option<Msg>,
+    entries: Vec<MenuEntry>,
+    cx: &App,
+) -> impl IntoElement {
+    let gap = cx.theme().metrics.spacing_1;
+    let close_state = state.clone();
+    let close = move |window: &mut Window, cx: &mut App| {
+        close_state.update(cx, |s, _| {
+            s.open = None;
+            s.pointer = None;
+        });
+        window.refresh();
+    };
+    let (menu_close, out_close) = (close.clone(), close);
+    let mut menu = Menu::new((id.clone(), "menu"))
+        .autofocus(true)
+        .track_pointer(pointer)
+        .pick_on_release(true)
+        .on_close(menu_close);
+    if let Some(label) = label {
+        menu = menu.aria_label(label);
+    }
+    for entry in entries {
+        menu = menu.entry(entry);
+    }
+    deferred(
+        anchored()
+            .position(point(at.x + px(gap), at.y + px(gap)))
+            .snap_to_window_with_margin(px(cx.theme().metrics.spacing_2))
+            .child(
+                div()
+                    .on_mouse_down_out(move |_, window, cx| out_close(window, cx))
+                    .child(menu),
+            ),
+    )
 }
 
 #[cfg(test)]

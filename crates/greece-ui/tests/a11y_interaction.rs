@@ -1,11 +1,14 @@
 //! Accessibility tests for the interaction group.
 
 use gpui::{
-    Context, IntoElement, ParentElement, Render, Role, Styled, TestAppContext, Window, div,
+    Context, IntoElement, ParentElement, Render, Role, Styled, TestAppContext, VisualTestContext,
+    Window, div,
 };
-use greece_ui::{Draggable, DropTarget, LongPress, Msg, Swipe, a11y_lint, a11y_tree};
+use greece_ui::{Draggable, DropTarget, LongPress, MenuItem, Msg, Swipe, a11y_lint, a11y_tree};
 
-struct Host;
+struct Host {
+    focus: gpui::FocusHandle,
+}
 
 impl Render for Host {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
@@ -28,15 +31,28 @@ impl Render for Host {
                     .disabled(true)
                     .child("Locked"),
             )
-            .child(LongPress::new("press").child("Hold"))
-            .child(Swipe::new("swipe").child("Page 1"))
+            .child(
+                LongPress::new("press")
+                    .focus_handle(&self.focus)
+                    .label(Msg::literal("Card"))
+                    .menu_label(Msg::literal("Card actions"))
+                    .item(MenuItem::new("press-share", Msg::literal("Share")))
+                    .child("Hold"),
+            )
+            .child(
+                Swipe::new("swipe")
+                    .label(Msg::literal("Pages"))
+                    .child("Page 1"),
+            )
     }
 }
 
 #[test]
 fn draggables_are_named_groups_and_focusable_only_with_a_keyboard_way() {
     let mut cx = TestAppContext::single();
-    let window = cx.add_window(|_, _| Host);
+    let window = cx.add_window(|_, cx| Host {
+        focus: cx.focus_handle(),
+    });
     let tree = a11y_tree(window, &mut cx);
 
     let item = tree.find_by_author_id("item").expect("draggable node");
@@ -47,4 +63,65 @@ fn draggables_are_named_groups_and_focusable_only_with_a_keyboard_way() {
     assert!(locked.is_disabled());
 
     assert!(a11y_lint(&tree).is_empty(), "{:?}", a11y_lint(&tree));
+}
+
+#[test]
+fn long_press_and_swipe_are_named_groups() {
+    let mut cx = TestAppContext::single();
+    let window = cx.add_window(|_, cx| Host {
+        focus: cx.focus_handle(),
+    });
+    let tree = a11y_tree(window, &mut cx);
+
+    let press = tree.find_by_author_id("press").expect("long press node");
+    assert_eq!(press.role(), Role::Group);
+    assert_eq!(press.label(), Some("Card"));
+
+    let swipe = tree.find_by_author_id("swipe").expect("swipe node");
+    assert_eq!(swipe.role(), Role::Group);
+    assert_eq!(swipe.label(), Some("Pages"));
+    assert!(
+        tree.find_by_role_and_label(Role::Menu, "Card actions")
+            .is_none()
+    );
+}
+
+#[test]
+fn the_context_menu_key_opens_the_long_press_menu() {
+    let mut cx = TestAppContext::single();
+    let window = cx.add_window(|_, cx| Host {
+        focus: cx.focus_handle(),
+    });
+    let mut vcx = VisualTestContext::from_window(window.into(), &cx);
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let focus = window
+        .read_with(&vcx, |host, _| host.focus.clone())
+        .unwrap();
+    vcx.update(|window, cx| window.focus(&focus, cx));
+    vcx.simulate_keystrokes("shift-f10");
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    drop(vcx);
+    let tree = a11y_tree(window, &mut cx);
+    assert!(
+        tree.focused_node().is_some(),
+        "nothing focused in:\n{}",
+        tree.summary()
+    );
+    assert!(
+        tree.find_by_role_and_label(Role::Menu, "Card actions")
+            .is_some(),
+        "menu missing, focus on {:?}, in:\n{}",
+        tree.focused_node().map(|n| n.label()),
+        tree.summary()
+    );
+    assert!(
+        tree.find_by_role_and_label(Role::MenuItem, "Share")
+            .is_some()
+    );
 }

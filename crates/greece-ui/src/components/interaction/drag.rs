@@ -72,6 +72,9 @@ fn place_at(
 
 /// The drag ghost: a small card with the dragged item's name that follows the
 /// pointer. Built by [`Draggable`]; public so a caller can reuse its look.
+///
+/// The label is resolved once, when the ghost is made (at the start of a
+/// drag), not on every frame; the caller passes a [`Msg`], never raw text.
 pub struct Ghost {
     label: SharedString,
 }

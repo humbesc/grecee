@@ -8,6 +8,8 @@ greece-window-maximize = Maximize
 greece-window-restore = Restore
 greece-window-close = Close
 greece-interaction-draggable = Draggable item
+greece-interaction-long-press = Press and hold for more
+greece-interaction-swipe = Swipe area
 ## Formatting (agent 19)
 
 greece-format-duration-hms = { $hours } h { $minutes } min { $seconds } s

@@ -8,8 +8,10 @@
 //! The direction is the way the fingers moved: `Right` means the content was
 //! pulled right, which usually means "previous page".
 //!
-//! Keyboard: a gesture has no keys of its own. Pair it with a control that
-//! has them (`Tabs`, `PageDots`), which turns the same page.
+//! Keyboard: a gesture has no keys of its own, and `Swipe` is not focusable.
+//! The keyboard way lives in the control that turns the same page: the arrow
+//! keys of `Tabs`, `PageDots` or `Carousel`. The wrapper is a labeled group
+//! ([`Swipe::label`]) so assistive technology can name the swipe area.
 //!
 //! ```ignore
 //! Swipe::new("pager").on_swipe(|dir, _, _| { /* turn the page */ }).child(page)
@@ -18,9 +20,16 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ElementId, ScrollDelta, TouchPhase, Window, div, px};
+use gpui::{AnyElement, App, ElementId, Role, ScrollDelta, TouchPhase, Window, div, px};
 
+use crate::interactive::{Interaction, interactive};
+use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
+
+/// The message key that names the area when the caller gives no label.
+const LABEL_KEY: &str = "greece-interaction-swipe";
+/// Height of one text line, in pixels, for wheel events counted in lines.
+const LINE_HEIGHT_PX: f32 = 16.0;
 
 /// Which way the fingers moved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +81,7 @@ type SwipeFn = Rc<dyn Fn(SwipeDirection, &mut Window, &mut App)>;
 pub struct Swipe {
     id: ElementId,
     child: Option<AnyElement>,
+    label: Msg,
     on_swipe: Option<SwipeFn>,
 }
 
@@ -81,6 +91,7 @@ impl Swipe {
         Self {
             id: id.into(),
             child: None,
+            label: Msg::key(LABEL_KEY),
             on_swipe: None,
         }
     }
@@ -88,6 +99,13 @@ impl Swipe {
     /// Sets the content the gesture happens over.
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.child = Some(child.into_any_element());
+        self
+    }
+
+    /// Names the swipe area for assistive technology. The default is
+    /// "Swipe area".
+    pub fn label(mut self, label: impl Into<Msg>) -> Self {
+        self.label = label.into();
         self
     }
 
@@ -110,10 +128,24 @@ impl RenderOnce for Swipe {
         // per-device tuning; revisit when a platform reports a touch slop.
         let min = cx.theme().metrics.spacing_6 * 2.0;
         let on_swipe = self.on_swipe;
-        let mut el = div().id(self.id).on_scroll(move |event, window, cx| {
+        let base = div().min_w(px(0.0));
+        let el = interactive(
+            base,
+            Interaction {
+                id: self.id,
+                role: Role::Group,
+                label: self.label.resolve(),
+                disabled: false,
+                focus: None,
+                focusable: false,
+            },
+        )
+        .on_scroll(move |event, window, cx| {
             let (dx, dy) = match event.delta {
                 ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
-                ScrollDelta::Lines(p) | ScrollDelta::Pages(p) => (p.x * 16.0, p.y * 16.0),
+                ScrollDelta::Lines(p) | ScrollDelta::Pages(p) => {
+                    (p.x * LINE_HEIGHT_PX, p.y * LINE_HEIGHT_PX)
+                }
             };
             match event.touch_phase {
                 TouchPhase::Started => state.update(cx, |t, _| {
@@ -135,7 +167,6 @@ impl RenderOnce for Swipe {
                 }
             }
         });
-        el = el.min_w(px(0.0));
         el.children(self.child)
     }
 }

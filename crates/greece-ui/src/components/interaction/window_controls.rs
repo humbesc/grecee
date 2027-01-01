@@ -19,13 +19,13 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ElementId, Hsla, Pixels, Role, SharedString, Window, WindowButton, WindowControlArea, div,
-    px, transparent_black,
+    App, Div, ElementId, Hsla, Pixels, Role, SharedString, Stateful, Window, WindowButton,
+    WindowControlArea, div, px, transparent_black,
 };
 
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt as _;
+use crate::theme::{Theme, ThemeContextExt as _};
 
 /// How the buttons look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -163,10 +163,19 @@ fn default_action(button: WindowButton, window: &mut Window) {
 }
 
 impl RenderOnce for WindowButtons {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let metrics = &theme.metrics;
-        let group: SharedString = format!("{}-group", self.id).into();
+        // The hover group name is built once per button set, not per frame.
+        let name = self.id.clone();
+        let group = window
+            .use_keyed_state(
+                (self.id.clone(), "group"),
+                cx,
+                move |_, _| -> SharedString { format!("{name}-group").into() },
+            )
+            .read(cx)
+            .clone();
         let traffic = self.style == WindowButtonStyle::TrafficLights;
         let mut row = div()
             .id(self.id.clone())
@@ -180,74 +189,28 @@ impl RenderOnce for WindowButtons {
         if traffic {
             row = row.gap(px(metrics.spacing_2)).px(px(metrics.spacing_2));
         }
-
         for button in self.buttons.iter().copied() {
-            let id = ElementId::NamedChild(
-                std::sync::Arc::new(self.id.clone()),
-                window_button_key(button, false).into(),
-            );
-            let label = Msg::key(window_button_key(button, self.maximized)).resolve();
-            let glyph = window_button_glyph(button, self.maximized);
-            let on_press = self.on_press.clone();
+            let interaction = Interaction {
+                id: ElementId::NamedChild(
+                    std::sync::Arc::new(self.id.clone()),
+                    window_button_key(button, false).into(),
+                ),
+                role: Role::Button,
+                label: Msg::key(window_button_key(button, self.maximized)).resolve(),
+                disabled: false,
+                focus: None,
+                focusable: true,
+            };
             let base = div()
                 .flex()
                 .flex_none()
                 .items_center()
                 .justify_center()
                 .cursor_pointer();
-            let interaction = Interaction {
-                id,
-                role: Role::Button,
-                label,
-                disabled: false,
-                focus: None,
-                focusable: true,
-            };
             let mut element = if traffic {
-                let dot = match button {
-                    WindowButton::Minimize => theme.warning,
-                    WindowButton::Maximize => theme.success,
-                    WindowButton::Close => theme.destructive,
-                };
-                let size = px(metrics.icon_size_sm);
-                let group = group.clone();
-                interactive(
-                    base.size(size)
-                        .rounded(px(metrics.radius_full))
-                        .bg(dot)
-                        .border(px(metrics.border_width))
-                        .border_color(transparent_black())
-                        .text_size(px(metrics.font_size_xs))
-                        .text_color(transparent_black()),
-                    interaction,
-                )
-                .focus_visible(|s| s.border_color(theme.border_focused))
-                .active(move |s| s.opacity(0.7))
-                .group_hover(group, move |s| s.text_color(glyph_ink(dot)))
+                traffic_button(base, interaction, button, &theme, group.clone())
             } else {
-                let fg: Hsla = theme.text_primary;
-                let (hover, pressed) = if button == WindowButton::Close {
-                    (theme.destructive, theme.destructive)
-                } else {
-                    (theme.surface_hover, theme.surface_active)
-                };
-                let close_fg = theme.destructive_foreground;
-                let is_close = button == WindowButton::Close;
-                interactive(
-                    base.w(self.width.unwrap_or(px(metrics.control_height_lg)))
-                        .h(self.height.unwrap_or(px(metrics.control_height_md)))
-                        .border(px(metrics.border_width))
-                        .border_color(transparent_black())
-                        .text_size(px(metrics.font_size_md))
-                        .text_color(fg),
-                    interaction,
-                )
-                .focus_visible(|s| s.border_color(theme.border_focused))
-                .hover(move |s| {
-                    let s = s.bg(hover);
-                    if is_close { s.text_color(close_fg) } else { s }
-                })
-                .active(move |s| s.bg(pressed))
+                caption_button(base, interaction, button, &self, &theme)
             };
             if let Some(prefix) = self.debug_prefix {
                 element = element.debug_selector(move || format!("{prefix}-{}", button.id()));
@@ -255,16 +218,80 @@ impl RenderOnce for WindowButtons {
             if self.native_areas {
                 element = element.window_control_area(control_area(button));
             }
+            let on_press = self.on_press.clone();
             element = element
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, window, cx| match &on_press {
                     Some(handler) => handler(button, window, cx),
                     None => default_action(button, window),
                 });
-            row = row.child(element.child(glyph));
+            row = row.child(element.child(window_button_glyph(button, self.maximized)));
         }
         row
     }
+}
+
+/// A colored dot that shows its glyph while the group is hovered.
+fn traffic_button(
+    base: Div,
+    interaction: Interaction,
+    button: WindowButton,
+    theme: &Theme,
+    group: SharedString,
+) -> Stateful<Div> {
+    let metrics = &theme.metrics;
+    let dot = match button {
+        WindowButton::Minimize => theme.warning,
+        WindowButton::Maximize => theme.success,
+        WindowButton::Close => theme.destructive,
+    };
+    let border_focused = theme.border_focused;
+    interactive(
+        base.size(px(metrics.icon_size_sm))
+            .rounded(px(metrics.radius_full))
+            .bg(dot)
+            .border(px(metrics.border_width))
+            .border_color(transparent_black())
+            .text_size(px(metrics.font_size_xs))
+            .text_color(transparent_black()),
+        interaction,
+    )
+    .focus_visible(move |s| s.border_color(border_focused))
+    .active(move |s| s.opacity(0.7))
+    .group_hover(group, move |s| s.text_color(glyph_ink(dot)))
+}
+
+/// A full-height rectangle with a glyph; Close turns destructive on hover.
+fn caption_button(
+    base: Div,
+    interaction: Interaction,
+    button: WindowButton,
+    buttons: &WindowButtons,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let metrics = &theme.metrics;
+    let is_close = button == WindowButton::Close;
+    let (hover, pressed) = if is_close {
+        (theme.destructive, theme.destructive)
+    } else {
+        (theme.surface_hover, theme.surface_active)
+    };
+    let (close_fg, border_focused) = (theme.destructive_foreground, theme.border_focused);
+    interactive(
+        base.w(buttons.width.unwrap_or(px(metrics.control_height_lg)))
+            .h(buttons.height.unwrap_or(px(metrics.control_height_md)))
+            .border(px(metrics.border_width))
+            .border_color(transparent_black())
+            .text_size(px(metrics.font_size_md))
+            .text_color(theme.text_primary),
+        interaction,
+    )
+    .focus_visible(move |s| s.border_color(border_focused))
+    .hover(move |s| {
+        let s = s.bg(hover);
+        if is_close { s.text_color(close_fg) } else { s }
+    })
+    .active(move |s| s.bg(pressed))
 }
 
 /// Dark glyph ink on a colored dot: the dot's own hue at low lightness.
