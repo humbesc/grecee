@@ -32,6 +32,7 @@ use gpui::{
 use crate::Block;
 use crate::blocks::levels::TabStop;
 use crate::blocks::prelude::*;
+use crate::blocks::visual::text_cell;
 use crate::components::style::StateStyle;
 use crate::motion::{FrameClock, MotionSettings, PressScale, PressStrength};
 use crate::msg::Msg;
@@ -276,12 +277,7 @@ impl Card {
             .gap(px(metrics.spacing_2));
         if let Some(title) = title {
             head = head.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(title),
+                text_cell(title).font_weight(gpui::FontWeight::SEMIBOLD),
             );
         }
         if let Some(action) = self.action.take() {
