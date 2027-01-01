@@ -25,9 +25,9 @@ use crate::blocks::motion::{Animator, Transitions};
 use crate::blocks::state::{Scope, Slot};
 use crate::blocks::visual::Layer;
 use crate::components::overlay::Placement;
-use crate::motion::{MotionSettings, Presence};
+use crate::motion::Presence;
 use crate::msg::Msg;
-use crate::theme::{Intent, Motion, ThemeContextExt};
+use crate::theme::{Intent, Motion};
 
 /// Where focus goes when the overlay opens. The trigger gets it back on close
 /// when `Disclosure::return_focus` is set (the default here).
@@ -73,8 +73,12 @@ pub struct OverlayData {
     pub host: Host,
     pub focus: FocusClaim,
     pub presence: PresenceOwner,
-    /// Enter and Exit of the surface. `none()` by default.
+    /// Enter and Exit of the surface. The theme's spec by default (`Transitions::overlay()`).
+    /// shortcut: `OverlayData` keeps this field instead of embedding `FrameData`: an Overlay is
+    /// not a Frame and `Frame::transition` must not reach it (M11). Upgrade if Overlay gets a Frame.
     pub transitions: Transitions,
+    /// Role of the surface wrapper. `Dialog` by default.
+    pub role: Role,
     /// The host paints this layer on the surface. `Layer::Clear` leaves painting to the caller.
     pub surface: Layer,
     /// Accessible name of the surface.
@@ -97,7 +101,8 @@ impl OverlayData {
             host: Host::Anchored { placement: Placement::default(), at: None },
             focus: FocusClaim::Surface,
             presence: PresenceOwner::Owned,
-            transitions: Transitions::none(),
+            transitions: Transitions::overlay(),
+            role: Role::Dialog,
             surface: Layer::Popover,
             label: None,
         }
@@ -142,16 +147,10 @@ impl OverlayData {
     }
 
     /// Mount and opacity. The Exit rule of 6.6 rule 5: when Exit resolves to `Off` the surface
-    /// is mounted exactly while open, with no fade state at all. Dormant while
-    /// `transitions` is `none()`.
+    /// is mounted exactly while open, with no fade state at all (`Animator::get` is `None`).
     fn fade(&self, open: bool, window: &mut Window, cx: &mut App) -> Fade {
         if let PresenceOwner::Caller(p) = self.presence {
             return Fade { mounted: p.mounted(), opacity: p.opacity() };
-        }
-        let settings = MotionSettings::from_app(cx);
-        let exit = self.transitions.resolve(Intent::Exit, &cx.theme().motion, &settings);
-        if exit.is_none() && self.transitions.resolve(Intent::Enter, &cx.theme().motion, &settings).is_none() {
-            return Fade { mounted: open, opacity: 1.0 };
         }
         let scope = Scope::new(&self.id);
         let rest = |_: Intent| if open { 1.0 } else { 0.0 };
@@ -245,7 +244,7 @@ impl OverlayData {
         }
         let mut wrap = div()
             .id((self.id.clone(), "surface"))
-            .role(Role::Dialog)
+            .role(self.role)
             .track_focus(focus)
             .opacity(opacity);
         // A surface that keeps focus (a tooltip) is passive: it must not take
