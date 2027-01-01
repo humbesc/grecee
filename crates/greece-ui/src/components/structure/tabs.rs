@@ -25,8 +25,14 @@
 //!     .tab(Tab::new("grid", "view-grid"))
 //!     .selected(index)
 //!     .on_change(|next, _window, _cx| { /* store `next` */ })
-//!     .content(panel)
+//!     .content(|key, _window, _cx| panel_for(key).into_any_element())
 //! ```
+//!
+//! The panel builder is repeatable: it is called for the chosen tab on every
+//! render, and for the previous tab too while a panel swap runs. Ids of
+//! focusable parts inside a panel must include the [`TabKey`], so two panels
+//! alive together never share an id. Capture state by cloning it into the
+//! closure.
 
 use std::rc::Rc;
 
@@ -61,6 +67,12 @@ pub enum TabStyle {
     /// A line under the chosen tab.
     Underline,
 }
+
+/// The id of a tab (`Tab::new(id, label)`), passed to the panel builder.
+pub type TabKey = SharedString;
+
+/// Builds the panel of one tab.
+type PanelBuild = Rc<dyn Fn(&TabKey, &mut Window, &mut App) -> AnyElement>;
 
 /// One tab.
 #[derive(Clone)]
@@ -383,8 +395,8 @@ impl TabBar {
 #[derive(IntoElement)]
 pub struct Tabs {
     bar: TabBar,
-    labels: Vec<Msg>,
-    content: Option<AnyElement>,
+    labels: Vec<(TabKey, Msg)>,
+    content: Option<PanelBuild>,
 }
 
 impl Tabs {
@@ -399,7 +411,7 @@ impl Tabs {
 
     /// Adds a tab.
     pub fn tab(mut self, tab: Tab) -> Self {
-        self.labels.push(tab.label.clone());
+        self.labels.push((tab.id.clone(), tab.label.clone()));
         self.bar = self.bar.tab(tab);
         self
     }
@@ -428,23 +440,28 @@ impl Tabs {
         self
     }
 
-    /// Sets the panel shown for the chosen tab.
-    pub fn content(mut self, content: impl IntoElement) -> Self {
-        self.content = Some(content.into_any_element());
+    /// Sets the panel builder. It is called for the chosen tab on every render
+    /// (and for the previous tab during a swap), so it must be repeatable and
+    /// ids of focusable parts inside must include the [`TabKey`].
+    pub fn content(
+        mut self,
+        build: impl Fn(&TabKey, &mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.content = Some(Rc::new(build));
         self
     }
 }
 
 impl RenderOnce for Tabs {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let metrics = &cx.theme().metrics;
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let chosen = self.labels.get(self.bar.selected).cloned();
         let mut root = div()
             .flex()
             .flex_col()
-            .gap(px(metrics.spacing_2))
+            .gap(px(cx.theme().metrics.spacing_2))
             .child(self.bar);
-        if let (Some(content), Some(chosen)) = (self.content, chosen) {
+        if let (Some(build), Some((key, chosen))) = (self.content, chosen) {
+            let panel = build(&key, window, cx);
             root = root.child(
                 div()
                     .id("greece-tab-panel")
@@ -454,7 +471,7 @@ impl RenderOnce for Tabs {
                             .arg("label", chosen.resolve().to_string())
                             .resolve(),
                     )
-                    .child(content),
+                    .child(panel),
             );
         }
         root

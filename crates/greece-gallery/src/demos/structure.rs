@@ -306,7 +306,7 @@ fn tabs(window: &mut Window, cx: &mut App) -> AnyElement {
                     let seg = seg.clone();
                     move |i, _, cx| set(&seg, cx, i)
                 })
-                .content("gallery-structure-description"),
+                .content(|_, _, _| "gallery-structure-description".into_any_element()),
         )
         .state(
             "gallery-structure-state-live",
