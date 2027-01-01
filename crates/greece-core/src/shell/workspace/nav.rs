@@ -182,6 +182,11 @@ impl WorkspaceShell {
         } else {
             wrapper = wrapper.child(nav);
         }
+        if self.resize_handle_visible(Region::Left, self.room) {
+            if let Some(handle) = self.render_resize_handle(Region::Left, width, cx) {
+                wrapper = wrapper.child(handle);
+            }
+        }
         Some(wrapper)
     }
 }

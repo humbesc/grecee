@@ -1709,6 +1709,49 @@ fn default_workspace_nav_uses_metadata_and_app_width(cx: &mut TestAppContext) {
     assert_eq!(layout.room, Room::Narrow);
 }
 
+#[gpui::test]
+fn default_workspace_nav_resizes_only_when_wide(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.nav-resize")
+        .initial(TestRoute::Home)
+        .route_with::<HomeScreen>(
+            HomeScreen::reg()
+                .nav("Home", "icons/home.svg")
+                .group("Main"),
+        )
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    render_frame(&mut visual);
+
+    let handle = visual
+        .debug_bounds("greece-region-resize-left")
+        .expect("nav resize handle at Wide");
+    assert_eq!(handle.right(), px(200.0));
+
+    let shell = visual.read(workspace_entity);
+    shell.update(&mut visual, |shell, cx| {
+        assert_eq!(
+            shell.resizer_mut().resize_region(Region::Left, px(260.0)),
+            Some(px(260.0))
+        );
+        cx.notify();
+    });
+    render_frame(&mut visual);
+    let layout = visual.read(|cx| cx.global::<LayoutContext>().clone());
+    assert_eq!(layout.safe_insets.left, px(260.0));
+    let handle = visual
+        .debug_bounds("greece-region-resize-left")
+        .expect("nav resize handle follows the new width");
+    assert_eq!(handle.right(), px(260.0));
+
+    visual.simulate_resize(Size::new(px(400.0), px(800.0)));
+    render_frame(&mut visual);
+    assert!(visual.debug_bounds("greece-region-resize-left").is_none());
+}
+
 #[derive(Default)]
 struct BarScreen;
 
