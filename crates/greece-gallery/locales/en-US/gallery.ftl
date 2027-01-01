@@ -1,0 +1,30 @@
+# Greece gallery strings (en-US). Group titles live in the per-group files.
+
+gallery-title = Greece gallery
+gallery-overview = Overview
+gallery-search = Search components
+gallery-no-results = No component matches the search.
+gallery-summary = { $done } of { $total } components done
+gallery-column-component = Component
+gallery-column-group = Group
+gallery-column-status = Status
+gallery-column-owner = Owner
+gallery-status-planned = Planned
+gallery-status-in-progress = In progress
+gallery-status-done = Done
+gallery-placeholder = Planned. The owning agent replaces this placeholder.
+gallery-empty-group = This group has no components.
+gallery-theme-light = Light
+gallery-theme-dark = Dark
+gallery-locale-en-us = en-US
+gallery-locale-en-xa = en-XA
+gallery-readout = Room: { $room }, window: { $app_width }, content: { $width } px
+gallery-note-keyboard = Keyboard: Tab moves focus, Enter and Space activate.
+gallery-state-default = Default
+gallery-state-focused = Focused
+gallery-state-pressed = Pressed
+gallery-state-disabled = Disabled
+gallery-state-selected = Selected
+gallery-state-busy = Busy
+gallery-state-error = Error
+gallery-width-probe = Width step: { $step }

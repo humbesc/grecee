@@ -1,0 +1,11 @@
+[package]
+name = "greece-gallery"
+description = "Manual test bench and status board for every Greece UI component"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+greece.workspace = true

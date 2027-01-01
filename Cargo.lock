@@ -2411,6 +2411,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "greece-gallery"
+version = "0.1.0"
+dependencies = [
+ "greece",
+]
+
+[[package]]
 name = "greece-macros"
 version = "0.1.0"
 dependencies = [

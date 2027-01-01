@@ -5,6 +5,7 @@ members = [
     "crates/greece-core",
     "crates/greece-ui",
     "crates/greece-macros",
+    "crates/greece-gallery",
 ]
 
 [workspace.package]
@@ -17,6 +18,7 @@ repository = "https://github.com/humbesc/grecee"
 greece-core = { path = "crates/greece-core", version = "0.1.0" }
 greece-ui = { path = "crates/greece-ui", version = "0.1.0" }
 greece-macros = { path = "crates/greece-macros", version = "0.1.0" }
+greece = { path = "crates/greece", version = "0.1.0" }
 
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea" }
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "2fb8c01ae0ab4b361ccb38728fe56141eb2a66ea", features = ["wayland", "x11", "font-kit"] }
