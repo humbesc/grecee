@@ -193,7 +193,7 @@ impl Table {
 }
 
 /// A cell-shaped box: the column's width rules and alignment.
-fn cell_box(column: &ColumnSpec, theme: &Theme) -> Stateful<Div> {
+fn cell_box(column: &ColumnSpec, theme: &Theme) -> Div {
     let m = &theme.metrics;
     let scale = m.scale;
     let mut cell = div()
