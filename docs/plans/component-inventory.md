@@ -1435,3 +1435,12 @@ Not checked: tests (`motion/tests.rs`), lines of interaction/mod.rs beyond :14, 
 | 12 | greece-core | Blocks live in greece-ui; greece-core uses them (resizer grip, shell middle row) |
 
 Open: a single motion model for all components (how transitions are defined and attached), since 5 and 10 add motion across the library.
+
+## 8. Motion model decisions (2027-01-01)
+
+- Scope: state transitions AND layout transitions (items that move or resize, `Flight`).
+- Both easing curves and springs are allowed.
+- Motion is themeable: a theme can change durations, curves, springs and turn effects off (e.g. a sober theme with no press scale).
+- Content motion is in scope too: components whose content changes should animate it (Carousel slide, Tabs panel change, list insert/remove, value changes like counters), plus ambient motion (Spinner, Skeleton pulse).
+
+Draft shape (to be designed): motion tokens by intent (`hover`, `press`, `state`, `enter`, `exit`, `layout`, `content`, `ambient`) in the theme; a `Transition` block that names what animates and with which token; every `Frame` can carry transitions; each level brings defaults (Pressable: hover + press, Chosen: state, Overlay: enter + exit, scrolling/paging containers: content); the existing `motion/` engine runs them; reduced motion is checked once in the engine.
