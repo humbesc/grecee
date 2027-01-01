@@ -318,6 +318,17 @@ mod tests {
     }
 
     #[test]
+    fn tokens_lists_every_color_once() {
+        let tokens = Theme::dark().tokens();
+        let mut names: Vec<_> = tokens.iter().map(|(name, _)| *name).collect();
+        assert!(names.contains(&"scrollbar_thumb") && names.contains(&"background"));
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count);
+    }
+
+    #[test]
     fn new_layer_tokens_differ_between_themes() {
         let (light, dark) = (Theme::light(), Theme::dark());
         assert_ne!(light.control, dark.control);

@@ -53,6 +53,12 @@ macro_rules! define_theme {
         }
 
         impl Theme {
+            /// Every color token as `(name, color)`, in declaration order.
+            /// Used by the gallery swatches and the token audit.
+            pub fn tokens(&self) -> Vec<(&'static str, Hsla)> {
+                vec![ $( (stringify!($cname), self.$cname), )* ]
+            }
+
             fn build(dark: bool) -> Self {
                 Self {
                     name: if dark { DARK_THEME } else { LIGHT_THEME }.to_string(),
