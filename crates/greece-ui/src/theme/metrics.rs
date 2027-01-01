@@ -57,12 +57,20 @@ impl RowSize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MotionDurations {
     /// Hover fill fade.
+    ///
+    /// Deprecated: read `theme.motion` (`MotionTheme`) instead. Kept for one release.
     pub hover_ms: u32,
     /// Press scale.
+    ///
+    /// Deprecated: read `theme.motion` (`MotionTheme`) instead. Kept for one release.
     pub press_ms: u32,
     /// Entrance of a view or surface.
+    ///
+    /// Deprecated: read `theme.motion` (`MotionTheme`) instead. Kept for one release.
     pub enter_ms: u32,
     /// Exit of a view or surface.
+    ///
+    /// Deprecated: read `theme.motion` (`MotionTheme`) instead. Kept for one release.
     pub exit_ms: u32,
     /// Delay before a tooltip shows.
     pub tooltip_delay_ms: u32,
