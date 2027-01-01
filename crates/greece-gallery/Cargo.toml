@@ -9,3 +9,4 @@ publish = false
 
 [dependencies]
 greece.workspace = true
+gpui_platform.workspace = true

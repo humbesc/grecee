@@ -6,6 +6,7 @@
 // facade only, and the facade re-exports everything from core.
 extern crate greece as greece_core;
 
+mod assets;
 mod catalog;
 mod controls;
 mod demos;
@@ -60,5 +61,5 @@ fn main() {
         .title("Greece gallery")
         .theme(|cx| Theme::dark().register(cx))
         .initial(route::Route::Overview);
-    route::register(app).run();
+    route::register(app).run_with(gpui_platform::application().with_assets(assets::GalleryAssets));
 }
