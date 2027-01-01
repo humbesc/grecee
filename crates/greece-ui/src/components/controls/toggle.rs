@@ -140,15 +140,21 @@ impl Toggle {
             element = element.on_click(move |_event, window, cx| on_change(next, window, cx));
         }
 
+        // The mark keeps its size however long the label is.
         let mark = fill_mark(
             apply_state_style(div().id(mark_id), &state_style, disabled),
             theme,
             disabled,
-        );
+        )
+        .flex_none();
         element = element.child(mark);
         if let Some(label) = visible {
+            // `min_w_0` lets the label shrink below its text width, so a long
+            // label wraps inside the row instead of spilling past it.
             element = element.child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .text_color(if disabled {
                         theme.text_disabled
                     } else {
