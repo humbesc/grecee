@@ -4,8 +4,9 @@ use crate::bar::{BarContent, BarItem};
 use crate::room::AppWidth;
 use crate::shell::Region;
 use gpui::{
-    AnyElement, App, AppContext as _, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Pixels, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Div, Entity, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Pixels, StatefulInteractiveElement, Styled, Subscription, Window,
+    div, px,
 };
 use greece_ui::ThemeContextExt;
 
@@ -243,6 +244,88 @@ impl ScreenAware for FootingBar {
     }
 }
 
+impl FootingBar {
+    fn left_section(&self, frame: &Frame, overflow_needed: bool) -> Div {
+        let mut left = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(4.0));
+        if self.has_left {
+            left = left.child(Self::toggle(
+                frame,
+                "greece-bar-left-toggle",
+                "◧",
+                Region::Left,
+            ));
+        }
+        if !self.overflow_open {
+            left = left.child(Self::items(self.bar.left_items(), overflow_needed));
+        }
+        left
+    }
+
+    fn center_section(&self, app_width: AppWidth) -> Div {
+        let bar = &self.bar;
+        let mut center = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .min_w(bar.center_min_for(app_width))
+            .px(px(8.0));
+        if self.overflow_open {
+            if let Some(overflow) = bar.overflow_content() {
+                center = center.child(
+                    greece_ui::ScrollArea::new("greece-scroll-footing")
+                        .horizontal()
+                        .keyboard(false)
+                        .h_full()
+                        .child(overflow.content.clone()),
+                );
+            }
+        } else {
+            center = center.child(Self::items(bar.center_items(), false));
+        }
+        center
+    }
+
+    fn right_section(&self, frame: &Frame, overflow_needed: bool, text_color: Hsla) -> Div {
+        let bar = &self.bar;
+        let mut right = div()
+            .flex()
+            .flex_row()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .justify_end()
+            .gap(px(4.0));
+        if !self.overflow_open {
+            right = right.child(Self::items(bar.right_items(), overflow_needed));
+        }
+        if overflow_needed {
+            if let Some(overflow) = bar.overflow_content() {
+                right = right.child(Self::overflow_button(
+                    frame,
+                    overflow.icon.path().clone(),
+                    text_color,
+                ));
+            }
+        }
+        if self.has_right {
+            right = right.child(Self::toggle(
+                frame,
+                "greece-bar-right-toggle",
+                "◨",
+                Region::Right,
+            ));
+        }
+        right
+    }
+}
+
 impl Rendered for FootingBar {
     fn render(&mut self, frame: &Frame, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         if !self.visible {
@@ -265,74 +348,9 @@ impl Rendered for FootingBar {
         }
         let overflow_needed = self.overflow_needed(app_width, controls, viewport_width);
 
-        let mut left = div()
-            .flex()
-            .flex_row()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .gap(px(4.0));
-        if self.has_left {
-            left = left.child(Self::toggle(
-                frame,
-                "greece-bar-left-toggle",
-                "◧",
-                Region::Left,
-            ));
-        }
-        if !overflow_open {
-            left = left.child(Self::items(bar.left_items(), overflow_needed));
-        }
-
-        let mut center = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .min_w(bar.center_min_for(app_width))
-            .px(px(8.0));
-        if overflow_open {
-            if let Some(overflow) = bar.overflow_content() {
-                center = center.child(
-                    greece_ui::ScrollArea::new("greece-scroll-footing")
-                        .horizontal()
-                        .keyboard(false)
-                        .h_full()
-                        .child(overflow.content.clone()),
-                );
-            }
-        } else {
-            center = center.child(Self::items(bar.center_items(), false));
-        }
-
-        let mut right = div()
-            .flex()
-            .flex_row()
-            .flex_1()
-            .min_w_0()
-            .items_center()
-            .justify_end()
-            .gap(px(4.0));
-        if !overflow_open {
-            right = right.child(Self::items(bar.right_items(), overflow_needed));
-        }
-        if overflow_needed {
-            if let Some(overflow) = bar.overflow_content() {
-                right = right.child(Self::overflow_button(
-                    frame,
-                    overflow.icon.path().clone(),
-                    text_color,
-                ));
-            }
-        }
-        if self.has_right {
-            right = right.child(Self::toggle(
-                frame,
-                "greece-bar-right-toggle",
-                "◨",
-                Region::Right,
-            ));
-        }
+        let left = self.left_section(frame, overflow_needed);
+        let center = self.center_section(app_width);
+        let right = self.right_section(frame, overflow_needed, text_color);
 
         let mut footing = div()
             .id("greece-footing")
