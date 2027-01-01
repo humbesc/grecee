@@ -14,7 +14,7 @@ use gpui::{App, ElementId, Role, Window, div, px};
 
 use super::appearance::{AppearanceSettings, MIN_OPACITY, ThemeChoice};
 use crate::components::controls::{Button, Slider, Switch};
-use crate::components::structure::{OptionCard, Tab, TabBar};
+use crate::components::structure::{OptionCard, OptionCardGroup, Tab, TabBar};
 use crate::motion::MotionPace;
 use crate::msg::Msg;
 use crate::theme::{MAX_SCALE, MIN_SCALE, Rounding, RowSize, ThemeContextExt as _};
@@ -169,7 +169,6 @@ impl Rows {
     pub(super) fn rounding(&self, cx: &App) -> impl IntoElement {
         let (id, v) = (&self.id, self.v);
         let change = &self.change;
-        let spacing = self.spacing;
         let control = {
         const ALL: [(Rounding, &str, &str); 4] = [
             (
@@ -189,24 +188,20 @@ impl Rows {
             ),
             (Rounding::Round, "round", "greece-settings-rounding-round"),
         ];
-        ALL.iter().enumerate().fold(
-            div().flex().flex_row().flex_wrap().gap(px(spacing)),
-            |cards, (n, (r, name, key))| {
-                let change = change.clone();
-                let r = *r;
-                cards.child(
-                    OptionCard::new(child(&id, name), *key, v.rounding == r)
-                        .in_set(n + 1, ALL.len())
-                        .on_select(move |w, cx| {
-                            if let Some(change) = &change {
-                                let mut next = v;
-                                next.rounding = r;
-                                change(next, w, cx);
-                            }
-                        }),
-                )
-            },
-        )
+        let selected = ALL.iter().position(|(r, _, _)| *r == v.rounding);
+        let group = ALL.iter().fold(
+            OptionCardGroup::new(child(id, "rounding"), selected)
+                .label(Msg::key("greece-settings-rounding")),
+            |group, (_, name, key)| group.card(OptionCard::new(child(id, name), *key, false)),
+        );
+        let change = change.clone();
+        group.on_change(move |n, w, cx| {
+            if let Some(change) = &change {
+                let mut next = v;
+                next.rounding = ALL[n].0;
+                change(next, w, cx);
+            }
+        })
         };
         row(id, "row-rounding", Msg::key("greece-settings-rounding"), control, None, cx)
     }
