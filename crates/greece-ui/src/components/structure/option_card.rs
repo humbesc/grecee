@@ -21,13 +21,12 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{
-    App, ElementId, FocusHandle, Role, SharedString, StyleRefinement, Toggled, Window, div, px,
-};
+use gpui::{App, ElementId, Role, SharedString, StyleRefinement, Toggled, Window, div, px};
 
-use crate::components::style::{StateStyle, apply_state_style};
+use crate::Block;
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
 use crate::components::{Icon, IconSource};
-use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -38,18 +37,15 @@ const CHECK_MARK: &str = "\u{2713}";
 type OnSelect = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A controlled, selectable card.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct OptionCard {
-    id: ElementId,
+    base: ControlData,
     selected: bool,
     title: Msg,
     description: Option<Msg>,
     icon: Option<IconSource>,
     position: Option<(usize, usize)>,
-    disabled: bool,
-    aria_label: Option<Msg>,
-    focus_handle: Option<FocusHandle>,
-    style: StateStyle,
     on_select: Option<OnSelect>,
 }
 
@@ -58,16 +54,12 @@ impl OptionCard {
     /// A `&'static str` title is an i18n key.
     pub fn new(id: impl Into<ElementId>, title: impl Into<Msg>, selected: bool) -> Self {
         Self {
-            id: id.into(),
+            base: ControlData::new(id, Role::RadioButton),
             selected,
             title: title.into(),
             description: None,
             icon: None,
             position: None,
-            disabled: false,
-            aria_label: None,
-            focus_handle: None,
-            style: StateStyle::new(),
             on_select: None,
         }
     }
@@ -89,8 +81,6 @@ impl OptionCard {
         self.position = Some((position, size));
         self
     }
-
-    props!();
 
     /// Called when the user picks this card while it is not selected.
     pub fn on_select(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -124,7 +114,7 @@ impl OptionCard {
                     .bg(theme.surface_hover)
                     .text_color(theme.text_disabled),
             )
-            .overlay(&self.style)
+            .overlay(&self.base.states)
     }
 }
 
@@ -181,40 +171,33 @@ fn add_content<E: ParentElement + Styled>(
 }
 
 impl RenderOnce for OptionCard {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = &cx.theme().clone();
         let metrics = &theme.metrics;
-        let (selected, disabled) = (self.selected, self.disabled);
+        let (selected, disabled) = (self.selected, self.base.disabled);
         let title = self.title.resolve();
-        let style = self.state_style(theme);
-        let name = self.aria_label.as_ref().map_or_else(|| title.clone(), Msg::resolve);
+        self.base.states = self.state_style(theme);
+        self.base
+            .name
+            .get_or_insert_with(|| Msg::literal(title.clone()));
 
-        let mut card = interactive(
-            div()
-                .relative()
-                .flex()
-                .flex_col()
-                .gap(px(metrics.spacing_1))
-                .p(px(metrics.spacing_3))
-                .cursor_pointer(),
-            Interaction {
-                id: self.id,
-                role: Role::RadioButton,
-                label: name,
-                disabled,
-                focus: self.focus_handle,
-                focusable: true,
-            },
-        )
-        .aria_toggled(Toggled::from(selected))
-        .focus_visible(|s| s.border_color(theme.border_focused));
+        let base = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.spacing_1))
+            .p(px(metrics.spacing_3))
+            .cursor_pointer();
+        let mut card = self
+            .base
+            .wire(base, window, cx)
+            .aria_toggled(Toggled::from(selected));
         if let Some((position, size)) = self.position {
             card = card.aria_position_in_set(position).aria_size_of_set(size);
         }
         if let Some(description) = &self.description {
             card = card.aria_description(description.resolve());
         }
-        card = apply_state_style(card, &style, disabled);
 
         if !disabled
             && !selected

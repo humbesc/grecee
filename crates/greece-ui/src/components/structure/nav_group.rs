@@ -7,9 +7,10 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, KeyDownEvent, Role, Window, div, px};
+use gpui::{App, KeyDownEvent, Role, StyleRefinement, Window, div, px, transparent_black};
 
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::Theme;
 
@@ -54,6 +55,8 @@ pub(super) fn group_heading(
     index: usize,
     fold: &GroupFold,
     theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
 ) -> gpui::AnyElement {
     let metrics = &theme.metrics;
     let base = div()
@@ -70,23 +73,21 @@ pub(super) fn group_heading(
     }
     let folded = fold.is_folded(index);
     let name = label.resolve();
-    let mut head = interactive(
-        base.cursor_pointer()
-            .border(px(metrics.border_width))
-            .border_color(gpui::transparent_black()),
-        Interaction {
-            id: format!("greece-nav-group-{index}").into(),
-            role: Role::Button,
-            label: name.clone(),
-            disabled: false,
-            focus: None,
-            focusable: true,
-        },
-    )
-    .aria_expanded(!folded)
-    .focus_visible(|s| s.border_color(theme.border_focused))
-    .hover(|s| s.text_color(theme.text_primary))
-    .on_key_down(arrow_keys);
+    let mut control = ControlData::new(format!("greece-nav-group-{index}"), Role::Button);
+    control.name = Some(Msg::literal(name.clone()));
+    // A heading has no surface of its own: clear the level's default fill.
+    control.states = StateStyle::new()
+        .default(
+            StyleRefinement::default()
+                .bg(transparent_black())
+                .border(px(metrics.border_width))
+                .text_color(theme.text_secondary),
+        )
+        .hover(StyleRefinement::default().text_color(theme.text_primary));
+    let mut head = control
+        .wire(base.cursor_pointer(), window, cx)
+        .aria_expanded(!folded)
+        .on_key_down(arrow_keys);
     if let Some(on_toggle) = fold.on_toggle.clone() {
         head = head.on_click(move |_, window, cx| on_toggle(index, folded, window, cx));
     }

@@ -26,9 +26,10 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, Hsla, Role, Window, div, px};
+use gpui::{App, Hsla, Role, StyleRefinement, Window, div, px, transparent_black};
 
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
 
 use super::nav_group::{arrow_keys, group_heading};
 
@@ -248,7 +249,8 @@ const FALLBACK_ICON_ALPHA: f32 = 0.18;
 type Activate = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 impl RenderOnce for NavBar {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let mut list = div().flex().flex_col();
         for (index, group) in self.groups.into_iter().enumerate() {
             let fold = (!self.collapsed).then_some(&self.fold);
@@ -256,7 +258,7 @@ impl RenderOnce for NavBar {
             if !self.collapsed
                 && let Some(label) = group.label
             {
-                list = list.child(group_heading(label, index, &self.fold, cx.theme()));
+                list = list.child(group_heading(label, index, &self.fold, &theme, window, cx));
             }
             if folded {
                 continue;
@@ -268,6 +270,7 @@ impl RenderOnce for NavBar {
                     is_active,
                     self.collapsed,
                     self.on_activate.clone(),
+                    window,
                     cx,
                 ));
             }
@@ -283,49 +286,51 @@ fn item_row(
     is_active: bool,
     collapsed: bool,
     on_activate: Option<Activate>,
-    cx: &App,
+    window: &mut Window,
+    cx: &mut App,
 ) -> impl IntoElement {
-    let theme = cx.theme();
+    let theme = cx.theme().clone();
     let metrics = &theme.metrics;
     let label = item.label.resolve();
     let item_id = item.id;
-    let mut row = interactive(
-        div()
-            .debug_selector(|| format!("greece-nav-item-{item_id}"))
-            .flex()
-            .flex_none()
-            .items_center()
-            .min_h(px(metrics.row_height_md))
-            .rounded(px(metrics.radius_sm))
-            .border(px(metrics.border_width))
-            .border_color(gpui::transparent_black())
-            .cursor_pointer()
-            .text_size(px(metrics.font_size_md)),
-        Interaction {
-            id: format!("greece-nav-item-{item_id}").into(),
-            role: Role::Button,
-            label: label.clone(),
-            disabled: false,
-            focus: None,
-            focusable: true,
-        },
-    )
-    .aria_selected(is_active)
-    .focus_visible(|s| s.border_color(theme.border_focused))
-    .on_key_down(arrow_keys);
+    let mut control = ControlData::new(format!("greece-nav-item-{item_id}"), Role::Button);
+    control.name = Some(Msg::literal(label.clone()));
+    control.frame.shape = Shape::new(Radius::Sm, Border::Hairline);
+    // A row has no surface of its own: clear the level's default fill.
+    let mut rest = StyleRefinement::default()
+        .bg(transparent_black())
+        .border(px(metrics.border_width));
+    control.states = if is_active {
+        StateStyle::new().default(rest.bg(theme.sidebar_accent).text_color(theme.text_primary))
+    } else {
+        rest = rest.text_color(theme.text_secondary);
+        StateStyle::new()
+            .default(rest)
+            .hover(
+                StyleRefinement::default()
+                    .bg(theme.row_hover)
+                    .text_color(theme.text_primary),
+            )
+            .pressed(StyleRefinement::default().bg(theme.row_active))
+    };
+    let base = div()
+        .debug_selector(|| format!("greece-nav-item-{item_id}"))
+        .flex()
+        .flex_none()
+        .items_center()
+        .min_h(px(metrics.row_height_md))
+        .cursor_pointer()
+        .text_size(px(metrics.font_size_md));
+    let mut row = control
+        .wire(base, window, cx)
+        .aria_selected(is_active)
+        .on_key_down(arrow_keys);
     row = if collapsed {
         row.justify_center().px(px(metrics.spacing_2))
     } else {
         row.flex_row()
             .gap(px(metrics.spacing_3))
             .px(px(metrics.spacing_3))
-    };
-    row = if is_active {
-        row.bg(theme.sidebar_accent).text_color(theme.text_primary)
-    } else {
-        row.text_color(theme.text_secondary)
-            .hover(|s| s.bg(theme.row_hover).text_color(theme.text_primary))
-            .active(|s| s.bg(theme.row_active))
     };
     if let Some(on_activate) = on_activate {
         row = row.on_click(move |_, window, cx| on_activate(item_id, window, cx));

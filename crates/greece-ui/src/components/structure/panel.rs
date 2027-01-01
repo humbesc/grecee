@@ -223,7 +223,7 @@ fn grip_element(id: &ElementId, side: PanelSide, theme: &Theme) -> Stateful<Div>
         .flex_row()
         .cursor_col_resize()
         .occlude()
-        .focus_visible(|s| s.bg(theme.border_focused))
+        .focus_visible(|s| s.bg(theme.focus_ring))
         .child(line);
     match side {
         // The line stays on the outer edge of the hit area, where the border was.
@@ -233,12 +233,7 @@ fn grip_element(id: &ElementId, side: PanelSide, theme: &Theme) -> Stateful<Div>
 }
 
 /// The panel landmark with its fill. Its edge line comes from the grip.
-fn frame(
-    id: &ElementId,
-    width: Pixels,
-    label: SharedString,
-    theme: &Theme,
-) -> Stateful<Div> {
+fn frame(id: &ElementId, width: Pixels, label: SharedString, theme: &Theme) -> Stateful<Div> {
     div()
         .id(id.clone())
         .accessibility_id(id.to_string())

@@ -35,10 +35,10 @@ use gpui::{
     px, transparent_black,
 };
 
+use crate::blocks::prelude::*;
 use crate::components::overlay::{Menu, MenuItem, Placement, Popover, Popovers};
 use crate::components::structure::child_id;
-use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive};
+use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -172,10 +172,11 @@ impl TabBar {
         &self,
         index: usize,
         position: usize,
-        window_cx: &App,
         disabled_flags: &Rc<Vec<bool>>,
+        window: &mut Window,
+        cx: &mut App,
     ) -> AnyElement {
-        let theme = window_cx.theme();
+        let theme = &cx.theme().clone();
         let metrics = &theme.metrics;
         let tab = &self.tabs[index];
         let selected = index == self.selected;
@@ -183,27 +184,21 @@ impl TabBar {
         let segmented = self.style == TabStyle::Segmented;
         let style = tab_style(theme, selected, segmented);
         let label = tab.label.resolve();
-        let mut element = interactive(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .cursor_pointer(),
-            Interaction {
-                id: child_id(&self.id, tab.id.clone()),
-                role: Role::Tab,
-                label: label.clone(),
-                disabled,
-                focus: None,
-                focusable: true,
-            },
-        )
-        .aria_selected(selected)
-        .aria_position_in_set(position + 1)
-        .aria_size_of_set(self.tabs.len())
-        .focus_visible(|s| s.border_color(theme.border_focused));
-        element = apply_state_style(element, &style, disabled);
+        let mut control = ControlData::new(child_id(&self.id, tab.id.clone()), Role::Tab);
+        control.name = Some(Msg::literal(label.clone()));
+        control.disabled = disabled;
+        control.states = style;
+        let base = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .cursor_pointer();
+        let mut element = control
+            .wire(base, window, cx)
+            .aria_selected(selected)
+            .aria_position_in_set(position + 1)
+            .aria_size_of_set(self.tabs.len());
         if !segmented && selected {
             element = element
                 .border_b(px(metrics.border_width * 2.0))
@@ -238,6 +233,7 @@ impl TabBar {
 fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     let metrics = &theme.metrics;
     let mut base = StyleRefinement::default()
+        .bg(transparent_black())
         .px(px(metrics.spacing_3))
         .h(px(metrics.control_height_md))
         .text_size(px(metrics.font_size_md))
@@ -292,31 +288,36 @@ fn with_tab_input<E: StatefulInteractiveElement>(
 }
 
 /// The "…" button that opens the More menu.
-fn more_trigger(theme: &Theme, more_id: &ElementId, popovers: &Popovers) -> impl IntoElement {
+fn more_trigger(
+    theme: &Theme,
+    more_id: &ElementId,
+    popovers: &Popovers,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let metrics = &theme.metrics;
     let (toggle, toggle_id) = (popovers.clone(), more_id.clone());
-    interactive(
-        div()
-            .flex()
-            .items_center()
-            .px(px(metrics.spacing_3))
-            .h(px(metrics.control_height_md))
-            .text_size(px(metrics.font_size_md))
-            .text_color(theme.text_secondary)
-            .rounded(px(metrics.radius_sm))
-            .cursor_pointer()
-            .hover(|s| s.bg(theme.row_hover))
-            .child("…"),
-        Interaction {
-            id: child_id(more_id, "button"),
-            role: Role::Button,
-            label: Msg::key("greece-tabs-more").resolve(),
-            disabled: false,
-            focus: None,
-            focusable: true,
-        },
-    )
-    .on_click(move |_, window, _| toggle.toggle(toggle_id.clone(), window))
+    let mut control = ControlData::new(child_id(more_id, "button"), Role::Button);
+    control.name = Some(Msg::key("greece-tabs-more"));
+    control.frame.shape = Shape::new(Radius::Sm, Border::None);
+    control.states = StateStyle::new()
+        .default(
+            StyleRefinement::default()
+                .bg(transparent_black())
+                .text_color(theme.text_secondary),
+        )
+        .hover(StyleRefinement::default().bg(theme.row_hover));
+    let base = div()
+        .flex()
+        .items_center()
+        .px(px(metrics.spacing_3))
+        .h(px(metrics.control_height_md))
+        .text_size(px(metrics.font_size_md))
+        .cursor_pointer()
+        .child("…");
+    control
+        .wire(base, window, cx)
+        .on_click(move |_, window, _| toggle.toggle(toggle_id.clone(), window))
 }
 
 impl RenderOnce for TabBar {
@@ -325,7 +326,7 @@ impl RenderOnce for TabBar {
             .use_keyed_state((self.id.clone(), "more"), cx, |_, _| Popovers::new())
             .read(cx)
             .clone();
-        let theme = cx.theme();
+        let theme = &cx.theme().clone();
         let flags = Rc::new(self.tabs.iter().map(|t| t.disabled).collect::<Vec<_>>());
         let (shown, rest) = match self.max_visible {
             Some(max) => split(self.tabs.len(), self.selected, max),
@@ -333,7 +334,7 @@ impl RenderOnce for TabBar {
         };
         let mut strip = self.strip(theme);
         for (position, index) in shown.iter().enumerate() {
-            strip = strip.child(self.tab_element(*index, position, cx, &flags));
+            strip = strip.child(self.tab_element(*index, position, &flags, window, cx));
         }
         if !rest.is_empty() {
             let more_id = child_id(&self.id, "more");
@@ -342,7 +343,7 @@ impl RenderOnce for TabBar {
                     .group(&popovers)
                     .open(popovers.is_open(&more_id))
                     .placement(Placement::BottomEnd)
-                    .trigger(more_trigger(theme, &more_id, &popovers))
+                    .trigger(more_trigger(theme, &more_id, &popovers, window, cx))
                     .content(self.more_menu(rest, &more_id)),
             );
         }

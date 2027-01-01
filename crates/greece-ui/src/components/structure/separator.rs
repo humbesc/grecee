@@ -5,11 +5,16 @@
 use gpui::prelude::*;
 use gpui::{App, ElementId, Orientation, Pixels, Role, SharedString, Window, div, px};
 
+use super::container::paint_frame;
+use crate::Block;
+use crate::blocks::prelude::*;
 use crate::theme::ThemeContextExt as _;
 
 /// A horizontal or vertical divider.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Frame)]
 pub struct Separator {
+    base: FrameData,
     id: ElementId,
     orientation: Orientation,
     length: Option<Pixels>,
@@ -20,6 +25,7 @@ impl Separator {
     /// Creates a horizontal separator.
     pub fn new() -> Self {
         Self {
+            base: FrameData::default(),
             id: "greece-separator".into(),
             orientation: Orientation::Horizontal,
             length: None,
@@ -76,7 +82,7 @@ impl RenderOnce for Separator {
             .aria_label
             .unwrap_or_else(|| crate::t!("greece-separator").into());
         let accessibility_id = self.id.to_string();
-        let mut element = div()
+        let mut element = paint_frame(&self.base, div(), cx)
             .id(self.id)
             .accessibility_id(accessibility_id)
             .flex_none()
