@@ -70,7 +70,6 @@ fn resize_corner_inset(decorations: Decorations, corner: ResizeEdge) -> Pixels {
 pub(super) fn client_resize_hit_area(
     edge: ResizeEdge,
     decorations: Decorations,
-    title_bar_height: Pixels,
 ) -> impl IntoElement {
     let top_left = resize_corner_inset(decorations, ResizeEdge::TopLeft);
     let top_right = resize_corner_inset(decorations, ResizeEdge::TopRight);
@@ -92,25 +91,22 @@ pub(super) fn client_resize_hit_area(
 
     match edge {
         ResizeEdge::TopLeft => {
-            area = area.top(title_bar_height).left_0().size(RESIZE_CORNER_SIZE);
+            area = area.top_0().left_0().size(RESIZE_CORNER_SIZE);
         }
         ResizeEdge::Top => {
             area = area
-                .top(title_bar_height)
+                .top_0()
                 .left(top_left)
                 .right(top_right)
                 .h(RESIZE_EDGE_SIZE);
         }
         ResizeEdge::TopRight => {
-            area = area
-                .top(title_bar_height)
-                .right_0()
-                .size(RESIZE_CORNER_SIZE);
+            area = area.top_0().right_0().size(RESIZE_CORNER_SIZE);
         }
         ResizeEdge::Right => {
             area = area
                 .right_0()
-                .top(title_bar_height + top_right)
+                .top(top_right)
                 .bottom(bottom_right)
                 .w(RESIZE_EDGE_SIZE);
         }
@@ -130,7 +126,7 @@ pub(super) fn client_resize_hit_area(
         ResizeEdge::Left => {
             area = area
                 .left_0()
-                .top(title_bar_height + top_left)
+                .top(top_left)
                 .bottom(bottom_left)
                 .w(RESIZE_EDGE_SIZE);
         }

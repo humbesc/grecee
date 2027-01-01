@@ -365,10 +365,14 @@ impl Render for Root {
         );
 
         for edge in client_resize_edges(decorations) {
-            root = root.child(client_resize_hit_area(edge, decorations, content_top));
+            root = root.child(client_resize_hit_area(edge, decorations));
         }
 
-        if title_bar_options.controls_only {
+        // Window controls sit above the resize handles so the top-right
+        // corner handle never swallows clicks meant for them.
+        if title_bar_options.controls_only
+            || show_client_title_bar && !title_bar_options.integrated_controls
+        {
             root = root.child(controls_only_overlay(
                 title_bar_options,
                 window.window_controls(),

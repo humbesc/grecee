@@ -126,7 +126,6 @@ pub(super) fn client_title_bar(
     cx: &GpuiApp,
 ) -> impl IntoElement {
     let theme = cx.theme();
-    let control_font_size = px(theme.metrics.font_size_md);
 
     let mut bar = Container::row()
         .absolute()
@@ -179,15 +178,15 @@ pub(super) fn client_title_bar(
         bar = bar.child(title_bar_slot(right));
     }
 
-    // Trailing OS-style window buttons
+    // The OS-style window buttons are drawn by `controls_only_overlay`, above
+    // the resize handles. Reserve their space here.
     if !options.integrated_controls {
-        bar = bar.child(window_controls_row(
-            controls,
-            theme.text_primary,
-            theme.surface_hover,
-            theme.surface_active,
-            control_font_size,
-        ));
+        bar = bar.child(
+            div()
+                .flex_none()
+                .h_full()
+                .w(TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count()),
+        );
     }
 
     // Keeps the debug selector intact since Container does not implement InteractiveElement

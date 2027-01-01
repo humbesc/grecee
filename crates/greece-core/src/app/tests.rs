@@ -828,7 +828,7 @@ fn client_title_bar_renders_controls_and_offsets_shell(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn client_resize_regions_clear_title_bar_and_track_tiling(cx: &mut TestAppContext) {
+fn client_resize_regions_overlay_title_bar_and_track_tiling(cx: &mut TestAppContext) {
     let app = App::new("dev.greece.client-resize")
         .title("Client Chrome")
         .initial(TestRoute::Home)
@@ -876,27 +876,20 @@ fn client_resize_regions_clear_title_bar_and_track_tiling(cx: &mut TestAppContex
         .debug_bounds("greece-resize-top-left")
         .expect("top-left resize corner");
     assert_eq!(top_left.origin.x, px(0.0));
-    assert_eq!(top_left.origin.y, title_bar.bottom());
+    assert_eq!(top_left.origin.y, px(0.0));
     assert_eq!(top_left.size, size(px(12.0), px(12.0)));
 
     let top = visual
         .debug_bounds("greece-resize-top")
         .expect("top resize edge");
     assert_eq!(top.origin.x, px(12.0));
-    assert_eq!(top.origin.y, title_bar.bottom());
+    assert_eq!(top.origin.y, px(0.0));
     assert_eq!(top.size.height, px(6.0));
 
     let top_right = visual
         .debug_bounds("greece-resize-top-right")
         .expect("top-right resize corner");
-    assert_eq!(top_right.origin.y, title_bar.bottom());
-    let close = visual
-        .debug_bounds("greece-titlebar-close")
-        .expect("close button");
-    assert!(
-        top_right.origin.y >= close.bottom(),
-        "resize corner must not overlap title bar controls"
-    );
+    assert_eq!(top_right.origin.y, px(0.0));
 
     let viewport = visual.update(|window, _| window.viewport_size());
     assert_eq!(
@@ -943,10 +936,52 @@ fn client_resize_regions_clear_title_bar_and_track_tiling(cx: &mut TestAppContex
     let left = visual
         .debug_bounds("greece-resize-left")
         .expect("left resize edge remains");
-    assert_eq!(left.origin.y, title_bar.bottom());
+    assert_eq!(left.origin.y, px(0.0));
     assert!(
         visual.debug_bounds("greece-resize-bottom").is_some(),
         "untiled bottom edge keeps its resize hit area"
+    );
+}
+
+#[gpui::test]
+fn client_title_bar_controls_stay_above_top_resize_handles(cx: &mut TestAppContext) {
+    let app = App::new("dev.greece.client-controls-over-resize")
+        .title("Client Chrome")
+        .initial(TestRoute::Home)
+        .shell(
+            WorkspaceShell::new()
+                .with_title_bar_options(TitleBarOptions::default().with_height(px(44.0))),
+        )
+        .route(HomeScreen::reg())
+        .route(DetailScreen::reg())
+        .route(SettingsScreen::reg());
+    boot(cx, app);
+
+    let window = cx.windows()[0];
+    let mut visual = VisualTestContext::from_window(window, cx);
+    let platform = visual.platform_window();
+    platform.simulate_decorations_change(Decorations::Client {
+        tiling: Tiling::default(),
+    });
+    render_frame(&mut visual);
+
+    let close = visual
+        .debug_bounds("greece-titlebar-close")
+        .expect("close button");
+    let corner = visual
+        .debug_bounds("greece-resize-top-right")
+        .expect("top-right resize corner");
+    let click = gpui::point(close.right() - px(2.0), close.top() + px(2.0));
+    assert!(
+        corner.contains(&click),
+        "the test point must overlap the resize corner"
+    );
+
+    visual.simulate_click(click, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.windows().is_empty(),
+        "window controls must receive clicks above the top resize corner"
     );
 }
 
