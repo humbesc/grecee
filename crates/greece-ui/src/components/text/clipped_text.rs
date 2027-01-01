@@ -15,7 +15,7 @@
 use gpui::prelude::*;
 use gpui::{
     App, ElementId, Hsla, Pixels, SharedString, TextRun, Window, div, linear_color_stop,
-    linear_gradient, px,
+    linear_gradient, px, transparent_black,
 };
 
 use crate::components::overlay::Tooltip;
@@ -99,7 +99,8 @@ impl RenderOnce for ClippedText {
             .w(px(metrics.spacing_5))
             .bg(linear_gradient(
                 90.0,
-                linear_color_stop(fade_color.opacity(0.0), 0.0),
+                // Fully clear start of the fade.
+                linear_color_stop(transparent_black(), 0.0),
                 linear_color_stop(fade_color, 1.0),
             ));
 

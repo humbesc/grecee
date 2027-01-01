@@ -71,7 +71,7 @@ impl Lane {
         let state = window.use_keyed_state((self.id.clone(), "lane"), cx, |_, cx| LaneState {
             bounds: Bounds::default(),
             drag: None,
-            focus: (0..count).map(|_| cx.focus_handle()).collect(),
+            focus: (0..count).map(|_| cx.focus_handle().tab_stop(true)).collect(),
         });
         let (drag, focus) = {
             let s = state.read(cx);

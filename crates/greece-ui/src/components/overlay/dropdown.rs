@@ -242,7 +242,7 @@ impl RenderOnce for Dropdown {
         let state: Entity<SelectState> =
             window.use_keyed_state((self.id.clone(), "select-state"), cx, |_, cx| SelectState {
                 open: false,
-                focus: cx.focus_handle(),
+                focus: cx.focus_handle().tab_stop(true),
             });
         let (open, own_focus) = {
             let s = state.read(cx);

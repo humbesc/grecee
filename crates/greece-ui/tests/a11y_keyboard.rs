@@ -266,7 +266,6 @@ fn dropdown_opens_with_down_and_closes_with_escape() {
 }
 
 #[test]
-#[ignore = "BUG: Dropdown's own focus handle is not a tab stop (dropdown.rs cx.focus_handle() without .tab_stop(true)), so Tab never reaches a Dropdown without a caller handle"]
 fn dropdown_without_a_caller_handle_is_reachable_by_tab() {
     let mut cx = TestAppContext::single();
     let (_, mut visual) = cx.add_window_view(|_, _| DropdownHost {
@@ -349,7 +348,6 @@ fn slider_arrows_home_end_and_page_keys_change_the_value() {
 }
 
 #[test]
-#[ignore = "BUG: slider handle focus handles are not tab stops (slider/lane.rs cx.focus_handle() without .tab_stop(true)), so Tab never reaches a Slider"]
 fn slider_is_reachable_by_tab() {
     let mut cx = TestAppContext::single();
     let value = Rc::new(Cell::new(40.0));
