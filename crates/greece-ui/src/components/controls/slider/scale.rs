@@ -80,8 +80,9 @@ impl Scale {
         let target = match (intent(BAxis::Horizontal), intent(BAxis::Vertical)) {
             (Some(KeyIntent::Next), _) | (_, Some(KeyIntent::Prev)) => current + small,
             (Some(KeyIntent::Prev), _) | (_, Some(KeyIntent::Next)) => current - small,
-            (Some(KeyIntent::PagePrev), _) => current - self.page,
-            (Some(KeyIntent::PageNext), _) => current + self.page,
+            // PageUp raises the value (the intents call it "previous").
+            (Some(KeyIntent::PagePrev), _) => current + self.page,
+            (Some(KeyIntent::PageNext), _) => current - self.page,
             (Some(KeyIntent::First), _) => self.min,
             (Some(KeyIntent::Last), _) => self.max,
             _ => return None,
