@@ -36,6 +36,7 @@ use gpui::{
 };
 
 use crate::blocks::behavior::Delay;
+use crate::blocks::{Scope, Slot as StateSlot};
 use crate::components::IconSource;
 use crate::msg::Msg;
 use crate::surface::Glass as _;
@@ -413,7 +414,7 @@ fn pick(
 impl RenderOnce for Menu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state =
-            window.use_keyed_state((self.id.clone(), "menu-state"), cx, |_, cx| MenuState {
+            Scope::new(&self.id).slot(StateSlot::Part("menu-state"), window, cx, |_, cx| MenuState {
                 focus: cx.focus_handle(),
                 active: None,
                 open_sub: None,
@@ -505,7 +506,7 @@ impl RenderOnce for Menu {
                         sub_open: open_sub == Some(ix),
                         sub_by_hover,
                     };
-                    row::item_row(&ctx, item, cx).into_any_element()
+                    row::item_row(&ctx, item, window, cx).into_any_element()
                 }
             });
         }

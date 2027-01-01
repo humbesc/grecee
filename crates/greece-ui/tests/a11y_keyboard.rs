@@ -340,6 +340,66 @@ fn dropdown_without_a_caller_handle_is_reachable_by_tab() {
     assert_eq!(expanded(&mut visual), Some(true));
 }
 
+#[test]
+fn dropdown_reopen_gets_a_fresh_menu() {
+    greece_ui::i18n::register_ftl("en-US", include_str!("../locales/en-US/select.ftl"))
+        .expect("select.ftl parses");
+    let mut cx = TestAppContext::single();
+    let chosen = Rc::new(Cell::new(None));
+    let (view, mut visual) = cx.add_window_view({
+        let chosen = chosen.clone();
+        move |_, cx| DropdownHost {
+            chosen,
+            focus: Some(cx.focus_handle().tab_stop(true)),
+        }
+    });
+    settle(&mut visual);
+    let handle = visual.update(|_, cx| view.read(cx).focus.clone().expect("handle"));
+    focus(&mut visual, &handle);
+    // First opening: the active row ends on the second option.
+    press(&mut visual, "down");
+    press(&mut visual, "down down enter");
+    assert_eq!(chosen.get(), Some(1));
+    // Reopened at once, without waiting out the close fade: the menu starts over
+    // (no active row), so one Down lands on the first option, not the third.
+    press(&mut visual, "down");
+    assert_eq!(expanded(&mut visual), Some(true));
+    press(&mut visual, "down enter");
+    assert_eq!(chosen.get(), Some(0));
+}
+
+#[test]
+fn dropdown_opened_by_prop_and_by_default_render_alike() {
+    use greece_ui::blocks::Overlay as _;
+    let render = |controlled: bool| {
+        let mut cx = TestAppContext::single();
+        let (_, mut visual) = cx.add_window_view(move |_, _| OpenHost { controlled });
+        settle(&mut visual);
+        let t = tree(&mut visual);
+        assert_eq!(t.find_by_author_id("size").expect("node").is_expanded(), Some(true));
+        t.summary()
+    };
+
+    struct OpenHost {
+        controlled: bool,
+    }
+    impl Render for OpenHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let dropdown = Dropdown::new("size", Some(0))
+                .label(Msg::literal("Size"))
+                .option(Msg::literal("Small"))
+                .option(Msg::literal("Large"));
+            let dropdown = if self.controlled {
+                dropdown.open(true)
+            } else {
+                dropdown.default_open(true)
+            };
+            div().w(px(300.0)).h(px(300.0)).child(dropdown)
+        }
+    }
+    assert_eq!(render(true), render(false));
+}
+
 // --------------------------------------------------------------- Slider
 
 struct SliderHost {
