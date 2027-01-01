@@ -10,6 +10,7 @@ use gpui::{AnyElement, App, Div, Role, Stateful, StatefulInteractiveElement, Tog
 use super::control::ControlData;
 use super::frame::FrameData;
 use super::pressable::{Callback, PressData, Pressable};
+use crate::blocks::motion::Transitions;
 use crate::components::Tooltip;
 use crate::msg::Msg;
 
@@ -136,7 +137,9 @@ impl ChosenData {
     /// A chosen control, off, its attribute picked from the control's role.
     pub fn new(control: ControlData) -> Self {
         let mark = ChosenMark::for_role(Tri::Off, control.role);
-        Self { press: PressData::new(control), mark, position: None, on_change: None }
+        let mut press = PressData::new(control);
+        press.control.frame.transitions = Transitions::chosen();
+        Self { press, mark, position: None, on_change: None }
     }
 
     /// The wired root: `ControlData::wire`, the state attribute, position in
