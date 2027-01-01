@@ -28,10 +28,12 @@ mod scale;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, RenderOnce, Window};
+use gpui::{App, ElementId, RenderOnce, Role, Window};
 
 use self::lane::{Lane, OnChange, ValueText};
 use self::scale::Scale;
+use crate::Block;
+use crate::blocks::prelude::*;
 use crate::msg::Msg;
 
 /// Callback that receives the next value of a `Slider`.
@@ -51,14 +53,29 @@ fn plain_text(step: f32) -> ValueText {
     Rc::new(move |v| Msg::literal(format!("{v:.decimals$}")))
 }
 
+/// Control data of a slider. Size `Sm` is the height sliders have always had.
+fn base(id: impl Into<ElementId>) -> ControlData {
+    let mut base = ControlData::new(id, Role::Slider);
+    base.frame.size = Size::Sm;
+    base
+}
+
+/// The handle name. A slider without a label has no spoken name.
+fn name_of(base: &ControlData) -> Msg {
+    debug_assert!(
+        base.name.is_some(),
+        "slider `{}` has no spoken name",
+        base.id
+    );
+    base.name.clone().unwrap_or_else(|| Msg::literal(""))
+}
+
 /// Settings both sliders share; each builder forwards to one of these.
 struct Common {
     min: f32,
     max: f32,
     step: f32,
     page: Option<f32>,
-    label: Option<Msg>,
-    disabled: bool,
     bubble: bool,
     text: Option<ValueText>,
 }
@@ -70,22 +87,14 @@ impl Common {
             max: 1.0,
             step: 0.0,
             page: None,
-            label: None,
-            disabled: false,
             bubble: false,
             text: None,
         }
     }
 
-    /// The handle name. A slider without a label has no spoken name.
-    fn name(&self, id: &ElementId) -> Msg {
-        debug_assert!(self.label.is_some(), "slider `{id}` has no spoken name");
-        self.label.clone().unwrap_or_else(|| Msg::literal(""))
-    }
-
     fn lane(
         self,
-        id: ElementId,
+        base: ControlData,
         values: Vec<f32>,
         names: Vec<Msg>,
         on_change: Option<OnChange>,
@@ -95,9 +104,8 @@ impl Common {
             values: values.into_iter().map(|v| scale.snap(v)).collect(),
             text: self.text.unwrap_or_else(|| plain_text(scale.step)),
             scale,
-            id,
+            base,
             names,
-            disabled: self.disabled,
             bubble: self.bubble,
             on_change,
         }
@@ -126,15 +134,15 @@ macro_rules! common_builders {
             self
         }
 
-        /// Sets the accessible name. A `&'static str` is an i18n key.
+        /// Sets the accessible name (same as `aria_label`). A `&'static str` is an i18n key.
         pub fn label(mut self, label: impl Into<Msg>) -> Self {
-            self.common.label = Some(label.into());
+            self.base.name = Some(label.into());
             self
         }
 
-        /// Sets whether the slider is disabled.
+        /// Sets whether the slider is disabled (same as `Control::disabled`).
         pub fn disabled(mut self, disabled: bool) -> Self {
-            self.common.disabled = disabled;
+            self.base.disabled = disabled;
             self
         }
 
@@ -155,9 +163,10 @@ macro_rules! common_builders {
 /// A controlled slider for one value.
 ///
 /// Changes are reported through `on_change`; the application stores the value.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct Slider {
-    id: ElementId,
+    base: ControlData,
     value: f32,
     common: Common,
     on_change: Option<OnValue>,
@@ -167,7 +176,7 @@ impl Slider {
     /// Creates a slider with a stable id and a controlled value.
     pub fn new(id: impl Into<ElementId>, value: f32) -> Self {
         Self {
-            id: id.into(),
+            base: base(id),
             value,
             common: Common::new(),
             on_change: None,
@@ -185,20 +194,21 @@ impl Slider {
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let name = self.common.name(&self.id);
+        let name = name_of(&self.base);
         let on_change = self.on_change.map(|f| {
             Rc::new(move |_: usize, v, w: &mut Window, cx: &mut App| f(v, w, cx)) as OnChange
         });
         self.common
-            .lane(self.id, vec![self.value], vec![name], on_change)
+            .lane(self.base, vec![self.value], vec![name], on_change)
             .render(window, cx)
     }
 }
 
 /// A controlled slider with a low and a high handle. The handles never cross.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct RangeSlider {
-    id: ElementId,
+    base: ControlData,
     low: f32,
     high: f32,
     common: Common,
@@ -209,7 +219,7 @@ impl RangeSlider {
     /// Creates a range slider with a stable id and a controlled `low` and `high`.
     pub fn new(id: impl Into<ElementId>, low: f32, high: f32) -> Self {
         Self {
-            id: id.into(),
+            base: base(id),
             low,
             high: high.max(low),
             common: Common::new(),
@@ -231,10 +241,10 @@ impl RangeSlider {
 
 impl RenderOnce for RangeSlider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let base = self.common.name(&self.id);
+        let name = name_of(&self.base);
         let names = vec![
-            Msg::key("greece-range-slider-low").arg("label", base.resolve().to_string()),
-            Msg::key("greece-range-slider-high").arg("label", base.resolve().to_string()),
+            Msg::key("greece-range-slider-low").arg("label", name.resolve().to_string()),
+            Msg::key("greece-range-slider-high").arg("label", name.resolve().to_string()),
         ];
         let (low, high) = (self.low, self.high);
         let on_change = self.on_change.map(|f| {
@@ -244,7 +254,7 @@ impl RenderOnce for RangeSlider {
             }) as OnChange
         });
         self.common
-            .lane(self.id, vec![low, high], names, on_change)
+            .lane(self.base, vec![low, high], names, on_change)
             .render(window, cx)
     }
 }

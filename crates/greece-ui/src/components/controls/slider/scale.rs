@@ -20,9 +20,9 @@ impl Scale {
         let (min, max) = if min <= max { (min, max) } else { (max, min) };
         let step = step.max(0.0);
         let span = max - min;
-        let page = page
-            .filter(|p| *p > 0.0)
-            .unwrap_or(if step > 0.0 { step * 10.0 } else { span / 10.0 });
+        let page =
+            page.filter(|p| *p > 0.0)
+                .unwrap_or(if step > 0.0 { step * 10.0 } else { span / 10.0 });
         Self {
             min,
             max,
@@ -79,7 +79,11 @@ impl Scale {
 
 /// Bounds for handle `index` of `values` so handles never cross.
 pub(super) fn limits(scale: &Scale, values: &[f32], index: usize) -> (f32, f32) {
-    let low = if index > 0 { values[index - 1] } else { scale.min };
+    let low = if index > 0 {
+        values[index - 1]
+    } else {
+        scale.min
+    };
     let high = values.get(index + 1).copied().unwrap_or(scale.max);
     (low, high)
 }
