@@ -22,8 +22,10 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px};
+use unic_langid::CharacterDirection;
 
 use super::child_id;
+use crate::blocks::behavior::TabStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
@@ -31,6 +33,14 @@ use crate::theme::ThemeContextExt as _;
 
 /// Dots drawn when the caller does not set a maximum.
 const DEFAULT_MAX_VISIBLE: usize = 7;
+
+/// The text direction of the first requested locale.
+fn locale_dir() -> TextDir {
+    match crate::i18n::locale_chain().first() {
+        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
+        _ => TextDir::Ltr,
+    }
+}
 
 /// A row of page dots.
 #[derive(IntoElement)]
@@ -70,30 +80,44 @@ impl PageDots {
 impl RenderOnce for PageDots {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // One focus handle per drawn slot, so focus stays put while the window slides.
+        let slots = self.max_visible.max(1).min(self.count);
+        let roving = Roving {
+            id: child_id(&self.id, "roving"),
+            len: slots,
+            axis: Axis::Both,
+            mode: RovingMode::Handles,
+            edge: Edge::Clamp,
+            follow: false,
+            typeahead: false,
+        };
+        let state = roving.state(window, cx);
         let handles: Rc<Vec<FocusHandle>> = Rc::new(
-            (0..self.max_visible.max(1).min(self.count))
-                .map(|slot| {
-                    window
-                        .use_keyed_state((self.id.clone(), format!("focus-{slot}")), cx, |_, cx| {
-                            cx.focus_handle()
-                        })
-                        .read(cx)
-                        .clone()
-                })
+            (0..slots)
+                .filter_map(|s| state.read(cx).handle(s).cloned())
                 .collect(),
         );
         let theme = &cx.theme().clone();
         let metrics = &theme.metrics;
-        let shown = crate::blocks::window(self.count, self.current, self.max_visible, WindowMode::Centered);
+        let shown = crate::blocks::window(
+            self.count,
+            self.current,
+            self.max_visible,
+            WindowMode::Centered,
+        );
         let current_slot =
             self.current.clamp(shown.start, shown.end.saturating_sub(1)) - shown.start;
         // Roving tab stop: only the current dot is reachable with Tab. The
         // element registers the handle's own flag, so track the updated copies.
+        let slot_enabled = vec![true; slots];
         let handles: Rc<Vec<FocusHandle>> = Rc::new(
             handles
                 .iter()
                 .enumerate()
-                .map(|(slot, h)| h.clone().tab_stop(slot == current_slot))
+                .map(|(slot, h)| {
+                    let own =
+                        roving.tab_stop(slot, Some(current_slot), &slot_enabled) == TabStop::Own;
+                    h.clone().tab_stop(own)
+                })
                 .collect(),
         );
         let mut row = div()
@@ -105,32 +129,29 @@ impl RenderOnce for PageDots {
             .role(Role::Group)
             .aria_label(Msg::key("greece-page-dots-label").resolve());
         if let Some(on_select) = self.on_select.clone() {
-            let (count, max, start, handles) =
-                (self.count, self.max_visible, shown.start, handles.clone());
+            let (count, max, start, handles, roving) = (
+                self.count,
+                self.max_visible,
+                shown.start,
+                handles.clone(),
+                roving.clone(),
+            );
             row = row.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let Some(slot) = handles.iter().position(|h| h.is_focused(window)) else {
                     return;
                 };
-                let Some(intent) = KeyIntent::from_key(
-                    &event.keystroke.key,
-                    event.keystroke.modifiers,
-                    Axis::Both,
-                    TextDir::Ltr,
-                ) else {
+                // Page Up and Page Down are not dot keys.
+                if matches!(event.keystroke.key.as_str(), "pageup" | "pagedown") {
                     return;
-                };
+                }
                 let enabled = vec![true; count];
-                let stepper = Stepper { enabled: &enabled, edge: Edge::Clamp, page: 1 };
-                let moves = matches!(
-                    intent,
-                    KeyIntent::Prev | KeyIntent::Next | KeyIntent::First | KeyIntent::Last
-                );
-                let Some(target) = stepper.apply(Some(start + slot), intent).filter(|_| moves)
+                let Some(target) = roving.on_key(event, Some(start + slot), &enabled, locale_dir())
                 else {
                     return;
                 };
                 // The caller will slide the window to `target`; focus the slot it lands in.
-                let landing = target - crate::blocks::window(count, target, max, WindowMode::Centered).start;
+                let landing =
+                    target - crate::blocks::window(count, target, max, WindowMode::Centered).start;
                 if let Some(handle) = handles.get(landing) {
                     window.focus(handle, cx);
                 }

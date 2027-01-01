@@ -107,3 +107,35 @@ fn the_group_passes_the_generic_accessibility_lint() {
     let problems = a11y_lint(&tree);
     assert!(problems.is_empty(), "{problems:?}\n{}", tree.summary());
 }
+
+#[test]
+fn virtual_list_is_one_tab_stop_and_keys_scroll_it() {
+    use gpui::{AppContext as _, VisualTestContext};
+    let mut cx = TestAppContext::single();
+    let rows = cx.update(|cx| VirtualListState::new(cx, ROWS));
+    let state = rows.clone();
+    let (_, mut visual): (_, VisualTestContext) = cx.add_window_view(move |_, _| ListGallery {
+        rows: state,
+        handle: gpui::ScrollHandle::new(),
+    });
+    let settle = |v: &mut VisualTestContext| {
+        v.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        v.run_until_parked();
+    };
+    settle(&mut visual);
+    // A bare test window binds no Tab key, so move focus as that binding would.
+    visual.update(|window, cx| window.focus_next(cx));
+    visual.simulate_keystrokes("end");
+    settle(&mut visual);
+    assert!(rows.first_visible() > 0, "End scrolls to the last rows");
+    visual.simulate_keystrokes("home");
+    settle(&mut visual);
+    assert_eq!(
+        rows.first_visible(),
+        0,
+        "Home scrolls back to the first row"
+    );
+}
