@@ -74,7 +74,7 @@ impl Content {
                 view.map_or_else(|| div().into_any_element(), IntoElement::into_any_element);
             return self.wrap(element);
         }
-        let mut center = div().flex_1().min_w_0().h_full();
+        let mut center = div().flex_1().min_w_0().min_h_0().h_full();
         if let Some(view) = view {
             center = center.child(
                 ScrollArea::new(SharedString::from("greece-scroll-center"))
