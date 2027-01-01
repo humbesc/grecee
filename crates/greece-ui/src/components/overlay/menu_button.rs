@@ -16,13 +16,15 @@
 
 use gpui::prelude::*;
 use gpui::{App, ElementId, Window};
+use greece_macros::Block;
 
 use super::{Dropdown, Placement};
 use crate::blocks::Control as _;
 use crate::msg::Msg;
 
 /// A controlled picker drawn as a button. Use [`Dropdown`] for a form field.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Overlay, via = inner)]
 pub struct MenuButton {
     inner: Dropdown,
 }

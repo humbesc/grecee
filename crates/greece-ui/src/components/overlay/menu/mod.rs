@@ -505,7 +505,7 @@ impl RenderOnce for Menu {
                         sub_open: open_sub == Some(ix),
                         sub_by_hover,
                     };
-                    row::item_row(&ctx, item, cx).into_any_element()
+                    row::item_row(&ctx, item, window, cx).into_any_element()
                 }
             });
         }
