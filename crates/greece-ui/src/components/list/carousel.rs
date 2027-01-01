@@ -14,8 +14,12 @@
 //! Carousel::new("albums").label("albums-label").children(cards)
 //! ```
 //!
-//! shortcut: a page jumps at once, also when motion is allowed. Upgrade to
-//! `SmoothScroll` when the scroll group lands it.
+//! Motion: a page glides through `SmoothScroll` when content motion is on
+//! (`glides`). With reduced motion or a theme that turns content motion off,
+//! a page jumps at once.
+//!
+//! shortcut: `SmoothScroll` has its own spring, not the theme's `Content` one.
+//! Upgrade when `Springs` gets a position preset.
 
 use gpui::prelude::*;
 use gpui::{
@@ -25,7 +29,10 @@ use gpui::{
 
 use crate::blocks::behavior::{page_offset, set_axis};
 use crate::blocks::visual::{EdgeFade, FadeEdge, FocusRing};
-use crate::components::scroll::ScrollKey;
+use crate::blocks::motion::glides;
+use crate::blocks::{Scope, Slot};
+use crate::components::scroll::{ScrollKey, SmoothScroll};
+use crate::motion::MotionSettings;
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -46,8 +53,14 @@ enum Direction {
     Next,
 }
 
-/// Moves the handle one page.
-fn page(handle: &ScrollHandle, direction: Direction) {
+/// Moves the handle one page: a glide when `smooth` is given, else a jump.
+fn page(handle: &ScrollHandle, smooth: Option<&SmoothScroll>, direction: Direction) {
+    if let Some(smooth) = smooth {
+        let width = handle.bounds().size.width * PAGE_FRACTION;
+        let sign = if direction == Direction::Next { 1.0 } else { -1.0 };
+        smooth.scroll_by(width * sign, px(0.0));
+        return;
+    }
     let x = page_offset(
         handle.offset().x,
         handle.max_offset().x,
@@ -109,11 +122,18 @@ impl RenderOnce for Carousel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let handle = match self.handle {
             Some(handle) => handle,
-            None => window
-                .use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new())
+            None => Scope::new(&self.id)
+                .slot(Slot::Part("handle"), window, cx, |_, _| ScrollHandle::new())
                 .read(cx)
                 .clone(),
         };
+        let glide = Scope::new(&self.id)
+            .slot(Slot::Scroll, window, cx, |_, _| SmoothScroll::new(&handle))
+            .read(cx)
+            .clone();
+        glide.tick(window, cx);
+        // Pages started while motion is off must not leave a glide running.
+        let smooth = glides(&cx.theme().motion, &MotionSettings::from_app(cx)).then_some(glide);
         if handle.bounds().size.width == Pixels::ZERO {
             // Sizes are known only after the first layout: draw once more.
             window.request_animation_frame();
@@ -125,6 +145,9 @@ impl RenderOnce for Carousel {
         let has_previous = EdgeFade::has_more(FadeEdge::Left, &handle);
         let has_next = EdgeFade::has_more(FadeEdge::Right, &handle);
         let key_handle = handle.clone();
+        let key_smooth = smooth.clone();
+        let previous_smooth = smooth.clone();
+        let next_smooth = smooth;
 
         let strip = div()
             .id(SharedString::from(format!("{}-strip", self.id)))
@@ -162,7 +185,7 @@ impl RenderOnce for Carousel {
                     Some(ScrollKey::LineForward) => Direction::Next,
                     _ => return,
                 };
-                page(&key_handle, direction);
+                page(&key_handle, key_smooth.as_ref(), direction);
                 cx.stop_propagation();
             })
             .child(NavButton::new(
@@ -170,7 +193,7 @@ impl RenderOnce for Carousel {
                 PREVIOUS_GLYPH,
                 "greece-carousel-previous",
                 !has_previous,
-                move |_window, _cx| page(&previous_handle, Direction::Previous),
+                move |_window, _cx| page(&previous_handle, previous_smooth.as_ref(), Direction::Previous),
             ))
             .child(viewport)
             .child(NavButton::new(
@@ -178,7 +201,7 @@ impl RenderOnce for Carousel {
                 NEXT_GLYPH,
                 "greece-carousel-next",
                 !has_next,
-                move |_window, _cx| page(&next_handle, Direction::Next),
+                move |_window, _cx| page(&next_handle, next_smooth.as_ref(), Direction::Next),
             ))
     }
 }

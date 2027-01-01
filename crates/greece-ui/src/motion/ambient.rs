@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, ElementId, Task, Window};
 
 use super::MotionSettings;
+use crate::blocks::{Scope, Slot};
 use crate::blocks::Transitions;
 use crate::theme::{Intent, LoopSpec, Motion, ThemeContextExt as _};
 
@@ -50,7 +51,7 @@ pub fn ambient_phase(window: &mut Window, cx: &mut App, id: ElementId, spec: Loo
     let interval = redraw_interval(spec, theme.get(Intent::Ambient));
     let period = Duration::from_millis(spec.period_ms as u64);
     debug_assert!(matches!(motion, Motion::Loop(_)));
-    let state = window.use_keyed_state(id, cx, |_, _| Clock { start: Instant::now(), pending: None });
+    let state = Scope::new(&id).slot(Slot::Motion, window, cx, |_, _| Clock { start: Instant::now(), pending: None });
     let speed = settings.pace.speed().max(f32::EPSILON);
     let scaled = move |d: Duration| d.div_f32(speed);
     let phase = phase_at(state.read(cx).start.elapsed(), scaled(period));
