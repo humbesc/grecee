@@ -227,14 +227,14 @@ impl<L: ShellLayout> ShellResponsive for ShellHost<L> {
 
 impl<L: ShellLayout> ShellRegions for ShellHost<L> {
     fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
-        self.modules.set_region_overrides(overrides);
+        self.modules.set_region_overrides(overrides, cx);
         cx.notify();
     }
 }
 
 impl<L: ShellLayout> ShellFooting for ShellHost<L> {
     fn set_footing_content(&mut self, content: BarContent, cx: &mut Context<Self>) {
-        self.modules.set_footing_content(content);
+        self.modules.set_footing_content(content, cx);
         cx.notify();
     }
 }

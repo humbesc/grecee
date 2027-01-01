@@ -3,6 +3,8 @@
 use crate::motion::MotionSettings;
 use crate::room::{AppWidth, Breakpoints, Room};
 use crate::shell::{RegionBehavior, RegionResizer};
+
+use super::modules::{AvailableSize, Resize};
 use gpui::{Pixels, Size, px};
 
 use super::updater::Updater;
@@ -34,6 +36,17 @@ impl NavFacts {
         flexible: false,
         rail: px(0.0),
     };
+}
+
+impl NavFacts {
+    /// The nav's contribution when computing dynamic limits for the Left region.
+    pub fn available(&self) -> AvailableSize {
+        if self.flexible {
+            AvailableSize::flexible(self.size, self.rail)
+        } else {
+            AvailableSize::fixed(self.size)
+        }
+    }
 }
 
 /// Window-level facts for one layout pass.
@@ -75,7 +88,7 @@ impl Env {
 pub struct Frame<'a> {
     env: Env,
     /// Shared resize state (sizes, limits, dynamic caps).
-    pub resizer: &'a RegionResizer,
+    pub resize: &'a Resize,
     /// What the nav claims this frame.
     pub nav: NavFacts,
     /// Handle modules use to reach themselves from event callbacks.
@@ -84,13 +97,18 @@ pub struct Frame<'a> {
 
 impl<'a> Frame<'a> {
     /// Builds a frame. Used by the host and by module tests.
-    pub fn new(env: Env, resizer: &'a RegionResizer, nav: NavFacts, updater: &'a Updater) -> Self {
+    pub fn new(env: Env, resize: &'a Resize, nav: NavFacts, updater: &'a Updater) -> Self {
         Self {
             env,
-            resizer,
+            resize,
             nav,
             updater,
         }
+    }
+
+    /// The shared resize state.
+    pub fn resizer(&self) -> &RegionResizer {
+        self.resize.resizer()
     }
 }
 

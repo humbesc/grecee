@@ -4,28 +4,38 @@
 //! modules it wants in a [`ShellSpec`](super::ShellSpec); the host drives them.
 
 mod content;
+pub mod resize;
+pub mod sides;
 mod title_bar;
 
 pub use content::Content;
+pub use resize::{AvailableSize, Resize, SIDE_REGION_MIN_SIZE};
+pub use sides::Sides;
 pub use title_bar::TitleBar;
 
 use crate::bar::BarContent;
-use crate::room::Room;
-use crate::shell::{RegionOverrides, RegionResizer, ShellGeometry};
+use crate::room::{AppWidth, Room};
+use crate::shell::{Region, RegionGeometry, RegionOverrides, ShellGeometry};
 use gpui::{AnyView, App, Edges, Pixels, Window, px};
 
+use super::capability::{Animated, ScreenAware, ScreenParts};
 use super::frame::{Env, Frame, NavFacts};
 use super::parts::Parts;
 use super::updater::Updater;
 
 /// The modules one shell owns.
+///
+/// `title_bar`, `content` and `resize` exist in every shell. The others are
+/// `None` when the shell does not have them.
 pub struct Modules {
-    /// Title bar options and content. Every shell has one.
+    /// Title bar options and content.
     pub title_bar: TitleBar,
-    /// The Center slot. Every shell has one.
+    /// The Center slot.
     pub content: Content,
     /// Shared resize state.
-    pub resizer: RegionResizer,
+    pub resize: Resize,
+    /// Left and Right panels.
+    pub sides: Option<Sides>,
 }
 
 impl Modules {
@@ -34,8 +44,14 @@ impl Modules {
         Self {
             title_bar: TitleBar::integrated(),
             content: Content::new(),
-            resizer: RegionResizer::new(),
+            resize: Resize::new(),
+            sides: None,
         }
+    }
+
+    /// What the nav claims. Nothing until the nav module exists.
+    fn nav_facts(&self, _resize: &Resize, _app_width: AppWidth) -> NavFacts {
+        NavFacts::INACTIVE
     }
 
     /// Replaces the content view.
@@ -44,22 +60,63 @@ impl Modules {
     }
 
     /// Refreshes state that depends on the app (registries, globals).
-    pub fn sync(&mut self, _cx: &App, _app_width: crate::room::AppWidth) {}
+    pub fn sync(&mut self, _cx: &App, _app_width: AppWidth) {}
 
     /// Publishes the dynamic available sizes for `env.room`.
-    pub fn publish_available(&mut self, _env: &Env) {}
+    pub fn publish_available(&mut self, env: &Env) {
+        let sizes = self.available_sizes(&self.resize, env);
+        for (region, size) in sizes {
+            self.resize
+                .resizer_mut()
+                .set_available_inline_size(region, size);
+        }
+    }
+
+    fn available_sizes(&self, resize: &Resize, env: &Env) -> Vec<(Region, Pixels)> {
+        let updater = Updater::detached();
+        let nav = self.nav_facts(resize, env.app_width);
+        let frame = Frame::new(*env, resize, nav, &updater);
+        match &self.sides {
+            Some(sides) => sides.available_inline_sizes(&frame).to_vec(),
+            None if nav.active => super::modules::Resize::available_pair(
+                env.viewport.width,
+                nav.available(),
+                AvailableSize::fixed(px(0.0)),
+            )
+            .to_vec(),
+            None => Vec::new(),
+        }
+    }
 
     /// Width left for the content area at `env.room`.
     pub fn content_width(&self, env: &Env) -> Pixels {
-        env.viewport.width
+        let updater = Updater::detached();
+        let nav = self.nav_facts(&self.resize, env.app_width);
+        let frame = Frame::new(*env, &self.resize, nav, &updater);
+        let mut inset = 0.0;
+        if nav.active {
+            inset += nav.size.as_f32();
+        }
+        if let Some(sides) = &self.sides {
+            inset += sides.target_inset(&frame);
+        }
+        px((env.viewport.width.as_f32() - inset).max(0.0))
     }
 
     /// Advances per-frame state.
-    pub fn advance(&mut self, _env: &Env, _cx: &App) {}
+    pub fn advance(&mut self, env: &Env, cx: &App) {
+        let nav = self.nav_facts(&self.resize, env.app_width);
+        let updater = Updater::detached();
+        let Modules { resize, sides, .. } = self;
+        let frame = Frame::new(*env, resize, nav, &updater);
+        if let Some(sides) = sides {
+            sides.update(&frame, cx);
+        }
+    }
 
     /// True while any module still moves.
     pub fn pending(&self) -> bool {
-        false
+        self.sides.as_ref().is_some_and(Animated::pending)
     }
 
     /// Height of the footing row, or zero when it is not shown.
@@ -69,24 +126,51 @@ impl Modules {
 
     /// Geometry at `env.room`, using the sizes already published.
     pub fn geometry(&self, env: &Env) -> ShellGeometry {
-        ShellGeometry {
-            app_width: env.app_width,
-            room: Room::from_width(env.viewport.width.as_f32(), &env.breakpoints),
-            content_width: env.viewport.width,
-            safe_insets: Edges {
-                top: px(0.0),
-                right: px(0.0),
-                bottom: self.footing_height(),
-                left: px(0.0),
-            },
-            regions: Vec::new(),
-        }
+        self.geometry_with(&self.resize, env)
     }
 
     /// Geometry with the dynamic limits for `env` applied first, so it is
     /// right even before the next render.
     pub fn geometry_settled(&self, env: &Env) -> ShellGeometry {
-        self.geometry(env)
+        let mut resize = self.resize.clone();
+        for (region, size) in self.available_sizes(&resize, env) {
+            resize.resizer_mut().set_available_inline_size(region, size);
+        }
+        self.geometry_with(&resize, env)
+    }
+
+    fn geometry_with(&self, resize: &Resize, env: &Env) -> ShellGeometry {
+        let updater = Updater::detached();
+        let nav = self.nav_facts(resize, env.app_width);
+        let frame = Frame::new(*env, resize, nav, &updater);
+        let (mut regions, mut left, right) = match &self.sides {
+            Some(sides) => {
+                let sides = sides.geometry(&frame);
+                (sides.regions, sides.left, sides.right)
+            }
+            None => (Vec::new(), 0.0, 0.0),
+        };
+        if nav.active {
+            left = nav.size.as_f32();
+            regions.push(RegionGeometry {
+                region: Region::Left,
+                behavior: nav.behavior,
+                inline_size: nav.size,
+            });
+        }
+        let content_width = px((env.viewport.width.as_f32() - left - right).max(0.0));
+        ShellGeometry {
+            app_width: env.app_width,
+            room: Room::from_width(content_width.as_f32(), &env.breakpoints),
+            content_width,
+            safe_insets: Edges {
+                top: px(0.0),
+                right: px(right),
+                bottom: self.footing_height(),
+                left: px(left),
+            },
+            regions,
+        }
     }
 
     /// Draws every module the shell has.
@@ -96,19 +180,64 @@ impl Modules {
         insets: Edges<Pixels>,
         updater: &Updater,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Parts {
-        let _frame = Frame::new(*env, &self.resizer, NavFacts::INACTIVE, updater);
+        let nav = self.nav_facts(&self.resize, env.app_width);
+        let Modules {
+            content,
+            resize,
+            sides,
+            ..
+        } = self;
+        let frame = Frame::new(*env, resize, nav, updater);
         let mut parts = Parts::new(env.room, env.app_width, insets);
-        parts.content = Some(self.content.render());
+        if let Some(sides) = sides {
+            content.set_center(sides.center_view());
+            parts.left = sides.render_inline(Region::Left, &frame, cx);
+            parts.right = sides.render_inline(Region::Right, &frame, cx);
+            parts.overlays = [Region::Left, Region::Right]
+                .into_iter()
+                .filter_map(|region| sides.render_overlay(region, &frame, cx))
+                .collect();
+        }
+        parts.content = Some(content.render());
         parts
     }
 
+    /// Applies a dragged size to `region`. Returns the stored size, or `None`
+    /// when the region has no effective resizable panel.
+    pub fn resize_region(&mut self, region: Region, size: Pixels) -> Option<Pixels> {
+        let nav_left = self.nav_owns_left();
+        let Modules { resize, sides, .. } = self;
+        match sides {
+            Some(sides) => sides.resize_region(resize.resizer_mut(), nav_left, region, size),
+            None if region == Region::Left && nav_left => {
+                resize.resizer_mut().resize_region(region, size)
+            }
+            None => None,
+        }
+    }
+
+    /// True while the nav owns the Left region.
+    pub fn nav_owns_left(&self) -> bool {
+        false
+    }
+
     /// Applies the active screen's region overrides to the modules that take them.
-    pub fn set_region_overrides(&mut self, _overrides: RegionOverrides) {}
+    pub fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut App) {
+        if let Some(sides) = &mut self.sides {
+            sides.apply_screen(
+                ScreenParts {
+                    regions: Some(overrides),
+                    footing: None,
+                },
+                cx,
+            );
+        }
+    }
 
     /// Applies the active screen's footing content to the modules that take it.
-    pub fn set_footing_content(&mut self, _content: BarContent) {}
+    pub fn set_footing_content(&mut self, _content: BarContent, _cx: &mut App) {}
 }
 
 impl Default for Modules {
