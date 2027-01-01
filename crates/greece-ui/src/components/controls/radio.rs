@@ -26,7 +26,6 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px,
-    transparent_black,
 };
 
 use super::toggle::Toggle;
@@ -157,6 +156,7 @@ impl RadioGroup {
     pub fn new(id: impl Into<ElementId>, selected: Option<usize>) -> Self {
         // The group is a container, not a tab stop: no ring, no focus of its own.
         let mut base = ControlData::new(id, Role::RadioGroup);
+        base.frame.layer = Layer::Clear;
         base.ring = false;
         base.tab_stop = TabStop::Skip;
         base.frame.shape = Shape::new(Radius::None, Border::None);
@@ -279,8 +279,6 @@ impl RenderOnce for RadioGroup {
             self.base.id
         );
         let group_id = self.base.id.clone();
-        // `Layer::Page` paints a fill; the group sits on its parent, so clear it.
-        // REQUEST: a `Layer::None` in `visual/layer.rs`, then drop this override.
         let mut root = self
             .base
             .wire(
@@ -293,8 +291,7 @@ impl RenderOnce for RadioGroup {
                 }),
                 window,
                 cx,
-            )
-            .bg(transparent_black());
+            );
 
         if let Some(on_change) = self.on_change.clone() {
             let (selected, enabled, handles) = (self.selected, enabled.clone(), handles.clone());

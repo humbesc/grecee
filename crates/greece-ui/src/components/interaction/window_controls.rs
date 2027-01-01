@@ -23,7 +23,7 @@ use gpui::{
     WindowControlArea, div, px, transparent_black,
 };
 
-use crate::blocks::{Border, ControlData, Radius, Shape};
+use crate::blocks::{Border, ControlData, Layer, Radius, Shape};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -198,6 +198,7 @@ impl RenderOnce for WindowButtons {
                 Role::Button,
             );
             control.name = Some(Msg::key(window_button_key(button, self.maximized)));
+            control.frame.layer = if traffic { Layer::Page } else { Layer::Clear };
             control.frame.shape = Shape::new(
                 if traffic { Radius::Full } else { Radius::None },
                 Border::None,
@@ -276,7 +277,6 @@ fn caption_button(
     element
         .w(buttons.width.unwrap_or(px(metrics.control_height_lg)))
         .h(buttons.height.unwrap_or(px(metrics.control_height_md)))
-        .bg(transparent_black())
         .text_size(px(metrics.font_size_md))
         .text_color(theme.text_primary)
         .hover(move |s| {

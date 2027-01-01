@@ -10,7 +10,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, Div, ElementId, Role, Stateful, Toggled, Window, div, px, transparent_black};
+use gpui::{App, Div, ElementId, Role, Stateful, Toggled, Window, div, px};
 
 use crate::Block;
 use crate::blocks::prelude::*;
@@ -35,6 +35,7 @@ pub(super) struct Toggle {
 impl Toggle {
     pub(super) fn new(id: impl Into<ElementId>, role: Role, on: bool) -> Self {
         let mut base = ControlData::new(id, role);
+        base.frame.layer = Layer::Clear;
         base.frame.shape = Shape::new(Radius::Sm, Border::None);
         Self {
             base,
@@ -107,12 +108,9 @@ impl Toggle {
             .items_center()
             .gap(px(gap))
             .cursor_pointer();
-        // `Layer::Page` paints a fill; a toggle row sits on its parent, so clear it.
-        // REQUEST: a `Layer::None` in `visual/layer.rs`, then drop this override.
         let mut element = self
             .base
             .wire(row, window, cx)
-            .bg(transparent_black())
             .aria_toggled(state);
         let theme = cx.theme();
         let metrics = &theme.metrics;

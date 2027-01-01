@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, Role, Window, div, px, transparent_black};
+use gpui::{App, ElementId, Role, Window, div, px};
 
 use crate::blocks::{Border, ControlData, Layer, Radius, Shape};
 use crate::components::Tooltip;
@@ -42,7 +42,7 @@ impl Hint {
         // set by hand with the same `focus_ring` token. Upgrade when FocusRing
         // can draw over a visible border.
         base.ring = false;
-        base.frame.layer = Layer::Page;
+        base.frame.layer = Layer::Clear;
         base.frame.shape = Shape::new(Radius::Full, Border::Hairline);
         Self { base, tip }
     }
@@ -61,11 +61,10 @@ impl RenderOnce for Hint {
             .justify_center()
             .size(px(metrics.icon_size_md))
             .cursor_default();
-        // Later calls win over the layer: no fill, secondary ink, plain border.
+        // Later calls win over the layer: secondary ink, plain border.
         let mark = self
             .base
             .wire(root, window, cx)
-            .bg(transparent_black())
             .border_color(theme.border)
             .text_color(theme.text_secondary)
             .text_size(px(metrics.font_size_xs))

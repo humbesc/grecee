@@ -12,7 +12,7 @@
 //! ```
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, Role, Window, div, px, svg, transparent_black};
+use gpui::{App, ElementId, Role, Window, div, px, svg};
 
 use super::kind::FeedbackKind;
 use crate::blocks::{Border, FrameData, Layer, Radius, Shape, Size};
@@ -71,6 +71,7 @@ impl Badge {
     /// Draws an outlined flag instead of a filled tag.
     pub fn flag(mut self) -> Self {
         self.flag = true;
+        self.base.layer = Layer::Clear;
         self.base.shape = Shape::new(Radius::Sm, Border::Hairline);
         self
     }
@@ -112,7 +113,7 @@ impl RenderOnce for Badge {
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(ink);
         let base = if self.flag {
-            base.bg(transparent_black()).border_color(ink)
+            base.border_color(ink)
         } else {
             base.bg(color.map_or(theme.control_quiet, |c| c.opacity(TINT)))
         };

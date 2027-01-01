@@ -20,11 +20,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, ElementId, Role, Window, div, px, transparent_black};
+use gpui::{App, ClickEvent, ElementId, Role, Window, div, px};
 
 use super::kind::{FeedbackKind, status_mark};
 use crate::components::{Button, ButtonVariant, IconSource};
-use crate::blocks::{Border, ControlData, Radius, Shape};
+use crate::blocks::{Border, ControlData, Layer, Radius, Shape};
 use crate::msg::Msg;
 use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;
@@ -111,6 +111,7 @@ impl RenderOnce for ToastCard {
         let dismiss = self.on_dismiss.map(|handler| {
             let mut control = ControlData::new(child_id("dismiss"), Role::Button);
             control.name = Some(Msg::key("greece-toast-dismiss"));
+            control.frame.layer = Layer::Clear;
             control.frame.shape = Shape::new(Radius::Sm, Border::None);
             let base = div()
                 .flex()
@@ -119,10 +120,9 @@ impl RenderOnce for ToastCard {
                 .justify_center()
                 .size(px(metrics.control_height_sm))
                 .cursor_pointer();
-            // Later calls win over the page layer: no fill, secondary ink.
+            // Later calls win over the layer: secondary ink.
             control
                 .wire(base, window, cx)
-                .bg(transparent_black())
                 .text_color(theme.text_secondary)
                 .text_size(px(metrics.font_size_sm))
                 .hover(|style| style.bg(theme.surface_hover))

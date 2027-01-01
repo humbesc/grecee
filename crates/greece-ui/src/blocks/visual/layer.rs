@@ -29,6 +29,8 @@ pub enum Layer {
     Popover,
     /// Behind modals.
     Scrim,
+    /// No fill and no border: the element sits on what holds it.
+    Clear,
 }
 
 impl Layer {
@@ -49,6 +51,7 @@ impl Layer {
             Self::Glass => el.glass(cx),
             Self::Popover => el.popover_surface(cx),
             Self::Scrim => el.scrim_surface(cx),
+            Self::Clear => el,
         }
     }
 
@@ -104,6 +107,18 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn clear_has_no_fill_and_no_border() {
+        let mut cx = TestAppContext::single();
+        setup(&mut cx, true);
+        cx.update(|cx| {
+            let mut el = Layer::Clear.paint(div(), cx);
+            let style = el.style();
+            assert!(style.background.is_none() && style.backdrop_tint.is_none());
+            assert_eq!(style.border_color, None);
+        });
     }
 
     #[test]
