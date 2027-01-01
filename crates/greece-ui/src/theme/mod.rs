@@ -11,6 +11,7 @@
 
 mod layers;
 mod metrics;
+mod motion;
 mod overrides;
 mod tokens;
 

@@ -19,7 +19,9 @@
 //!
 //! Frame-aware variants of every animation call `window.request_animation_frame()` while the value is still moving.
 
+mod ambient;
 mod cascade;
+mod channel;
 mod clock;
 mod easing;
 mod effects;

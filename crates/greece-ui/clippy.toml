@@ -1,0 +1,5 @@
+# Blocks design 5 rule 4: keyed state is acquired in render through
+# `blocks::state`, never inside a handler. Scoped to this crate only.
+disallowed-methods = [
+    { path = "gpui::Window::use_keyed_state", reason = "use blocks::state (slot) and hand the handle to the handler" },
+]

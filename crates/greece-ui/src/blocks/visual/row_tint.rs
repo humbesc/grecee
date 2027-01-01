@@ -1,0 +1,1 @@
+//! Visual block `row_tint`. Stub from phase 0; filled in phase 2 (B7).
