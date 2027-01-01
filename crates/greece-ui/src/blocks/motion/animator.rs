@@ -148,7 +148,11 @@ mod tests {
     }
 
     fn present(view: &gpui::Entity<Probe>, vcx: &mut gpui::VisualTestContext) -> bool {
-        view.update(vcx, |_, cx| cx.notify());
+        // A test window only draws on request; force the frame so render runs.
+        vcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
         vcx.run_until_parked();
         view.read_with(vcx, |p, _| p.present)
     }
