@@ -236,7 +236,7 @@ mod tests {
     #[test]
     fn border_hover_defaults_to_old_focus_color() {
         for t in [Theme::light(), Theme::dark()] {
-            assert_eq!(t.border_hover, t.border_focused);
+            assert_eq!(t.border_hover, t.focus_ring);
         }
     }
 }

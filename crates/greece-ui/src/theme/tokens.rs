@@ -125,8 +125,6 @@ define_theme! {
         surface_active { light: c(0xE2E2E7), dark: c(0x2D2D35) }
         /// Hairline border.
         border { light: c(0xD7D7DD), dark: c(0x34343C) }
-        /// Border of a focused control.
-        border_focused { light: c(0x2F6FEB), dark: c(0x7AA2FF) }
         /// Border of a hovered control.
         border_hover { light: c(0x2F6FEB), dark: c(0x7AA2FF) }
         /// Line drawn along a resize handle at rest.
