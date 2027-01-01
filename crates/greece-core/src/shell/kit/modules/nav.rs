@@ -205,7 +205,12 @@ impl Nav {
         .into_any_element()
     }
 
-    fn render_content(&self, frame: &Frame, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    fn render_content(
+        &self,
+        frame: &Frame,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
         let registry = cx.try_global::<NavRegistry>()?.clone();
         let active = cx
             .try_global::<RouterHandle>()

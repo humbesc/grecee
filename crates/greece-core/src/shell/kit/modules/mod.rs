@@ -4,12 +4,16 @@
 //! modules it wants in a [`ShellSpec`](super::ShellSpec); the host drives them.
 
 mod content;
+mod floating;
+mod footing;
 mod nav;
 pub mod resize;
 pub mod sides;
 mod title_bar;
 
 pub use content::Content;
+pub use floating::Floating;
+pub use footing::FootingBar;
 pub use nav::{NAV_EXPANDED_WIDTH, NAV_RAIL_WIDTH, Nav};
 pub use resize::{AvailableSize, Resize, SIDE_REGION_MIN_SIZE};
 pub use sides::Sides;
@@ -40,6 +44,10 @@ pub struct Modules {
     pub sides: Option<Sides>,
     /// Navigation built from screen metadata.
     pub nav: Option<Nav>,
+    /// The bottom action row.
+    pub footing: Option<FootingBar>,
+    /// The slot above everything.
+    pub floating: Option<Floating>,
 }
 
 impl Modules {
@@ -51,6 +59,8 @@ impl Modules {
             resize: Resize::new(),
             sides: None,
             nav: None,
+            footing: None,
+            floating: None,
         }
     }
 
@@ -76,6 +86,17 @@ impl Modules {
         let user_left = self.user_left_supplied();
         if let Some(nav) = &mut self.nav {
             nav.sync(cx, user_left, app_width);
+        }
+        let has_left = self
+            .sides
+            .as_ref()
+            .is_some_and(|s| s.has_panel(Region::Left));
+        let has_right = self
+            .sides
+            .as_ref()
+            .is_some_and(|s| s.has_panel(Region::Right));
+        if let Some(footing) = &mut self.footing {
+            footing.sync(has_left, has_right);
         }
     }
 
@@ -147,7 +168,15 @@ impl Modules {
 
     /// Height of the footing row, or zero when it is not shown.
     pub fn footing_height(&self) -> Pixels {
-        px(0.0)
+        self.footing.as_ref().map_or(px(0.0), FootingBar::height)
+    }
+
+    /// Toggles a side panel, returning the new open state.
+    pub fn toggle_panel(&mut self, region: Region) -> bool {
+        let Modules { resize, sides, .. } = self;
+        sides
+            .as_mut()
+            .is_some_and(|sides| sides.toggle_panel(resize.resizer_mut(), region))
     }
 
     /// Geometry at `env.room`, using the sizes already published.
@@ -214,6 +243,8 @@ impl Modules {
             resize,
             sides,
             nav: nav_module,
+            footing,
+            floating,
             ..
         } = self;
         let frame = Frame::new(*env, resize, nav, updater);
@@ -229,6 +260,12 @@ impl Modules {
                 .into_iter()
                 .filter_map(|region| sides.render_overlay(region, &frame, cx))
                 .collect();
+        }
+        if let Some(footing) = footing {
+            parts.footing = footing.render(&frame, window, cx);
+        }
+        if let (Some(floating), Some(sides)) = (floating.as_ref(), sides.as_ref()) {
+            parts.floating = floating.render_from(sides, &frame);
         }
         parts.content = Some(content.render());
         parts
@@ -268,7 +305,17 @@ impl Modules {
     }
 
     /// Applies the active screen's footing content to the modules that take it.
-    pub fn set_footing_content(&mut self, _content: BarContent, _cx: &mut App) {}
+    pub fn set_footing_content(&mut self, content: BarContent, cx: &mut App) {
+        if let Some(footing) = &mut self.footing {
+            footing.apply_screen(
+                ScreenParts {
+                    regions: None,
+                    footing: Some(content),
+                },
+                cx,
+            );
+        }
+    }
 }
 
 impl Default for Modules {
