@@ -34,7 +34,7 @@ use gpui::{
 
 use super::{Menu, MenuItem, Placement, Popover};
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive, props};
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -72,7 +72,7 @@ pub struct Dropdown {
     look: Look,
     placement: Placement,
     disabled: bool,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
     focus_handle: Option<FocusHandle>,
     style: StateStyle,
     on_change: Option<OnPick>,
@@ -122,7 +122,7 @@ impl Dropdown {
         self
     }
 
-    /// Names the select for assistive technology. Defaults to the id.
+    /// Names the select for assistive technology. Without it the caption names the select; with neither, debug builds assert.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
         self.label = Some(label.into());
         self
@@ -134,7 +134,29 @@ impl Dropdown {
         self
     }
 
-    props!();
+    /// Sets whether the control is disabled.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Overrides the accessible name. A `&'static str` is an i18n key.
+    pub fn aria_label(mut self, label: impl Into<Msg>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Tracks a caller-owned focus handle.
+    pub fn focus_handle(mut self, focus_handle: &FocusHandle) -> Self {
+        self.focus_handle = Some(focus_handle.clone());
+        self
+    }
+
+    /// Adds semantic state styling on top of the active theme.
+    pub fn style(mut self, style: impl Into<StateStyle>) -> Self {
+        self.style = style.into();
+        self
+    }
 
     /// Reports the index of the option the user chose.
     pub fn on_change(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
@@ -227,15 +249,7 @@ impl RenderOnce for Dropdown {
             (s.open && !self.disabled, s.focus.clone())
         };
         let focus = self.focus_handle.clone().unwrap_or(own_focus);
-
-        let labels: Vec<SharedString> = self.options.iter().map(|o| o.label.resolve()).collect();
-        let value = chosen(self.selected, &labels).cloned();
-        let name = self
-            .aria_label
-            .clone()
-            .or_else(|| self.label.as_ref().map(Msg::resolve))
-            .or_else(|| self.caption.as_ref().map(Msg::resolve))
-            .unwrap_or_else(|| SharedString::from(self.id.to_string()));
+        let name = self.spoken_name();
 
         let close: Rc<CloseFn> = {
             let (state, focus) = (state.clone(), focus.clone());
@@ -246,13 +260,59 @@ impl RenderOnce for Dropdown {
             })
         };
         let menu = self.menu(self.selected, name.clone(), close);
-        let popover_name = name.clone();
+        let trigger = self.trigger(&state, focus, open, name.clone(), cx);
 
+        let dismiss = state.clone();
+        Popover::new(ElementId::NamedChild(
+            Arc::new(self.id.clone()),
+            "popover".into(),
+        ))
+        .open(open)
+        .placement(self.placement)
+        .aria_label(Msg::literal(name))
+        .on_dismiss(move |window, cx| {
+            dismiss.update(cx, |s, _| s.open = false);
+            window.refresh();
+        })
+        .trigger(trigger)
+        .content(menu)
+    }
+}
+
+impl Dropdown {
+    /// The accessible name: the aria label, the label, else the caption. An id is not a
+    /// spoken name, so a select with neither asserts in debug builds.
+    fn spoken_name(&self) -> SharedString {
+        let name = self
+            .aria_label
+            .as_ref()
+            .or(self.label.as_ref())
+            .or(self.caption.as_ref())
+            .map(Msg::resolve);
+        debug_assert!(
+            name.is_some(),
+            "Dropdown {} needs .label() or .caption()",
+            self.id
+        );
+        name.unwrap_or_default()
+    }
+
+    /// The closed select: a combo box that opens the list.
+    fn trigger(
+        &self,
+        state: &Entity<SelectState>,
+        focus: FocusHandle,
+        open: bool,
+        name: SharedString,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
         let disabled = self.disabled;
         let state_style = self.trigger_style(cx);
         let placeholder = self.placeholder.resolve();
+        let labels: Vec<SharedString> = self.options.iter().map(|o| o.label.resolve()).collect();
+        let value = chosen(self.selected, &labels).cloned();
 
         let mut trigger = interactive(
             div()
@@ -282,38 +342,20 @@ impl RenderOnce for Dropdown {
             None => trigger.aria_placeholder(placeholder.clone()),
         };
         trigger = apply_state_style(trigger, &state_style, disabled);
-
         if !disabled {
-            let click_state = state.clone();
-            let key_state = state.clone();
-            trigger = trigger
-                .on_click(move |_, window, cx| {
-                    click_state.update(cx, |s, _| s.open = !s.open);
-                    window.refresh();
-                })
-                .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    if opens_list(&event.keystroke.key) {
-                        key_state.update(cx, |s, _| s.open = true);
-                        cx.stop_propagation();
-                        window.refresh();
-                    }
-                });
+            trigger = open_on_input(trigger, state);
         }
-
+        let dim = if disabled {
+            theme.text_disabled
+        } else {
+            theme.text_secondary
+        };
         if let Some(caption) = &self.caption {
-            trigger = trigger.child(
-                div()
-                    .text_color(if disabled {
-                        theme.text_disabled
-                    } else {
-                        theme.text_secondary
-                    })
-                    .child(caption.resolve()),
-            );
+            trigger = trigger.child(div().text_color(dim).child(caption.resolve()));
         }
         let shown = value.is_some();
         let text = value.unwrap_or(placeholder);
-        trigger = trigger
+        trigger
             .child(
                 div()
                     .flex_1()
@@ -324,29 +366,30 @@ impl RenderOnce for Dropdown {
             .child(
                 div()
                     .text_size(px(metrics.font_size_sm))
-                    .text_color(if disabled {
-                        theme.text_disabled
-                    } else {
-                        theme.text_secondary
-                    })
+                    .text_color(dim)
                     .child(CHEVRON),
-            );
+            )
+    }
+}
 
-        let dismiss = state.clone();
-        Popover::new(ElementId::NamedChild(
-            Arc::new(self.id.clone()),
-            "popover".into(),
-        ))
-        .open(open)
-        .placement(self.placement)
-        .aria_label(Msg::literal(popover_name))
-        .on_dismiss(move |window, cx| {
-            dismiss.update(cx, |s, _| s.open = false);
+/// Click toggles the list. The open keys show it.
+fn open_on_input<T: InteractiveElement + StatefulInteractiveElement>(
+    trigger: T,
+    state: &Entity<SelectState>,
+) -> T {
+    let (click_state, key_state) = (state.clone(), state.clone());
+    trigger
+        .on_click(move |_, window, cx| {
+            click_state.update(cx, |s, _| s.open = !s.open);
             window.refresh();
         })
-        .trigger(trigger)
-        .content(menu)
-    }
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            if opens_list(&event.keystroke.key) {
+                key_state.update(cx, |s, _| s.open = true);
+                cx.stop_propagation();
+                window.refresh();
+            }
+        })
 }
 
 #[cfg(test)]

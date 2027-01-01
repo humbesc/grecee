@@ -1,4 +1,6 @@
 //! Keyboard focus trapping.
+//!
+//! Responsibility: keep Tab and Shift-Tab inside a set of focus handles.
 
 use std::rc::Rc;
 

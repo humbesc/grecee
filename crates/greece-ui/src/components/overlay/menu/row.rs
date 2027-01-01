@@ -1,0 +1,192 @@
+//! One menu row and the submenu beside it.
+//!
+//! Responsibility: draw a row with its ARIA state and wire hover and click.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::prelude::*;
+use gpui::{App, Bounds, Entity, Pixels, Role, Toggled, canvas, div, px, relative};
+
+use super::{Callback, Menu, MenuItem, MenuState, Slot, pick};
+use crate::components::Icon;
+use crate::theme::{Theme, ThemeContextExt as _};
+
+/// Shown in the gutter of a checked row. A glyph, not text, so it is not translated.
+const CHECK_MARK: &str = "\u{2713}";
+/// Shown at the end of a row that opens a submenu.
+const SUBMENU_MARK: &str = "\u{203a}";
+/// Gutter width in multiples of the medium icon size.
+const GUTTER_ICONS: f32 = 1.25;
+
+/// Where a row sits in its menu and what the menu knows about it.
+pub(super) struct RowCtx<'a> {
+    pub(super) state: &'a Entity<MenuState>,
+    pub(super) slots: &'a Rc<Vec<Slot>>,
+    pub(super) on_close: &'a Option<Callback>,
+    pub(super) bounds: &'a Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>,
+    pub(super) ix: usize,
+    /// 1-based place among the pickable and labelled rows, and their count.
+    pub(super) position: (usize, usize),
+    pub(super) active: bool,
+    pub(super) sub_open: bool,
+}
+
+/// One row, with its open submenu beside it.
+pub(super) fn item_row(ctx: &RowCtx, item: MenuItem, cx: &mut App) -> impl IntoElement {
+    let theme = cx.theme().clone();
+    let color = row_color(&item, &theme);
+    let mut wrapper = div().relative().child(row_body(ctx, &item, color, &theme));
+    if ctx.sub_open {
+        wrapper = wrapper.child(submenu(ctx, item, &theme, cx));
+    }
+    wrapper
+}
+
+fn row_color(item: &MenuItem, theme: &Theme) -> gpui::Hsla {
+    if item.disabled {
+        theme.text_disabled
+    } else if item.destructive {
+        theme.destructive
+    } else {
+        theme.popover_foreground
+    }
+}
+
+/// The gutter cell: a check mark, the icon, or nothing.
+fn gutter(item: &MenuItem, color: gpui::Hsla, theme: &Theme) -> gpui::Div {
+    let metrics = &theme.metrics;
+    div()
+        .w(px(metrics.icon_size_md * GUTTER_ICONS))
+        .flex_none()
+        .child(match (&item.icon, item.checked) {
+            (_, Some(true)) => div().child(CHECK_MARK).into_any_element(),
+            (Some(icon), _) => Icon::new(icon.clone())
+                .size(px(metrics.icon_size_md))
+                .color(color)
+                .into_any_element(),
+            _ => div().into_any_element(),
+        })
+}
+
+/// The row itself: look, ARIA state, hover and click.
+fn row_body(ctx: &RowCtx, item: &MenuItem, color: gpui::Hsla, theme: &Theme) -> impl IntoElement {
+    let metrics = &theme.metrics;
+    let label = item.label.resolve();
+    let role = if item.checked.is_some() {
+        Role::MenuItemCheckBox
+    } else {
+        Role::MenuItem
+    };
+    let mut row = div()
+        .id((item.id.clone(), "row"))
+        .accessibility_id(item.id.to_string())
+        .role(role)
+        .aria_label(label.clone())
+        .aria_position_in_set(ctx.position.0)
+        .aria_size_of_set(ctx.position.1)
+        .relative()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(metrics.spacing_2))
+        .h(px(metrics.row_height_sm))
+        .px(px(metrics.spacing_2))
+        .rounded(px(metrics.radius_sm))
+        .text_color(color)
+        .when(ctx.active && !item.disabled, |this| {
+            this.bg(theme.row_hover)
+        })
+        .child(record_bounds(ctx))
+        .child(gutter(item, color, theme))
+        .child(div().flex_1().truncate().child(label));
+    if let Some(checked) = item.checked {
+        row = row.aria_toggled(if checked {
+            Toggled::True
+        } else {
+            Toggled::False
+        });
+    }
+    if item.disabled {
+        row = row.aria_disabled(true);
+    }
+    if item.has_submenu() {
+        row = row.aria_expanded(ctx.sub_open);
+    }
+    if let Some(shortcut) = &item.shortcut {
+        row = row.child(
+            div()
+                .flex_none()
+                .text_size(px(metrics.font_size_sm))
+                .text_color(theme.text_secondary)
+                .child(shortcut.resolve()),
+        );
+    }
+    if item.has_submenu() {
+        row = row.child(div().flex_none().child(SUBMENU_MARK));
+    }
+    wire_pointer(row, ctx, item.disabled)
+}
+
+/// An invisible layer that records where the row is painted, for pointer tracking.
+fn record_bounds(ctx: &RowCtx) -> impl IntoElement {
+    let (store, ix) = (ctx.bounds.clone(), ctx.ix);
+    canvas(
+        move |bounds, _, _| {
+            if let Some(slot) = store.borrow_mut().get_mut(ix) {
+                *slot = Some(bounds);
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// Hover moves the active row. Click picks it.
+fn wire_pointer(
+    row: gpui::Stateful<gpui::Div>,
+    ctx: &RowCtx,
+    disabled: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let ix = ctx.ix;
+    let (hover_state, click_state) = (ctx.state.clone(), ctx.state.clone());
+    let (click_slots, click_close) = (ctx.slots.clone(), ctx.on_close.clone());
+    row.on_hover(move |hovered, window, cx| {
+        if *hovered && !disabled {
+            hover_state.update(cx, |s, cx| {
+                if s.active != Some(ix) {
+                    s.active = Some(ix);
+                    s.open_sub = None;
+                    cx.notify();
+                }
+            });
+            window.refresh();
+        }
+    })
+    .on_click(move |_, window, cx| {
+        pick(&click_state, &click_slots, ix, &click_close, window, cx);
+        window.refresh();
+    })
+}
+
+/// The submenu, placed to the right of its row.
+fn submenu(ctx: &RowCtx, item: MenuItem, theme: &Theme, cx: &App) -> impl IntoElement {
+    let back_state = ctx.state.clone();
+    let parent_focus = ctx.state.read(cx).focus.clone();
+    let mut sub = Menu::new((item.id.clone(), "submenu")).autofocus(true);
+    sub.entries = item.submenu;
+    sub.on_close = ctx.on_close.clone();
+    let sub = sub.on_back(Rc::new(move |window, cx| {
+        back_state.update(cx, |s, cx| {
+            s.open_sub = None;
+            cx.notify();
+        });
+        window.focus(&parent_focus, cx);
+    }));
+    div()
+        .absolute()
+        .top(px(-theme.metrics.spacing_1))
+        .left(relative(1.0))
+        .child(sub)
+}
