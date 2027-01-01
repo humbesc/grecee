@@ -33,18 +33,22 @@ fn model(window: &mut Window, cx: &mut App, key: &'static str, initial: &str) ->
     window.use_keyed_state(key, cx, move |_, _| initial)
 }
 
-/// Wires a [`TextInput`] to a held value. Every demo input gets a spoken
-/// name: a `TextInput` with no label, placeholder or name trips a debug assert.
-fn bound(id: &'static str, value: &Entity<String>, cx: &App) -> TextInput {
+/// Wires a [`TextInput`] to a held value, with no spoken name of its own.
+/// Use it inside [`Field::labelled`], which names it.
+fn input(id: &'static str, value: &Entity<String>, cx: &App) -> TextInput {
     let store = value.clone();
-    TextInput::new(id, value.read(cx).clone())
-        .aria_label(Msg::key("gallery-text-entry-input-name"))
-        .on_change(move |next, _window, cx| {
-            store.update(cx, |value, cx| {
-                *value = next;
-                cx.notify();
-            });
-        })
+    TextInput::new(id, value.read(cx).clone()).on_change(move |next, _window, cx| {
+        store.update(cx, |value, cx| {
+            *value = next;
+            cx.notify();
+        });
+    })
+}
+
+/// [`input`] with a spoken name, for a bare input outside a field. A
+/// `TextInput` with no label, placeholder or name trips a debug assert.
+fn bound(id: &'static str, value: &Entity<String>, cx: &App) -> TextInput {
+    input(id, value, cx).aria_label(Msg::key("gallery-text-entry-input-name"))
 }
 
 /// A column of fixed width, so states line up.
@@ -217,21 +221,16 @@ fn field(window: &mut Window, cx: &mut App) -> AnyElement {
     let states = StateRow::new()
         .state(
             "gallery-text-entry-state-hint",
-            column([Field::new(
-                "fd-plain",
-                // A Field labels its group, not its control: name the input too.
-                TextInput::new("fd-plain-input", "Ada")
-                    .aria_label(Msg::key("gallery-text-entry-field-name")),
-            )
+            column([Field::labelled("fd-plain", TextInput::new("fd-plain-input", "Ada"))
                 .label("gallery-text-entry-field-name")
                 .hint("gallery-text-entry-field-hint")
                 .into_any_element()]),
         )
         .state(
             "gallery-text-entry-state-error",
-            column([Field::new(
+            column([Field::labelled(
                 "fd-error",
-                bound("fd-email-input", &email, cx).invalid(bad),
+                input("fd-email-input", &email, cx).invalid(bad),
             )
             .label("gallery-text-entry-field-email")
             .hint("gallery-text-entry-field-hint")
@@ -241,11 +240,7 @@ fn field(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-text-entry-state-short",
-            column([Field::new(
-                "fd-bare",
-                TextInput::new("fd-bare-input", "")
-                    .aria_label(Msg::key("gallery-text-entry-input-name")),
-            )
+            column([Field::labelled("fd-bare", TextInput::new("fd-bare-input", ""))
             .label("gallery-text-entry-input-name")
             .into_any_element()]),
         );
@@ -273,12 +268,12 @@ fn form(window: &mut Window, cx: &mut App) -> AnyElement {
         .on_submit(say("gallery-text-entry-form-submitted"))
         .on_dismiss(say("gallery-text-entry-form-dismissed"))
         .child(
-            Field::new("fm-name-field", bound("fm-name-input", &name, cx))
+            Field::labelled("fm-name-field", input("fm-name-input", &name, cx))
                 .label("gallery-text-entry-field-name")
                 .required(true),
         )
         .child(
-            Field::new("fm-note-field", bound("fm-note-input", &note, cx))
+            Field::labelled("fm-note-field", input("fm-note-input", &note, cx))
                 .label("gallery-text-entry-field-note")
                 .hint("gallery-text-entry-field-hint"),
         );

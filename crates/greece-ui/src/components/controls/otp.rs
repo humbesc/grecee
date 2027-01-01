@@ -271,3 +271,12 @@ mod tests {
         assert_eq!(accept("", "a-1 b", 4, Charset::Alphanumeric), "a1b");
     }
 }
+
+impl super::form::FieldControl for OtpInput {
+    fn named_by_field(mut self, label: Msg) -> Self {
+        if self.aria_label.is_none() {
+            self.aria_label = Some(label);
+        }
+        self
+    }
+}

@@ -495,3 +495,12 @@ fn clear_button(
 pub fn text_input(id: impl Into<ElementId>, value: impl Into<SharedString>) -> TextInput {
     TextInput::new(id, value)
 }
+
+impl super::form::FieldControl for TextInput {
+    fn named_by_field(mut self, label: Msg) -> Self {
+        if self.aria_label.is_none() {
+            self.aria_label = Some(label);
+        }
+        self
+    }
+}

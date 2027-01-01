@@ -8,7 +8,7 @@
 //!     .on_submit(|_window, _cx| { /* save */ })
 //!     .on_dismiss(|_window, _cx| { /* close */ })
 //!     .child(
-//!         Field::new("email", TextInput::new("email-input", email).invalid(bad))
+//!         Field::labelled("email", TextInput::new("email-input", email).invalid(bad))
 //!             .label("greece-email")
 //!             .hint("greece-email-hint")
 //!             .error_if(bad, "greece-email-error"),
@@ -30,6 +30,17 @@ use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
 type FormCallback = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Builds the control once the field knows its label.
+type ControlBuilder = Box<dyn FnOnce(Option<Msg>) -> AnyElement>;
+
+/// A control a [`Field`] can name. When the control has no spoken name of its
+/// own, the field's label becomes its name, so the input and its label say the
+/// same thing to a screen reader.
+pub trait FieldControl: IntoElement + 'static {
+    /// Returns the control named `label`, unless it already has a spoken name.
+    fn named_by_field(self, label: Msg) -> Self;
+}
 
 /// A column of [`Field`]s with submit and dismiss keys.
 #[derive(IntoElement)]
@@ -119,7 +130,7 @@ impl RenderOnce for Form {
 #[derive(IntoElement)]
 pub struct Field {
     id: ElementId,
-    control: AnyElement,
+    control: ControlBuilder,
     label: Option<Msg>,
     hint: Option<Msg>,
     error: Option<Msg>,
@@ -127,11 +138,28 @@ pub struct Field {
 }
 
 impl Field {
-    /// Creates a field around `control`.
-    pub fn new(id: impl Into<ElementId>, control: impl IntoElement) -> Self {
+    /// Creates a field around any `control`. The control must carry its own
+    /// spoken name; use [`Field::labelled`] to let the field's label name it.
+    pub fn new(id: impl Into<ElementId>, control: impl IntoElement + 'static) -> Self {
+        Self::with_builder(id.into(), Box::new(move |_| control.into_any_element()))
+    }
+
+    /// Creates a field around a control it can name: the field's label also
+    /// becomes the control's spoken name, unless the control has its own.
+    pub fn labelled(id: impl Into<ElementId>, control: impl FieldControl) -> Self {
+        Self::with_builder(
+            id.into(),
+            Box::new(move |label| match label {
+                Some(label) => control.named_by_field(label).into_any_element(),
+                None => control.into_any_element(),
+            }),
+        )
+    }
+
+    fn with_builder(id: ElementId, control: ControlBuilder) -> Self {
         Self {
-            id: id.into(),
-            control: control.into_any_element(),
+            id,
+            control,
             label: None,
             hint: None,
             error: None,
@@ -207,7 +235,7 @@ impl RenderOnce for Field {
                 .child(label)
                 .children(marker.map(|marker| div().text_color(theme.destructive).child(marker)))
         }))
-        .child(self.control)
+        .child((self.control)(self.label.clone()))
         .children(note.map(|note| {
             div()
                 .text_size(px(metrics.font_size_xs))
