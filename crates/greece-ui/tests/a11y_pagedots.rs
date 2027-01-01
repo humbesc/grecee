@@ -4,7 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Context, IntoElement, ParentElement, Render, TestAppContext, VisualTestContext, Window, div,
+    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
+    TestAppContext, VisualTestContext, Window, div,
 };
 use greece_ui::PageDots;
 
@@ -16,12 +17,16 @@ struct Host {
 impl Render for Host {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.page.clone();
-        div().child(
-            PageDots::new("dots", self.count, self.page.get()).on_select(move |p, window, _| {
-                page.set(p);
-                window.refresh();
-            }),
-        )
+        div()
+            .child(
+                PageDots::new("dots", self.count, self.page.get()).on_select(
+                    move |p, window, _| {
+                        page.set(p);
+                        window.refresh();
+                    },
+                ),
+            )
+            .child(div().id("after").focusable().tab_stop(true).child("after"))
     }
 }
 

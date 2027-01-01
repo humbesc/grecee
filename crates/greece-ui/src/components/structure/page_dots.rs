@@ -110,10 +110,15 @@ impl RenderOnce for PageDots {
         let shown = window_range(self.count, self.current, self.max_visible);
         let current_slot =
             self.current.clamp(shown.start, shown.end.saturating_sub(1)) - shown.start;
-        for (slot, handle) in handles.iter().enumerate() {
-            // Roving tab stop: only the current dot is reachable with Tab.
-            handle.clone().tab_stop(slot == current_slot);
-        }
+        // Roving tab stop: only the current dot is reachable with Tab. The
+        // element registers the handle's own flag, so track the updated copies.
+        let handles: Rc<Vec<FocusHandle>> = Rc::new(
+            handles
+                .iter()
+                .enumerate()
+                .map(|(slot, h)| h.clone().tab_stop(slot == current_slot))
+                .collect(),
+        );
         let mut row = div()
             .flex()
             .flex_row()
