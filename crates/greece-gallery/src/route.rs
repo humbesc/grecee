@@ -4,8 +4,8 @@
 //! per group and the registration list, so adding a group is one row.
 
 use greece::gpui::{
-    App, AppContext as _, Context, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, div, px,
+    App, AppContext as _, Context, IntoElement, ParentElement, Render,
+    SharedString, Styled, Window, div, px,
 };
 use greece::{BarContent, Msg, Screen, ScrollArea, ThemeContextExt as _};
 
@@ -22,20 +22,17 @@ fn group_page(group: Group, window: &mut Window, cx: &mut App) -> impl IntoEleme
         .into_iter()
         .map(|entry| DemoFrame::new(entry.name, entry.status).child((entry.demo)(window, cx)))
         .collect();
-    ScrollArea::new(SharedString::from(format!(
-        "gallery-scroll-{}",
-        group.slug()
-    )))
-    .size_full()
-    .bg(theme.background)
-    .text_color(theme.text_primary)
-    .child(
-        div().p(px(metrics.spacing_4)).child(
-            DemoSection::new(group.title())
-                .description(group.description())
-                .children(frames),
-        ),
-    )
+    ScrollArea::new(SharedString::from(format!("gallery-scroll-{}", group.slug())))
+        .size_full()
+        .bg(theme.background)
+        .text_color(theme.text_primary)
+        .child(
+            div().p(px(metrics.spacing_4)).child(
+                DemoSection::new(group.title())
+                    .description(group.description())
+                    .children(frames),
+            ),
+        )
 }
 
 macro_rules! gallery_routes {
