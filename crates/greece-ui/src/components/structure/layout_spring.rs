@@ -23,11 +23,12 @@ struct WidthState {
     last: Option<Instant>,
 }
 
-/// The width in pixels to draw this frame while it moves, or `None` when it rests
+/// The value in pixels (a width or an offset, told apart by `name`) to draw this frame while it moves, or `None` when it rests
 /// or must not animate. `snap` lands on `target` at once (a drag the user is making).
 /// Call in render only.
 pub(super) fn width(
     id: &ElementId,
+    name: &'static str,
     target: f32,
     snap: bool,
     window: &mut Window,
@@ -38,7 +39,7 @@ pub(super) fn width(
     let mut transitions = Transitions::none();
     transitions.set(Intent::Layout, theme.get(Intent::Layout));
     let motion = transitions.resolve(Intent::Layout, &theme, &settings);
-    let state = Scope::new(id).slot(Slot::Part("width"), window, cx, |_, _| WidthState {
+    let state = Scope::new(id).slot(Slot::Part(name), window, cx, |_, _| WidthState {
         smooth: Smooth::width(target),
         last: None,
     });

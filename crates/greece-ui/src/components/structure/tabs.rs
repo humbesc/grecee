@@ -42,11 +42,12 @@ use gpui::{
     Stateful, StyleRefinement, Window, div, px, transparent_black,
 };
 
-use crate::blocks::behavior::TabStop;
+use crate::blocks::behavior::{BoundsProbe, TabStop};
+use crate::blocks::{Scope, Slot};
 use crate::blocks::motion::ContentSwitch;
 use crate::blocks::prelude::*;
 use crate::components::overlay::{Menu, MenuItem, Placement, Popover, Popovers};
-use crate::components::structure::child_id;
+use crate::components::structure::{child_id, layout_spring};
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -169,6 +170,7 @@ impl TabBar {
         index: usize,
         position: usize,
         handle: FocusHandle,
+        (probe, line): (&BoundsProbe, bool),
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -177,7 +179,7 @@ impl TabBar {
         let selected = index == self.selected;
         let disabled = tab.disabled;
         let segmented = self.style == TabStyle::Segmented;
-        let style = tab_style(theme, selected, segmented);
+        let style = tab_style(theme, selected, segmented, line);
         let mut control = ControlData::new(child_id(&self.id, tab.id.clone()), Role::Tab);
         control.disabled = disabled;
         control.focus = Some(handle);
@@ -188,7 +190,7 @@ impl TabBar {
             semantics: Semantics::Select,
         });
         data.position = Some((position + 1, self.tabs.len()));
-        let element = div().flex_none();
+        let element = div().flex_none().relative().child(probe.element());
         if !disabled && let Some(on_change) = self.on_change.clone() {
             let click = on_change;
             data.press.on_click =
@@ -198,6 +200,33 @@ impl TabBar {
         }
         let row = data.root(window, cx);
         element.child(row).into_any_element()
+    }
+
+    /// The moving underline `(left, width)` in strip pixels, while it travels to the chosen
+    /// tab (design 6.9, unknown target: bounds come from the last frame). `None` at rest, for
+    /// the segmented style, and when motion is off or the bounds are not measured yet; the chosen
+    /// tab then draws its own underline, in the same place.
+    fn indicator(
+        &self,
+        strip: &BoundsProbe,
+        probes: &[BoundsProbe],
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<(f32, f32)> {
+        if self.style != TabStyle::Underline {
+            return None;
+        }
+        let (origin, tab) = (strip.get(), probes.get(self.selected)?.get());
+        if tab.size.width <= px(0.0) {
+            return None;
+        }
+        let left = (tab.origin.x - origin.origin.x).as_f32();
+        let width = tab.size.width.as_f32();
+        let id = child_id(&self.id, "indicator");
+        let moved_left = layout_spring::width(&id, "left", left, false, window, cx);
+        let moved_width = layout_spring::width(&id, "size", width, false, window, cx);
+        (moved_left.is_some() || moved_width.is_some())
+            .then(|| (moved_left.unwrap_or(left), moved_width.unwrap_or(width)))
     }
 
     /// The "More" menu holding the tabs that do not fit in the strip.
@@ -218,8 +247,23 @@ impl TabBar {
     }
 }
 
+/// Keyed bounds probes: one for the strip and one per tab.
+fn tab_probes(
+    id: &ElementId,
+    count: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> (BoundsProbe, Vec<BoundsProbe>) {
+    let state = Scope::new(&child_id(id, "probes")).slot(Slot::Bounds, window, cx, |_, _| {
+        (BoundsProbe::new(), Vec::<BoundsProbe>::new())
+    });
+    state.update(cx, |(_, tabs), _| tabs.resize_with(count, BoundsProbe::new));
+    let (strip, tabs) = state.read(cx);
+    (strip.clone(), tabs.clone())
+}
+
 /// The look of one tab in each state.
-fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
+fn tab_style(theme: &Theme, selected: bool, segmented: bool, line: bool) -> StateStyle {
     let metrics = &theme.metrics;
     let mut base = StyleRefinement::default()
         .bg(transparent_black())
@@ -237,7 +281,7 @@ fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     if selected && segmented {
         base = base.bg(theme.surface).border_color(theme.border);
     }
-    if selected && !segmented {
+    if selected && !segmented && line {
         base = base
             .border_b(px(metrics.border_width * 2.0))
             .border_color(theme.accent)
@@ -317,7 +361,22 @@ impl RenderOnce for TabBar {
                 .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == TabStop::Own))
                 .collect(),
         );
-        let mut strip = self.strip(theme);
+        let (strip_probe, probes) = tab_probes(&self.id, count, window, cx);
+        let indicator = self.indicator(&strip_probe, &probes, window, cx);
+        let moving = indicator.is_some();
+        let mut strip = self.strip(theme).relative().child(strip_probe.element());
+        if let Some((left, width)) = indicator {
+            let metrics = &theme.metrics;
+            strip = strip.child(
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left(px(left))
+                    .w(px(width))
+                    .h(px(metrics.border_width * 2.0))
+                    .bg(theme.accent),
+            );
+        }
         if let Some(on_change) = self.on_change.clone() {
             let (handles, roving, max, start) =
                 (handles.clone(), roving.clone(), self.max_visible, shown.start);
@@ -346,7 +405,7 @@ impl RenderOnce for TabBar {
         }
         for (position, index) in shown.enumerate() {
             let handle = handles[position].clone();
-            strip = strip.child(self.tab_element(index, position, handle, window, cx));
+            strip = strip.child(self.tab_element(index, position, handle, (&probes[index], !moving), window, cx));
         }
         if !rest.is_empty() {
             let more_id = child_id(&self.id, "more");

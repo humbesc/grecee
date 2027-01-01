@@ -329,7 +329,7 @@ impl RenderOnce for NavBar {
         let animated = (expanded > 0.0)
             .then(|| {
                 let target = if self.collapsed { rail } else { expanded };
-                layout_spring::width(&"greece-nav-bar".into(), target, false, window, cx)
+                layout_spring::width(&"greece-nav-bar".into(), "width", target, false, window, cx)
             })
             .flatten();
         if animated.is_none() && !self.collapsed {
