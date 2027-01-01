@@ -7,3 +7,6 @@ greece-text-input-clear = Clear
 greece-otp-label = One-time code
 greece-form-label = Form
 greece-field-required = required
+# Slider. The handle names of a range slider wrap the caller's label.
+greece-range-slider-low = { $label }, minimum
+greece-range-slider-high = { $label }, maximum
