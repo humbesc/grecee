@@ -21,11 +21,34 @@ use fluent_langneg::{NegotiationStrategy, negotiate_languages};
 use unic_langid::LanguageIdentifier;
 use unic_langid::langid;
 
+mod pseudo;
+
+pub use pseudo::{PSEUDO_LOCALE, pseudo_locale_source};
+
 /// The locale used when a key is absent from the active locale.
 pub const DEFAULT_LOCALE: &str = "en-US";
 
-/// Embedded framework strings for `en-US`.
-pub const EN_US_FTL: &str = include_str!("../locales/en-US.ftl");
+/// Embedded framework strings for `en-US`: every `locales/en-US/*.ftl` file,
+/// concatenated in a fixed order (`core` first).
+pub const EN_US_FTL: &str = concat!(
+    include_str!("../../locales/en-US/core.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/scroll.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/controls.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/overlay.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/feedback.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/structure.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/data.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/settings.ftl"),
+    "\n",
+    include_str!("../../locales/en-US/interaction.ftl"),
+);
 
 fn en_us() -> LanguageIdentifier {
     langid!("en-US")
@@ -105,6 +128,15 @@ impl I18n {
         i18n.register_ftl(DEFAULT_LOCALE, EN_US_FTL)
             .expect("embedded en-US Fluent resource must be valid");
         i18n
+    }
+
+    /// Registers the pseudo-locale [`PSEUDO_LOCALE`] generated from `en_us`.
+    ///
+    /// Pass the embedded [`EN_US_FTL`] plus any application source. Switching
+    /// to the pseudo-locale then shows untranslated strings (no accents, no
+    /// brackets) and layouts that break when text grows.
+    pub fn register_pseudo_locale(&mut self, en_us: &str) -> Result<(), I18nError> {
+        self.register_ftl(PSEUDO_LOCALE, &pseudo_locale_source(en_us))
     }
 
     /// Adds or replaces messages for `locale` from an in-memory `.ftl` source.
