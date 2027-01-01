@@ -7,7 +7,7 @@ use gpui::{App, Hsla, Role, SharedString, Window, div, px};
 
 use crate::theme::ThemeContextExt as _;
 
-use super::icon::{Icon, IconSource};
+use crate::components::{Icon, IconSource};
 
 /// One navigation destination.
 #[derive(Clone)]

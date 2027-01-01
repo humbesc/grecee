@@ -1,36 +1,31 @@
 //! Accessible, theme-driven UI primitives.
+//!
+//! Components are grouped by concern. Each group directory declares its files
+//! and re-exports its public types; this file only declares the groups.
 
-mod button;
-mod checkbox;
-mod container;
-mod focus_trap;
-mod icon;
-mod icon_button;
-mod image;
-mod label;
-mod nav_bar;
-mod separator;
-mod spinner;
+pub mod controls;
+pub mod data;
+pub mod feedback;
+pub mod interaction;
+pub mod list;
+pub mod overlay;
+pub mod scroll;
+pub mod settings;
 mod style;
-mod switch;
-mod text_input;
-mod tooltip;
+pub mod structure;
+pub mod text;
 
-pub use button::{Button, ButtonVariant, button};
-pub use checkbox::{Checkbox, checkbox};
-pub use container::Container;
-pub use focus_trap::FocusTrap;
-pub use icon::{Icon, IconSource, icon};
-pub use icon_button::{IconButton, icon_button};
-pub use image::{Image, image};
-pub use label::{Label, label};
-pub use nav_bar::{NavBar, NavBarGroup, NavBarItem, nav_bar};
-pub use separator::{Separator, separator};
-pub use spinner::{Spinner, spinner};
+pub use controls::*;
+pub use data::*;
+pub use feedback::*;
+pub use interaction::*;
+pub use list::*;
+pub use overlay::*;
+pub use scroll::*;
+pub use settings::*;
+pub use structure::*;
 pub use style::{ControlState, StateStyle};
-pub use switch::{Switch, switch};
-pub use text_input::{TextInput, text_input};
-pub use tooltip::{Tooltip, tooltip};
+pub use text::*;
 
 /// Alias matching the naming used by some component collections.
 pub type Input = TextInput;
