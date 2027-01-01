@@ -165,7 +165,7 @@ pub(super) fn controls_only_overlay(
     options: TitleBarOptions,
     controls: WindowControls,
     decorations: Decorations,
-    cx: &GpuiApp,
+    _cx: &GpuiApp,
 ) -> impl IntoElement {
     let (top_inset, right_inset) = window_controls_inset(decorations);
     let width = TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count();
