@@ -10,6 +10,7 @@ use gpui::{
     AnyElement, App, Context, FocusHandle, IntoElement, ParentElement, Render, Styled,
     TestAppContext, VisualTestContext, Window, div, px,
 };
+use greece_ui::blocks::Control as _;
 use greece_ui::{
     A11yTree, Button, ColumnSpec, Draggable, Dropdown, Menu, MenuItem, Modal, Msg, Selection,
     SelectionMode, Slider, Tab, TabBar, Table, TableDelegate, TableState,
