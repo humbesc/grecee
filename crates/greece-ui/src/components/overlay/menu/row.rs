@@ -175,8 +175,8 @@ fn wire_pointer(
             }
             return;
         }
-        let generation = hover_state.update(cx, |s, cx| {
-            s.hover_gen += 1;
+        hover_state.update(cx, |s, cx| {
+            s.hover_open.cancel();
             s.active = Some(ix);
             s.row_hover = Some(ix);
             if s.open_sub != Some(ix) {
@@ -185,21 +185,20 @@ fn wire_pointer(
                 s.sub_hovered = false;
             }
             cx.notify();
-            s.hover_gen
         });
         window.refresh();
         if opens {
             let state = hover_state.clone();
-            after(delay, window, cx, move |window, cx| {
+            let open = state.read(cx).hover_open.clone();
+            open.start(delay, cx, move |cx| {
                 state.update(cx, |s, cx| {
-                    let still_here = s.hover_gen == generation && s.row_hover == Some(ix);
-                    if still_here && s.open_sub.is_none() {
+                    if s.row_hover == Some(ix) && s.open_sub.is_none() {
                         s.open_sub = Some(ix);
                         s.sub_by_hover = true;
                         cx.notify();
                     }
                 });
-                window.refresh();
+                cx.refresh_windows();
             });
         }
     })

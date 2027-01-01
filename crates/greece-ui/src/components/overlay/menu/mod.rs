@@ -35,6 +35,7 @@ use gpui::{
     App, Bounds, ElementId, Entity, FocusHandle, Pixels, Point, Role, SharedString, Window, div, px,
 };
 
+use crate::blocks::behavior::Delay;
 use crate::components::IconSource;
 use crate::msg::Msg;
 use crate::surface::Glass as _;
@@ -288,9 +289,9 @@ struct MenuState {
     /// The open submenu was opened by hovering its row, not by a click or key.
     /// It then keeps focus in this menu and closes when the pointer leaves it.
     sub_by_hover: bool,
-    /// Bumped on every row hover. A pending hover-open only fires if nothing
-    /// was hovered since it was scheduled.
-    hover_gen: u64,
+    /// Restarted on every row hover. A pending hover-open only fires if
+    /// nothing was hovered since it was scheduled.
+    hover_open: Delay,
     /// The row under the pointer, if any.
     row_hover: Option<usize>,
     /// The pointer is over the open submenu.
@@ -417,7 +418,7 @@ impl RenderOnce for Menu {
                 active: None,
                 open_sub: None,
                 sub_by_hover: false,
-                hover_gen: 0,
+                hover_open: Delay::default(),
                 row_hover: None,
                 sub_hovered: false,
                 self_hovered: false,

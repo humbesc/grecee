@@ -8,8 +8,9 @@ use std::time::Instant;
 
 use gpui::{App, Entity, KeyDownEvent, Window};
 
-use super::nav::{edge, step, typeahead};
+use super::nav::typeahead;
 use super::{Callback, MenuState, Slot, pick};
+use crate::blocks::behavior::{Axis, Edge, KeyIntent, Stepper, TextDir};
 
 /// Everything the key handler needs; cloned into the `on_key_down` closure.
 pub(super) struct KeyCtx {
@@ -24,7 +25,7 @@ impl KeyCtx {
     /// Handles one key press and stops it when the menu used it.
     pub(super) fn handle(&self, event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
         let handled =
-            self.named_key(event.keystroke.key.as_str(), window, cx) || self.typed_text(event, cx);
+            self.named_key(event, window, cx) || self.typed_text(event, cx);
         if handled {
             cx.stop_propagation();
             window.refresh();
@@ -46,16 +47,23 @@ impl KeyCtx {
     }
 
     /// Arrows, Home, End, Enter, Space, Escape. False when `key` is none of them.
-    fn named_key(&self, key: &str, window: &mut Window, cx: &mut App) -> bool {
+    fn named_key(&self, event: &KeyDownEvent, window: &mut Window, cx: &mut App) -> bool {
+        let key = event.keystroke.key.as_str();
         let (active, open_sub) = {
             let s = self.state.read(cx);
             (s.active, s.open_sub)
         };
+        let stepper = Stepper { enabled: &self.pickable, edge: Edge::Wrap, page: 1 };
+        let mods = event.keystroke.modifiers;
+        let intent = KeyIntent::from_key(key, mods, Axis::Vertical, TextDir::Ltr);
         match key {
-            "down" => self.move_to(step(&self.pickable, active, true), cx),
-            "up" => self.move_to(step(&self.pickable, active, false), cx),
-            "home" => self.move_to(edge(&self.pickable, false), cx),
-            "end" => self.move_to(edge(&self.pickable, true), cx),
+            "down" | "up" | "home" | "end" => {
+                let intent = intent.filter(|i| {
+                    matches!(i, KeyIntent::Next | KeyIntent::Prev | KeyIntent::First | KeyIntent::Last)
+                });
+                let to = intent.and_then(|i| stepper.apply(active, i));
+                self.move_to(to, cx);
+            }
             "right" => {
                 if let Some(ix) = active.filter(|&i| self.slots[i].has_submenu) {
                     self.pick(ix, window, cx);
