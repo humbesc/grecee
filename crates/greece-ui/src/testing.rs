@@ -127,6 +127,41 @@ impl From<TreeUpdate> for A11yTree {
     }
 }
 
+/// Checks the generic accessibility rules of section 14.7 of the design plan.
+///
+/// Returns one message per problem, empty when the tree is clean:
+/// - every focusable or clickable node has a non-empty label,
+/// - author ids are unique,
+/// - no two siblings share a position in a set.
+pub fn a11y_lint(tree: &A11yTree) -> Vec<String> {
+    use gpui::accesskit::Action;
+    use std::collections::HashSet;
+
+    let mut problems = Vec::new();
+    let mut seen_ids = HashSet::new();
+    for (id, node) in tree.nodes() {
+        let interactive = node.supports_action(Action::Focus) || node.supports_action(Action::Click);
+        if interactive && node.label().is_none_or(|label| label.trim().is_empty()) {
+            problems.push(format!("{id:?} ({:?}) is interactive but has no label", node.role()));
+        }
+        if let Some(author_id) = node.author_id()
+            && !seen_ids.insert(author_id.to_string())
+        {
+            problems.push(format!("duplicate author id {author_id:?}"));
+        }
+        let mut positions = HashSet::new();
+        for child in node.children() {
+            let position = tree.node(*child).and_then(Node::position_in_set);
+            if let Some(position) = position
+                && !positions.insert(position)
+            {
+                problems.push(format!("{id:?} has two children at position {position}"));
+            }
+        }
+    }
+    problems
+}
+
 /// A value that can be rendered as the root of a headless accessibility test.
 ///
 /// Implemented for entities, type-erased views, and existing test window
@@ -254,5 +289,47 @@ impl Render for ElementHost {
         self.content
             .take()
             .unwrap_or_else(|| gpui::Empty.into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod lint_tests {
+    use super::*;
+    use gpui::accesskit::{Action, NodeId, TreeId, TreeInfo};
+
+    fn tree(nodes: Vec<(NodeId, Node)>) -> A11yTree {
+        A11yTree::new(TreeUpdate {
+            nodes,
+            tree: Some(TreeInfo::new(NodeId(1))),
+            tree_id: TreeId::ROOT,
+            focus: NodeId(1),
+        })
+    }
+
+    #[test]
+    fn lint_accepts_labeled_controls_and_flags_unlabeled_ones() {
+        let mut button = Node::new(Role::Button);
+        button.add_action(Action::Click);
+        button.set_label("Save");
+        assert!(a11y_lint(&tree(vec![(NodeId(1), button)])).is_empty());
+
+        let mut bare = Node::new(Role::Button);
+        bare.add_action(Action::Click);
+        let problems = a11y_lint(&tree(vec![(NodeId(1), bare)]));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn lint_flags_duplicate_ids_and_sibling_positions() {
+        let mut a = Node::new(Role::ListItem);
+        a.set_author_id("same");
+        a.set_position_in_set(1);
+        let mut b = Node::new(Role::ListItem);
+        b.set_author_id("same");
+        b.set_position_in_set(1);
+        let mut root = Node::new(Role::List);
+        root.set_children(vec![NodeId(2), NodeId(3)]);
+        let problems = a11y_lint(&tree(vec![(NodeId(1), root), (NodeId(2), a), (NodeId(3), b)]));
+        assert_eq!(problems.len(), 2, "{problems:?}");
     }
 }
