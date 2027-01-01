@@ -5,6 +5,7 @@ mod scroll_area;
 mod scroll_to_top;
 mod scrollbar;
 mod smooth_scroll;
+mod thumb;
 
 pub use notch::WheelNotch;
 pub use scroll_area::ScrollArea;

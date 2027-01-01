@@ -314,7 +314,11 @@ impl RenderOnce for Scrollbar {
             .absolute();
         root = match axis {
             Axis::Vertical => root.top_0().right_0().bottom(px(measure.corner)).w(px(hit)),
-            Axis::Horizontal => root.left_0().bottom_0().right(px(measure.corner)).h(px(hit)),
+            Axis::Horizontal => root
+                .left_0()
+                .bottom_0()
+                .right(px(measure.corner))
+                .h(px(hit)),
         };
         if !visible {
             return root;

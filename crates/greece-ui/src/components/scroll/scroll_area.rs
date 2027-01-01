@@ -211,12 +211,10 @@ impl RenderOnce for ScrollArea {
                 .read(cx)
                 .clone()
         });
-        let v_state = window.use_keyed_state((id.clone(), "v-state"), cx, |_, _| {
-            ScrollbarState::new()
-        });
-        let h_state = window.use_keyed_state((id.clone(), "h-state"), cx, |_, _| {
-            ScrollbarState::new()
-        });
+        let v_state =
+            window.use_keyed_state((id.clone(), "v-state"), cx, |_, _| ScrollbarState::new());
+        let h_state =
+            window.use_keyed_state((id.clone(), "h-state"), cx, |_, _| ScrollbarState::new());
         if let Some(smooth) = &smooth {
             smooth.tick(window, cx);
         }
@@ -330,10 +328,26 @@ impl RenderOnce for ScrollArea {
         root.style().refine(&style);
         let mut root = root.child(viewport.child(content.children(children)));
         if vertical {
-            root = root.child(bar(&id, &handle, Axis::Vertical, mode, both, &v_state, &smooth));
+            root = root.child(bar(
+                &id,
+                &handle,
+                Axis::Vertical,
+                mode,
+                both,
+                &v_state,
+                &smooth,
+            ));
         }
         if horizontal {
-            root = root.child(bar(&id, &handle, Axis::Horizontal, mode, both, &h_state, &smooth));
+            root = root.child(bar(
+                &id,
+                &handle,
+                Axis::Horizontal,
+                mode,
+                both,
+                &h_state,
+                &smooth,
+            ));
         }
         root
     }

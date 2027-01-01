@@ -32,15 +32,6 @@ impl Thumb {
         Some(Self { start, len })
     }
 
-    /// The scrolled distance that puts the thumb start at `start`.
-    pub(crate) fn scrolled_for(&self, start: f32, max: f32, track: f32) -> f32 {
-        let room = track - self.len;
-        if room <= 0.0 {
-            return 0.0;
-        }
-        (start / room).clamp(0.0, 1.0) * max
-    }
-
     /// Where a press at `pos` on the track lands: `-1` before the thumb,
     /// `1` after it, `0` on it.
     pub(crate) fn side(&self, pos: f32) -> i8 {
@@ -152,13 +143,6 @@ mod tests {
     }
 
     #[test]
-    fn drag_and_position_are_inverse() {
-        let thumb = Thumb::new(100.0, 300.0, 120.0, 100.0).unwrap();
-        let back = thumb.scrolled_for(thumb.start, 300.0, 100.0);
-        assert!((back - 120.0).abs() < 1e-2);
-    }
-
-    #[test]
     fn drag_is_clamped() {
         let thumb = Thumb::new(100.0, 300.0, 0.0, 100.0).unwrap();
         assert_eq!(drag_target(&thumb, 0.0, 10_000.0, 300.0, 100.0), 300.0);
@@ -175,7 +159,10 @@ mod tests {
 
     #[test]
     fn keys_map_and_clamp() {
-        assert_eq!(ScrollKey::vertical("pagedown"), Some(ScrollKey::PageForward));
+        assert_eq!(
+            ScrollKey::vertical("pagedown"),
+            Some(ScrollKey::PageForward)
+        );
         assert_eq!(ScrollKey::vertical("left"), None);
         assert_eq!(ScrollKey::horizontal("left"), Some(ScrollKey::LineBack));
         assert_eq!(ScrollKey::LineBack.target(5.0, 100.0, 300.0, 20.0), 0.0);

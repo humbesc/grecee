@@ -120,8 +120,12 @@ impl SmoothScroll {
             .map_or(1.0 / 60.0, |last| (now - last).as_secs_f32())
             .min(MAX_STEP_SECS);
         state.last_tick = Some(now);
-        state.x.follow_with(dt, settings.pace, settings.reduce_motion);
-        state.y.follow_with(dt, settings.pace, settings.reduce_motion);
+        state
+            .x
+            .follow_with(dt, settings.pace, settings.reduce_motion);
+        state
+            .y
+            .follow_with(dt, settings.pace, settings.reduce_motion);
         self.handle
             .set_offset(point(px(-state.x.value), px(-state.y.value)));
         if state.x.resting() && state.y.resting() {
