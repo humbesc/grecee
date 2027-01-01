@@ -61,7 +61,7 @@ fn overlays_are_announced() {
     }
     let tree = a11y_tree(window, &mut cx);
     for (role, label) in [
-        (Role::Menu, "greece-overlay-menu-label"),
+        (Role::Menu, "Menu"),
         (Role::MenuItem, "Open"),
         (Role::MenuItemCheckBox, "Wrap lines"),
         (Role::MenuItem, "Save"),
