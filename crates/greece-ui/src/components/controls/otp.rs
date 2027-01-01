@@ -18,11 +18,12 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, FocusHandle, Role, SharedString, Window, div, px};
+use gpui::{App, ElementId, Role, SharedString, Window, div, px};
+use greece_macros::Block;
 
 use super::input::clipboard_text;
+use crate::blocks::ControlData;
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -54,18 +55,15 @@ fn accept(current: &str, input: &str, len: usize, charset: Charset) -> String {
 }
 
 /// A controlled one-time-code input.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct OtpInput {
-    id: ElementId,
+    base: ControlData,
     value: SharedString,
     len: usize,
     charset: Charset,
     label: Option<Msg>,
-    aria_label: Option<Msg>,
-    disabled: bool,
     invalid: bool,
-    focus_handle: Option<FocusHandle>,
-    style: StateStyle,
     on_change: Option<CodeCallback>,
     on_complete: Option<CodeCallback>,
 }
@@ -73,17 +71,16 @@ pub struct OtpInput {
 impl OtpInput {
     /// Creates an input of `len` slots showing `value`. Digits only by default.
     pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>, len: usize) -> Self {
+        let mut base = ControlData::new(id, Role::TextInput);
+        // The slots draw the focus mark; the row itself has no ring.
+        base.ring = false;
         Self {
-            id: id.into(),
+            base,
             value: value.into(),
             len: len.max(1),
             charset: Charset::default(),
             label: None,
-            aria_label: None,
-            disabled: false,
             invalid: false,
-            focus_handle: None,
-            style: StateStyle::new(),
             on_change: None,
             on_complete: None,
         }
@@ -106,8 +103,6 @@ impl OtpInput {
         self.invalid = invalid;
         self
     }
-
-    props!();
 
     /// Reports the next code after every edit.
     pub fn on_change(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
@@ -148,7 +143,7 @@ impl OtpInput {
                     .bg(theme.surface_hover)
                     .text_color(theme.text_disabled),
             )
-            .overlay(&self.style)
+            .overlay(&self.base.states)
     }
 }
 
@@ -180,18 +175,21 @@ fn next_code(
 }
 
 impl RenderOnce for OtpInput {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
-        let own_focus =
-            window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle());
+        let own_focus = window.use_keyed_state((self.base.id.clone(), "focus"), cx, |_, cx| {
+            cx.focus_handle()
+        });
         let focus = self
-            .focus_handle
+            .base
+            .focus
             .clone()
             .unwrap_or_else(|| own_focus.read(cx).clone());
-        let focused = focus.is_focused(window) && !self.disabled;
+        let focused = focus.is_focused(window) && !self.base.disabled;
         let name = self
-            .aria_label
+            .base
+            .name
             .clone()
             .or(self.label.clone())
             .unwrap_or_else(|| Msg::key("greece-otp-label"))
@@ -203,20 +201,18 @@ impl RenderOnce for OtpInput {
 
         let slot_style = self.slot_style(&theme);
 
-        let mut root = interactive(
-            div().flex().flex_row().gap(px(metrics.spacing_2)),
-            Interaction {
-                id: self.id.clone(),
-                role: Role::TextInput,
-                label: name,
-                disabled: self.disabled,
-                focus: Some(focus),
-                focusable: true,
-            },
-        )
-        .aria_value(self.value.clone());
+        self.base.focus = Some(focus);
+        self.base.name = Some(name.into());
+        let mut root = self
+            .base
+            .wire(
+                div().flex().flex_row().gap(px(metrics.spacing_2)),
+                window,
+                cx,
+            )
+            .aria_value(self.value.clone());
 
-        if !self.disabled
+        if !self.base.disabled
             && let Some(on_change) = self.on_change.clone()
         {
             let on_complete = self.on_complete.clone();
@@ -237,11 +233,11 @@ impl RenderOnce for OtpInput {
         }
 
         let slot_size = px(metrics.control_height_lg);
-        let focus_color = theme.border_focused;
+        let focus_color = theme.focus_ring;
         root.children((0..len).map(|index| {
             let shown = chars.get(index).map(char::to_string).unwrap_or_default();
             let slot = div()
-                .id(SharedString::from(format!("{}-slot-{index}", self.id)))
+                .id(SharedString::from(format!("{}-slot-{index}", self.base.id)))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -250,7 +246,7 @@ impl RenderOnce for OtpInput {
                     this.border_color(focus_color)
                 })
                 .child(shown);
-            apply_state_style(slot, &slot_style, self.disabled)
+            apply_state_style(slot, &slot_style, self.base.disabled)
         }))
     }
 }
@@ -274,8 +270,8 @@ mod tests {
 
 impl super::form::FieldControl for OtpInput {
     fn named_by_field(mut self, label: Msg) -> Self {
-        if self.aria_label.is_none() {
-            self.aria_label = Some(label);
+        if self.base.name.is_none() {
+            self.base.name = Some(label);
         }
         self
     }
