@@ -9,37 +9,6 @@ use gpui::{Bounds, Pixels, Point};
 /// How long a pause ends a type-to-search word.
 const TYPEAHEAD_RESET: Duration = Duration::from_millis(900);
 
-/// The next pickable index after `from`, wrapping. `None` when nothing is pickable.
-pub(super) fn step(pickable: &[bool], from: Option<usize>, forward: bool) -> Option<usize> {
-    let n = pickable.len();
-    if n == 0 {
-        return None;
-    }
-    let start = match (from, forward) {
-        (Some(i), _) => i,
-        (None, true) => n - 1,
-        (None, false) => 0,
-    };
-    (1..=n)
-        .map(|k| {
-            if forward {
-                (start + k) % n
-            } else {
-                (start + n - (k % n)) % n
-            }
-        })
-        .find(|&i| pickable[i])
-}
-
-/// The first or last pickable index.
-pub(super) fn edge(pickable: &[bool], last: bool) -> Option<usize> {
-    if last {
-        pickable.iter().rposition(|&p| p)
-    } else {
-        pickable.iter().position(|&p| p)
-    }
-}
-
 /// The pickable index whose label starts with `typed`, ignoring case. One
 /// letter searches after `from`, so repeating it cycles. A longer word
 /// searches from `from`, so it keeps the current row when it still matches.
@@ -92,23 +61,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn step_skips_disabled_and_wraps() {
-        let p = [true, false, true, true];
-        assert_eq!(step(&p, None, true), Some(0));
-        assert_eq!(step(&p, None, false), Some(3));
-        assert_eq!(step(&p, Some(0), true), Some(2));
-        assert_eq!(step(&p, Some(3), true), Some(0));
-        assert_eq!(step(&p, Some(0), false), Some(3));
-        assert_eq!(step(&p, Some(2), false), Some(0));
-    }
-
-    #[test]
-    fn step_with_nothing_pickable_stays_none() {
-        assert_eq!(step(&[false, false], Some(0), true), None);
-        assert_eq!(step(&[], None, true), None);
-    }
-
-    #[test]
     fn row_under_finds_the_pickable_row_holding_the_pointer() {
         use gpui::{point, px, size};
         let b = |y: f32| Some(Bounds::new(point(px(0.), px(y)), size(px(100.), px(20.))));
@@ -124,13 +76,6 @@ mod tests {
             Some(3)
         );
         assert_eq!(row_under(&bounds, &pickable, point(px(500.), px(5.))), None);
-    }
-
-    #[test]
-    fn edges_find_first_and_last() {
-        let p = [false, true, true, false];
-        assert_eq!(edge(&p, false), Some(1));
-        assert_eq!(edge(&p, true), Some(2));
     }
 
     #[test]
