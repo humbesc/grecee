@@ -96,24 +96,6 @@ impl ChosenMark {
     }
 }
 
-/// Click, expanded and tooltip on an already wired element. Shared with `Row`.
-pub(super) fn press_tail(press: &mut PressData, mut element: Stateful<Div>) -> AnyElement {
-    if let Some(open) = press.expanded {
-        element = element.aria_expanded(open);
-    }
-    if !press.control.disabled
-        && let Some(on_click) = press.on_click.take()
-    {
-        element = element.on_click(move |event, window, cx| on_click(event, window, cx));
-    }
-    match press.tooltip.as_ref().map(Msg::resolve) {
-        Some(text) => Tooltip::with_id(press.control.child_id("tip"), text)
-            .child(element)
-            .into_any_element(),
-        None => element.into_any_element(),
-    }
-}
-
 /// Data of a required-state control.
 pub struct ChosenData {
     /// The pressable level.
@@ -159,20 +141,12 @@ impl ChosenData {
 
     /// The wired root: `ControlData::wire`, the state attribute, position in
     /// set, click and tooltip. The caller adds the mark and label to `base`.
-    ///
-    /// shortcut: repeats the tail of `PressData::root` (`press_tail`) because
-    /// the attribute must land before the tooltip wrapper; fold into it with a
-    /// decorate hook when `pressable.rs` is free.
     pub fn root(&mut self, base: Div, window: &mut Window, cx: &mut App) -> AnyElement {
         let control = &mut self.press.control;
         if control.name.is_none() {
             control.name = self.press.tooltip.clone();
         }
         debug_assert!(control.name.is_some(), "chosen control `{}` has no spoken name", control.id);
-        let mut element = self.mark.wire(control.wire(base, window, cx));
-        if let Some((index, of)) = self.position {
-            element = element.aria_position_in_set(index).aria_size_of_set(of);
-        }
         if let Some(on_change) = self.on_change.take() {
             let next = self.mark.state.next();
             let before = self.press.on_click.take();
@@ -183,7 +157,14 @@ impl ChosenData {
                 on_change(next, window, cx);
             }));
         }
-        press_tail(&mut self.press, element)
+        let (mark, position) = (&self.mark, self.position);
+        self.press.root_with(base, window, cx, |element, _| {
+            let element = mark.wire(element);
+            match position {
+                Some((index, of)) => element.aria_position_in_set(index).aria_size_of_set(of),
+                None => element,
+            }
+        })
     }
 }
 
