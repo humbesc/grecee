@@ -7,7 +7,7 @@ mod scroll_anchor;
 mod virtual_list;
 
 pub use carousel::Carousel;
-pub use edge_fade::EdgeFade;
+pub use edge_fade::{EdgeFade, FadeEdge};
 pub use lazy::Lazy;
 pub use scroll_anchor::ScrollAnchor;
-pub use virtual_list::VirtualList;
+pub use virtual_list::{VirtualList, VirtualListState};
