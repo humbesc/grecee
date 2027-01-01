@@ -977,6 +977,20 @@ fn client_title_bar_controls_stay_above_top_resize_handles(cx: &mut TestAppConte
         "the test point must overlap the resize corner"
     );
 
+    // The buttons leave the outer 6px of the window free, so the outer L of
+    // the corner handle still resizes.
+    let viewport = visual.update(|window, _| window.viewport_size());
+    assert_eq!(close.top(), px(6.0));
+    assert_eq!(close.right(), viewport.width - px(6.0));
+    for outer in [
+        gpui::point(viewport.width - px(2.0), px(2.0)),
+        gpui::point(viewport.width - px(2.0), px(10.0)),
+        gpui::point(viewport.width - px(10.0), px(2.0)),
+    ] {
+        assert!(corner.contains(&outer));
+        assert!(!close.contains(&outer), "{outer:?} must stay resizable");
+    }
+
     visual.simulate_click(click, Modifiers::none());
     cx.run_until_parked();
     assert!(

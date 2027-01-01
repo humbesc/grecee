@@ -5,6 +5,7 @@ use gpui::{
 };
 use greece_ui::{Container, ThemeContextExt};
 
+use crate::app::resize::window_controls_inset;
 use crate::shell::TitleBarOptions;
 
 pub(super) const TITLE_BAR_CONTROL_WIDTH: Pixels = px(44.0);
@@ -123,6 +124,7 @@ pub(super) fn client_title_bar(
     content: TitleBarContent,
     options: TitleBarOptions,
     controls: WindowControls,
+    decorations: Decorations,
     cx: &GpuiApp,
 ) -> impl IntoElement {
     let theme = cx.theme();
@@ -181,12 +183,9 @@ pub(super) fn client_title_bar(
     // The OS-style window buttons are drawn by `controls_only_overlay`, above
     // the resize handles. Reserve their space here.
     if !options.integrated_controls {
-        bar = bar.child(
-            div()
-                .flex_none()
-                .h_full()
-                .w(TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count()),
-        );
+        bar = bar.child(div().flex_none().h_full().w(TITLE_BAR_CONTROL_WIDTH
+            * available_window_buttons(controls).count()
+            + window_controls_inset(decorations).1));
     }
 
     // Keeps the debug selector intact since Container does not implement InteractiveElement
@@ -203,18 +202,20 @@ pub(super) fn client_title_bar(
 pub(super) fn controls_only_overlay(
     options: TitleBarOptions,
     controls: WindowControls,
+    decorations: Decorations,
     cx: &GpuiApp,
 ) -> impl IntoElement {
     let theme = cx.theme();
+    let (top_inset, right_inset) = window_controls_inset(decorations);
     let width = TITLE_BAR_CONTROL_WIDTH * available_window_buttons(controls).count();
 
     div()
         .debug_selector(|| "greece-controls-only".to_string())
         .absolute()
-        .top_0()
-        .right_0()
+        .top(top_inset)
+        .right(right_inset)
         .w(width)
-        .h(client_title_bar_height(options))
+        .h(client_title_bar_height(options) - top_inset)
         .flex()
         .flex_row()
         .items_center()

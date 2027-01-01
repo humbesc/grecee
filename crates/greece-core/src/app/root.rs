@@ -334,6 +334,7 @@ impl Render for Root {
                 custom_title_bar,
                 title_bar_options,
                 window.window_controls(),
+                decorations,
                 cx,
             ));
         }
@@ -376,6 +377,7 @@ impl Render for Root {
             root = root.child(controls_only_overlay(
                 title_bar_options,
                 window.window_controls(),
+                decorations,
                 cx,
             ));
         }

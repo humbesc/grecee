@@ -16,6 +16,25 @@ const CLIENT_RESIZE_EDGES: [ResizeEdge; 8] = [
     ResizeEdge::Left,
     ResizeEdge::TopLeft,
 ];
+/// Gap kept between the window buttons and the window edge so the edge
+/// handles (and the outer L of the corner handles) stay reachable.
+///
+/// Returns `(top, right)`; an edge that is tiled or server-decorated has no
+/// handle and needs no gap.
+pub(super) fn window_controls_inset(decorations: Decorations) -> (Pixels, Pixels) {
+    let top = if resize_edge_enabled(decorations, ResizeEdge::Top) {
+        RESIZE_EDGE_SIZE
+    } else {
+        px(0.0)
+    };
+    let right = if resize_edge_enabled(decorations, ResizeEdge::Right) {
+        RESIZE_EDGE_SIZE
+    } else {
+        px(0.0)
+    };
+    (top, right)
+}
+
 pub(super) fn client_resize_edges(decorations: Decorations) -> impl Iterator<Item = ResizeEdge> {
     CLIENT_RESIZE_EDGES
         .into_iter()
