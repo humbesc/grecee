@@ -34,7 +34,7 @@ use gpui::{
 
 use super::smooth_scroll::SmoothScroll;
 use super::thumb::{Thumb, drag_target};
-use crate::motion::{MotionSettings, Sprung};
+use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -72,24 +72,23 @@ struct DragStart {
 /// Fade, hover and drag state of one scrollbar. Owned by an entity so it
 /// survives frames; the [`Scrollbar`] view holds no state.
 pub(crate) struct ScrollbarState {
-    opacity: Sprung,
+    opacity: Settling,
     hovered: bool,
     drag: Option<DragStart>,
     last_scrolled: f32,
     active_since: Option<Instant>,
-    last_tick: Option<Instant>,
+    clock: FrameClock,
 }
 
 impl ScrollbarState {
     pub(crate) fn new() -> Self {
-        // TODO(springs): use the shared fade spring from agent 3.
         Self {
-            opacity: Sprung::new(0.0, 0.0),
+            opacity: Springs::gentle(0.0),
             hovered: false,
             drag: None,
             last_scrolled: 0.0,
             active_since: None,
-            last_tick: None,
+            clock: FrameClock::new(),
         }
     }
 
@@ -120,18 +119,9 @@ impl ScrollbarState {
             ScrollbarMode::Auto => self.hovered || self.drag.is_some() || lingering,
         };
         self.opacity.set_target(if shown { 1.0 } else { 0.0 });
-        let dt = self
-            .last_tick
-            .map_or(1.0 / 60.0, |last| now.duration_since(last).as_secs_f32())
-            .min(0.05);
-        self.last_tick = Some(now);
-        self.opacity
-            .follow_with(dt, motion.pace, motion.reduce_motion);
+        self.opacity.advance(self.clock.tick(now), &motion);
         let again = lingering || !self.opacity.resting();
-        if !again {
-            self.last_tick = None;
-        }
-        (self.opacity.value.clamp(0.0, 1.0), again)
+        (self.opacity.value().clamp(0.0, 1.0), again)
     }
 }
 
@@ -451,7 +441,7 @@ mod tests {
         let (_, again) = state.tick(ScrollbarMode::Auto, 40.0, calm);
         assert!(again, "a scroll keeps frames coming");
         state.active_since = Some(Instant::now() - LINGER * 2);
-        state.opacity = Sprung::new(1.0, 1.0);
+        state.opacity = Springs::gentle(1.0);
         let (_, again) = state.tick(ScrollbarMode::Auto, 40.0, calm);
         assert!(again, "fading out needs frames");
     }

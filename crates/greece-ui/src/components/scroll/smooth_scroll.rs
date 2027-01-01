@@ -47,7 +47,7 @@ pub struct SmoothScroll {
 impl SmoothScroll {
     /// Creates a glide over `handle`.
     pub fn new(handle: &ScrollHandle) -> Self {
-        // TODO(springs): take the tuned scroll spring from agent 3 when it lands.
+        // Springs has no position preset (only unit-range value springs), so the glide keeps the default Sprung.
         Self {
             handle: handle.clone(),
             state: Rc::new(RefCell::new(State {
