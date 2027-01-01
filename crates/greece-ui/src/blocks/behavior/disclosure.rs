@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use gpui::{App, ElementId, Entity, FocusHandle, Window};
 
+use super::delay::Delay;
 use crate::blocks::state::{Scope, Slot};
 
 /// Called with the new open value.
@@ -19,7 +20,7 @@ pub struct Disclosure {
     /// `Some` means controlled by the caller.
     pub open: Option<bool>,
     pub default_open: bool,
-    // TODO(B6): apply these with the `Delay` block once components adopt it (phase 3).
+    /// Wait before an open or close request applies; zero applies at once.
     pub open_delay: Duration,
     pub close_delay: Duration,
     pub return_focus: bool,
@@ -34,11 +35,13 @@ pub struct DisclosureState {
     /// Whether the first frame was controlled; a flip is a bug.
     controlled: bool,
     return_to: Option<FocusHandle>,
+    /// A newer request voids a pending delayed one.
+    delay: Delay,
 }
 
 impl DisclosureState {
     fn new(open: bool, controlled: bool) -> Self {
-        Self { open, generation: u32::from(open), controlled, return_to: None }
+        Self { open, generation: u32::from(open), controlled, return_to: None, delay: Delay::default() }
     }
 
     /// Sets `open`; returns whether it changed. A closed to open change bumps the generation.
@@ -76,6 +79,8 @@ impl Disclosure {
             controlled,
             return_focus: self.return_focus,
             on_change: self.on_change.clone(),
+            open_delay: self.open_delay,
+            close_delay: self.close_delay,
         }
     }
 }
@@ -87,6 +92,8 @@ pub struct DisclosureHandle {
     controlled: bool,
     return_focus: bool,
     on_change: Option<OpenChange>,
+    open_delay: Duration,
+    close_delay: Duration,
 }
 
 impl DisclosureHandle {
@@ -122,13 +129,26 @@ impl DisclosureHandle {
     /// Gives focus back to what `remember_focus` saved. Call when closing.
     pub fn restore_focus(&self, window: &mut Window, cx: &mut App) {
         if let Some(handle) = self.state.update(cx, |s, _| s.return_to.take()) {
-            window.focus(&handle);
+            window.focus(&handle, cx);
+        }
+    }
+
+    /// Applies after the open or close delay. A newer request voids a pending one.
+    fn request(&self, open: bool, cx: &mut App) {
+        let wait = if open { self.open_delay } else { self.close_delay };
+        let delay = self.state.read(cx).delay.clone();
+        if wait.is_zero() {
+            delay.cancel();
+            self.apply(open, cx);
+        } else {
+            let this = self.clone();
+            delay.start(wait, cx, move |cx| this.apply(open, cx));
         }
     }
 
     /// Controlled: only reports the request, the caller owns the value.
     /// Keyed: applies it, refreshes the owner view, then reports.
-    fn request(&self, open: bool, cx: &mut App) {
+    fn apply(&self, open: bool, cx: &mut App) {
         let changed = if self.controlled {
             self.state.read(cx).open != open
         } else {
@@ -150,7 +170,7 @@ impl DisclosureHandle {
 mod tests {
     use std::cell::RefCell;
 
-    use gpui::TestAppContext;
+    use gpui::{AppContext as _, TestAppContext};
 
     use super::*;
 
@@ -164,6 +184,8 @@ mod tests {
                 controlled,
                 return_focus: d.return_focus,
                 on_change: d.on_change.clone(),
+                open_delay: d.open_delay,
+                close_delay: d.close_delay,
             }
         })
     }
