@@ -7,7 +7,7 @@ use gpui::{Context, Render, Role, TestAppContext, VisualTestContext, Window, div
 use greece_ui::blocks::prelude::*;
 use greece_ui::theme::ThemeContextExt as _;
 use greece_ui::surface::ResizeHandleStyle;
-use greece_ui::{A11yTree, Msg, SidePanel, a11y_tree_for_element};
+use greece_ui::{A11yTree, Msg, SidePanel};
 
 const LABEL: &str = "Grip";
 
@@ -55,7 +55,8 @@ fn size(visual: &mut VisualTestContext) -> (f64, f64) {
         .find_by_role_and_label(Role::Splitter, LABEL)
         .and_then(|n| n.bounds())
         .unwrap_or_else(|| panic!("splitter bounds:\n{}", t.summary()));
-    (b.x1 - b.x0, b.y1 - b.y0)
+    let scale = f64::from(visual.update(|window, _| window.scale_factor()));
+    ((b.x1 - b.x0) / scale, (b.y1 - b.y0) / scale)
 }
 
 fn focused_is_grip(visual: &mut VisualTestContext) -> bool {
@@ -121,10 +122,22 @@ fn tab_reaches_the_grip_by_default_and_not_when_opted_out() {
 fn side_panel_grip_is_unchanged() {
     let mut app = TestAppContext::single();
     let want = app.update(|cx| cx.theme().metrics.scrollbar_hit_width);
-    let t = a11y_tree_for_element(SidePanel::new("panel", px(200.0)), &mut app);
+    let (_, cx) = app.add_window_view(|_, _| PanelHost);
+    let mut v = cx.clone();
+    settle(&mut v);
+    let t = tree(&mut v);
+    let scale = f64::from(v.update(|window, _| window.scale_factor()));
     let b = t
         .find_by_role(Role::Splitter)
         .and_then(|n| n.bounds())
         .unwrap_or_else(|| panic!("panel grip:\n{}", t.summary()));
-    assert_eq!(b.x1 - b.x0, f64::from(want));
+    assert_eq!((b.x1 - b.x0) / scale, f64::from(want));
+}
+
+struct PanelHost;
+
+impl Render for PanelHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().flex().w(px(600.0)).h(px(400.0)).child(SidePanel::new("panel", px(200.0)))
+    }
 }
