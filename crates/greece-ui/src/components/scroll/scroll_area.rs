@@ -221,25 +221,47 @@ fn key_handler(
     }
 }
 
-/// Stops a wheel event at this area when this area can scroll, so a parent
+/// Whether this area takes a wheel event with delta `(dx, dy)`: it can scroll
+/// on an axis the event moves along. A horizontal-only area also takes a
+/// vertical delta, as the wheel handler maps it to sideways.
+fn takes_wheel(
+    dx: Pixels,
+    dy: Pixels,
+    max: Point<Pixels>,
+    vertical: bool,
+    horizontal: bool,
+) -> bool {
+    let zero = Pixels::ZERO;
+    let sideways = if vertical {
+        dx
+    } else if dx != zero {
+        dx
+    } else {
+        dy
+    };
+    (vertical && dy != zero && max.y > zero) || (horizontal && sideways != zero && max.x > zero)
+}
+
+/// Stops a wheel event at this area when this area takes it, so a parent
 /// scroll area never moves while the pointer is over this one. This holds at
 /// the edge too: reaching the end of a child does not hand the wheel to the
-/// parent (no scroll chaining). An area with nothing to scroll on its axes
-/// lets the event pass.
+/// parent (no scroll chaining). An event along an axis this area cannot
+/// scroll (a sideways swipe over a vertical-only area) passes on, so a
+/// `Swipe` around the area still sees it.
 fn consume_wheel(
     handle: ScrollHandle,
     last: Rc<Cell<Point<Pixels>>>,
     vertical: bool,
     horizontal: bool,
 ) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
-    move |_event, _window, cx| {
+    move |event, window, cx| {
         let now = handle.offset();
         let moved = now != last.get();
         last.set(now);
-        let max = handle.max_offset();
-        let can_scroll = (vertical && max.y > Pixels::ZERO)
-            || (horizontal && max.x > Pixels::ZERO);
-        if moved || can_scroll {
+        let delta = event
+            .delta
+            .pixel_delta(window.line_height(), window.viewport_size());
+        if moved || takes_wheel(delta.x, delta.y, handle.max_offset(), vertical, horizontal) {
             cx.stop_propagation();
         }
     }
@@ -422,8 +444,11 @@ fn viewport_frame(
     .track_scroll(handle)
 }
 
-fn horizontal_scroll<E: gpui::StatefulInteractiveElement>(element: E) -> E {
-    element.overflow_x_scroll()
+/// Horizontal overflow. The viewport is a flex row so the content box
+/// (`flex_none`) takes its full content width: in a block parent it would be
+/// stretched to the viewport and the handle would see nothing to scroll.
+fn horizontal_scroll<E: gpui::StatefulInteractiveElement + Styled>(element: E) -> E {
+    element.flex().overflow_x_scroll()
 }
 
 fn bar(
@@ -459,6 +484,25 @@ mod tests {
         let handle = ScrollHandle::new();
         assert!(key_target("left", &handle, true, false, 20.0).is_none());
         assert!(key_target("down", &handle, false, true, 20.0).is_none());
+    }
+
+    #[test]
+    fn a_vertical_area_lets_a_sideways_swipe_pass() {
+        let max = gpui::point(px(0.0), px(300.0));
+        assert!(!takes_wheel(px(40.0), px(0.0), max, true, false));
+        assert!(takes_wheel(px(40.0), px(10.0), max, true, false));
+        assert!(takes_wheel(px(0.0), px(-5.0), max, true, false));
+        // Nothing to scroll: nothing is taken.
+        assert!(!takes_wheel(
+            px(0.0),
+            px(-5.0),
+            gpui::point(px(0.0), px(0.0)),
+            true,
+            false
+        ));
+        // A horizontal-only area maps a vertical wheel to sideways.
+        let wide = gpui::point(px(300.0), px(0.0));
+        assert!(takes_wheel(px(0.0), px(-5.0), wide, false, true));
     }
 
     #[test]
