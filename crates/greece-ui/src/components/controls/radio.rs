@@ -29,7 +29,6 @@ use gpui::{
     App, ElementId, FocusHandle, KeyDownEvent, Modifiers, Role, StyleRefinement, Window, div, px,
 };
 
-use unic_langid::CharacterDirection;
 
 use super::toggle::Toggle;
 use crate::Block;
@@ -210,14 +209,6 @@ impl RadioGroup {
     }
 }
 
-/// The text direction of the first requested locale.
-fn locale_dir() -> TextDir {
-    match crate::i18n::locale_chain().first() {
-        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
-        _ => TextDir::Ltr,
-    }
-}
-
 impl RenderOnce for RadioGroup {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let spacing = cx.theme().metrics.spacing_2;
@@ -281,7 +272,7 @@ impl RenderOnce for RadioGroup {
                     Modifiers::default(),
                     Some(current),
                     &enabled,
-                    locale_dir(),
+                    TextDir::locale(),
                 );
                 if let Some(next) = next.filter(|&n| n != current) {
                     window.focus(&handles[next], cx);

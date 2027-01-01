@@ -34,10 +34,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use unic_langid::CharacterDirection;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Role, SharedString, Stateful,
-    Window,
+    StyleRefinement, Window,
     div, list, px,
 };
 
@@ -45,7 +44,8 @@ use super::column::{Align, ColumnSpec, SortState, min_total};
 use super::delegate::TableDelegate;
 use super::selection::{ClickKeys, Grid, Selection, SelectionMode, TableKey, click, step};
 use crate::a11y::{compound_accessibility_id, compound_id};
-use crate::blocks::RowTint;
+use crate::blocks::prelude::*;
+use crate::components::style::StateStyle;
 use crate::blocks::behavior::{Axis, Edge, Roving, RovingMode, TextDir};
 use crate::components::feedback::EmptyState;
 use crate::components::list::{EdgeFade, FadeEdge, VirtualListState};
@@ -216,14 +216,6 @@ fn cell_box(column: &ColumnSpec, theme: &Theme) -> Div {
     }
 }
 
-/// The text direction of the first requested locale.
-fn locale_dir() -> TextDir {
-    match crate::i18n::locale_chain().first() {
-        Some(l) if l.character_direction() == CharacterDirection::RTL => TextDir::Rtl,
-        _ => TextDir::Ltr,
-    }
-}
-
 /// Id prefixes built once per render, so a row only clones a `SharedString`.
 struct Ids {
     head: SharedString,
@@ -337,31 +329,31 @@ impl Shared {
         let bg = if selected { theme.selection } else { gpui::transparent_black() };
         let edge = if at_cursor { theme.table_active_border } else { gpui::transparent_black() };
         let this = self.clone();
-        let mut row = div()
-            .flex()
-            .w_full()
-            .h(px(m.row_height_md))
-            .items_center()
-            .bg(bg)
-            .border_l(px(m.focus_ring_width))
-            .border_color(edge)
-            .text_size(px(m.font_size_md))
-            .children(cells)
-            .id(compound_id(self.ids.row.clone(), stable.clone()))
-            .accessibility_id(compound_accessibility_id(self.ids.row.clone(), stable))
-            .role(Role::Row)
-            .aria_row_index(ix + 2)
-            .aria_position_in_set(ix + 1)
-            .aria_size_of_set(count)
-            .on_click(move |event, window, cx| this.clicked(ix, event, window, cx));
-        row = RowTint::apply(row, &theme, false);
+        let mut control = ControlData::new(compound_id(self.ids.row.clone(), stable), Role::Row);
+        control.tab_stop = crate::blocks::levels::TabStop::Skip;
+        control.ring = false;
+        control.frame.layer = Layer::Clear;
+        control.states = StateStyle::new().default(
+            StyleRefinement::default()
+                .w_full()
+                .h(px(m.row_height_md))
+                .bg(bg)
+                .border_l(px(m.focus_ring_width))
+                .border_color(edge)
+                .text_size(px(m.font_size_md)),
+        );
+        let label = self.delegate.row_label(ix);
+        let mut data = RowData::new(control, label.clone().unwrap_or_default());
+        data.press.control.name = label.map(Msg::literal);
+        data.cells = Some(cells);
+        data.position = Some((ix + 1, count));
+        data.press.on_click = Some(Rc::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+            this.clicked(ix, event, window, cx)
+        }));
         if self.mode != SelectionMode::None {
-            row = row.aria_selected(selected);
+            data.mark = Some(ChosenMark { state: Tri::from(selected), semantics: Semantics::Select });
         }
-        if let Some(label) = self.delegate.row_label(ix) {
-            row = row.aria_label(label);
-        }
-        row.into_any_element()
+        data.root(window, cx).into_any_element()
     }
 
     fn clicked(&self, ix: usize, event: &ClickEvent, window: &mut Window, cx: &mut App) {
@@ -399,7 +391,7 @@ impl Shared {
             follow: self.mode == SelectionMode::Single,
             typeahead: false,
         };
-        let moved = roving.on_key(event, self.state.cursor(), &vec![true; count], locale_dir());
+        let moved = roving.on_key(event, self.state.cursor(), &vec![true; count], TextDir::locale());
         let Some(key) = moved
             .map(TableKey::Move)
             .or_else(|| TableKey::parse(&event.keystroke.key, modifiers, modifiers.secondary(cx)))
