@@ -58,7 +58,11 @@ pub fn drop_place(fraction: f32, allow_into: bool) -> DropPlace {
 }
 
 /// The place for a pointer at `position` over `bounds`, or `None` outside.
-fn place_at(bounds: Bounds<Pixels>, position: Point<Pixels>, allow_into: bool) -> Option<DropPlace> {
+fn place_at(
+    bounds: Bounds<Pixels>,
+    position: Point<Pixels>,
+    allow_into: bool,
+) -> Option<DropPlace> {
     if !bounds.contains(&position) || bounds.size.height <= px(0.0) {
         return None;
     }
@@ -278,9 +282,12 @@ impl<T: 'static> DropTarget<T> {
 
 impl<T: 'static> RenderOnce for DropTarget<T> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state((self.id.clone(), "drop-place"), cx, |_, _| {
-            None::<DropPlace>
-        });
+        let state =
+            window.use_keyed_state(
+                (self.id.clone(), "drop-place"),
+                cx,
+                |_, _| None::<DropPlace>,
+            );
         if !cx.has_active_drag() && state.read(cx).is_some() {
             state.update(cx, |s, _| *s = None);
         }
@@ -313,7 +320,11 @@ impl<T: 'static> RenderOnce for DropTarget<T> {
             })
             .on_drop::<T>(move |value, window, cx| {
                 let place = drop_state.update(cx, |s, _| s.take());
-                let fallback = if allow_into { DropPlace::Into } else { DropPlace::Below };
+                let fallback = if allow_into {
+                    DropPlace::Into
+                } else {
+                    DropPlace::Below
+                };
                 if let Some(handler) = &on_drop {
                     handler(value, place.unwrap_or(fallback), window, cx);
                 }
@@ -364,8 +375,14 @@ mod tests {
     fn outside_the_bounds_there_is_no_place() {
         let b = Bounds::new(point(px(10.0), px(10.0)), size(px(100.0), px(40.0)));
         assert_eq!(place_at(b, point(px(5.0), px(20.0)), false), None);
-        assert_eq!(place_at(b, point(px(50.0), px(12.0)), false), Some(DropPlace::Above));
-        assert_eq!(place_at(b, point(px(50.0), px(48.0)), false), Some(DropPlace::Below));
+        assert_eq!(
+            place_at(b, point(px(50.0), px(12.0)), false),
+            Some(DropPlace::Above)
+        );
+        assert_eq!(
+            place_at(b, point(px(50.0), px(48.0)), false),
+            Some(DropPlace::Below)
+        );
         let empty = Bounds::new(point(px(0.0), px(0.0)), size(px(10.0), px(0.0)));
         assert_eq!(place_at(empty, point(px(1.0), px(0.0)), false), None);
     }

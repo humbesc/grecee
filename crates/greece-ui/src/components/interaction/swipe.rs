@@ -152,8 +152,14 @@ mod tests {
 
     #[test]
     fn a_long_sideways_motion_is_a_swipe() {
-        assert_eq!(tracker(80.0, 10.0).classify(48.0), Some(SwipeDirection::Right));
-        assert_eq!(tracker(-80.0, -10.0).classify(48.0), Some(SwipeDirection::Left));
+        assert_eq!(
+            tracker(80.0, 10.0).classify(48.0),
+            Some(SwipeDirection::Right)
+        );
+        assert_eq!(
+            tracker(-80.0, -10.0).classify(48.0),
+            Some(SwipeDirection::Left)
+        );
     }
 
     #[test]

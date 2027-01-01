@@ -399,7 +399,12 @@ mod tests {
     #[test]
     fn row_at_finds_the_row_under_the_pointer() {
         let rows: Vec<_> = (0..3)
-            .map(|i| Bounds::new(point(px(0.0), px(i as f32 * 20.0)), size(px(100.0), px(20.0))))
+            .map(|i| {
+                Bounds::new(
+                    point(px(0.0), px(i as f32 * 20.0)),
+                    size(px(100.0), px(20.0)),
+                )
+            })
             .collect();
         assert_eq!(row_at(&rows, point(px(5.0), px(45.0))), Some(2));
         assert_eq!(row_at(&rows, point(px(150.0), px(5.0))), None);

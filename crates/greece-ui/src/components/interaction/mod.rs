@@ -6,7 +6,7 @@ mod long_press;
 mod swipe;
 mod window_controls;
 
-pub use drag::{DropPlace, DropTarget, Draggable, Ghost, Grip, drop_place};
+pub use drag::{Draggable, DropPlace, DropTarget, Ghost, Grip, drop_place};
 pub use format::Clock;
 pub use long_press::{LONG_PRESS_DURATION, LONG_PRESS_SLOP, LongPress, PressTracker, row_at};
 pub use swipe::{Swipe, SwipeDirection, SwipeTracker};
