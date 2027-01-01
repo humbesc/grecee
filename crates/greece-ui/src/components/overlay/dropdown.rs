@@ -1,9 +1,9 @@
 //! A select: a trigger that shows the chosen option and a menu of options.
 //!
-//! Responsibility: hold the open flag and the trigger, and turn a list of
-//! option labels into a [`Menu`] inside a [`Popover`]. The chosen index stays
-//! with the caller (controlled); floating and row navigation are the business
-//! of `Popover` and `Menu`.
+//! Responsibility: hold the trigger, and turn a list of option labels into a
+//! [`Menu`] hosted by the `Overlay` level (open state, dismissal, floating and
+//! focus return). The chosen index stays with the caller (controlled); row
+//! navigation is the business of `Menu`.
 //!
 //! Layer: the trigger sits on whatever surface holds it; the list is on the
 //! `popover` layer. States: default, hover, pressed, focus-visible, disabled,
@@ -28,13 +28,17 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ElementId, Entity, FocusHandle, KeyDownEvent, Pixels, Role, SharedString,
-    StyleRefinement, Window, div, px,
+    App, ElementId, FocusHandle, KeyDownEvent, Pixels, Role, SharedString, StyleRefinement,
+    Window, div, px,
 };
 use greece_macros::Block;
 
-use super::{Menu, MenuItem, Placement, Popover};
-use crate::blocks::ControlData;
+use super::{Menu, MenuItem, Placement};
+use crate::blocks::{
+    ControlData, DisclosureHandle, FocusClaim, Layer, Overlay, OverlayData, Scope, Slot,
+    Transitions,
+};
+use crate::surface::Glass as _;
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -64,15 +68,16 @@ enum Look {
 /// A controlled select.
 #[derive(IntoElement, Block)]
 #[block(level = Control)]
+#[block(level = Overlay, field = overlay)]
 pub struct Dropdown {
     base: ControlData,
+    overlay: OverlayData,
     selected: Option<usize>,
     options: Vec<DropdownOption>,
     placeholder: Msg,
     label: Option<Msg>,
     caption: Option<Msg>,
     look: Look,
-    placement: Placement,
     on_change: Option<OnPick>,
     close_on_leave: bool,
     max_width: Option<Pixels>,
@@ -81,15 +86,21 @@ pub struct Dropdown {
 impl Dropdown {
     /// Creates an empty select. `selected` is the index of the chosen option.
     pub fn new(id: impl Into<ElementId>, selected: Option<usize>) -> Self {
+        let base = ControlData::new(id, Role::ComboBox);
+        let mut overlay = OverlayData::new(base.child_id("popover"));
+        overlay.focus = FocusClaim::FirstItem;
+        // The list menu paints its own surface inside a padded frame (`surface_frame`).
+        overlay.surface = Layer::Clear;
+        overlay.transitions = Transitions::overlay();
         Self {
-            base: ControlData::new(id, Role::ComboBox),
+            base,
+            overlay,
             selected,
             options: Vec::new(),
             placeholder: Msg::key("greece-select-placeholder"),
             label: None,
             caption: None,
             look: Look::Field,
-            placement: Placement::BottomStart,
             on_change: None,
             close_on_leave: true,
             max_width: None,
@@ -143,9 +154,8 @@ impl Dropdown {
     }
 
     /// Sets the side the list opens on. It flips when it does not fit.
-    pub fn placement(mut self, placement: Placement) -> Self {
-        self.placement = placement;
-        self
+    pub fn placement(self, placement: Placement) -> Self {
+        Overlay::placement(self, placement)
     }
 
     /// Reports the index of the option the user chose.
@@ -159,24 +169,6 @@ impl Dropdown {
         self.caption = Some(caption.into());
         self.look = Look::Button;
         self
-    }
-}
-
-/// Whether the list is open, and where focus returns to. Lives in a keyed entity.
-struct SelectState {
-    open: bool,
-    /// Counts openings. The popover outlives `open` while it fades out, so the
-    /// menu id carries this to give each opening a fresh menu that takes focus.
-    opens: u32,
-    focus: FocusHandle,
-}
-
-impl SelectState {
-    fn show(&mut self) {
-        if !self.open {
-            self.opens += 1;
-        }
-        self.open = true;
     }
 }
 
@@ -212,15 +204,15 @@ impl Dropdown {
             .overlay(&self.base.states)
     }
 
-    fn menu(&self, opens: u32, selected: Option<usize>, name: SharedString, close: Rc<CloseFn>) -> Menu {
+    fn menu(&self, generation: u32, selected: Option<usize>, name: SharedString, close: Rc<CloseFn>) -> Menu {
         let mut menu = Menu::new(ElementId::NamedChild(
             Arc::new(self.base.id.clone()),
-            format!("menu-{opens}").into(),
+            format!("menu-{generation}").into(),
         ))
         .aria_label(Msg::literal(name))
         .autofocus(true)
         .close_on_leave(self.close_on_leave)
-        // The Popover around the list already closes on an outside click.
+        // The overlay host already closes on an outside click.
         .close_on_outside_click(false)
         .occlude(true)
         .on_close(move |window, cx| close(window, cx));
@@ -245,45 +237,39 @@ type CloseFn = dyn Fn(&mut Window, &mut App);
 
 impl RenderOnce for Dropdown {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state: Entity<SelectState> =
-            window.use_keyed_state((self.base.id.clone(), "select-state"), cx, |_, cx| SelectState {
-                open: false,
-                opens: 0,
-                focus: cx.focus_handle().tab_stop(true),
-            });
-        let (open, opens, own_focus) = {
-            let s = state.read(cx);
-            (s.open && !self.base.disabled, s.opens, s.focus.clone())
-        };
+        let own_focus = Scope::new(&self.base.id)
+            .slot(Slot::Focus, window, cx, |_, cx| cx.focus_handle().tab_stop(true))
+            .read(cx)
+            .clone();
         let focus = self.base.focus.clone().unwrap_or(own_focus);
-        let name = self.spoken_name();
         self.base.focus = Some(focus.clone());
+        let name = self.spoken_name();
 
+        let handle = self.overlay.state(window, cx);
+        let open = handle.is_open(cx) && !self.base.disabled;
         let close: Rc<CloseFn> = {
-            let (state, focus) = (state.clone(), focus.clone());
+            let (handle, focus) = (handle.clone(), focus.clone());
             Rc::new(move |window, cx| {
-                state.update(cx, |s, _| s.open = false);
+                handle.close(cx);
                 window.focus(&focus, cx);
                 window.refresh();
             })
         };
-        let menu = self.menu(opens, self.selected, name.clone(), close);
-        let trigger = self.trigger(&state, open, name.clone(), window, cx);
-
-        let dismiss = state.clone();
-        Popover::new(ElementId::NamedChild(
-            Arc::new(self.base.id.clone()),
-            "popover".into(),
-        ))
-        .open(open)
-        .placement(self.placement)
-        .aria_label(Msg::literal(name))
-        .on_dismiss(move |window, cx| {
-            dismiss.update(cx, |s, _| s.open = false);
-            window.refresh();
-        })
-        .trigger(trigger)
-        .content(menu)
+        // A fresh menu per opening: its state and focus start over, even when the
+        // previous one is still fading out.
+        let menu = self.menu(handle.generation(cx), self.selected, name.clone(), close);
+        let trigger = self
+            .trigger(&handle, &focus, open, name.clone(), window, cx)
+            .into_any_element();
+        self.overlay.label = Some(Msg::literal(name));
+        let metrics = &cx.theme().metrics;
+        let surface = div()
+            .p(px(metrics.spacing_3))
+            .rounded(px(metrics.radius_md))
+            .popover_surface(cx)
+            .child(menu)
+            .into_any_element();
+        self.overlay.host(Some(trigger), surface, window, cx)
     }
 }
 
@@ -309,7 +295,8 @@ impl Dropdown {
     /// The closed select: a combo box that opens the list.
     fn trigger(
         &mut self,
-        state: &Entity<SelectState>,
+        handle: &DisclosureHandle,
+        focus: &FocusHandle,
         open: bool,
         name: SharedString,
         window: &mut Window,
@@ -350,7 +337,7 @@ impl Dropdown {
             None => trigger.aria_placeholder(placeholder.clone()),
         };
         if !disabled {
-            trigger = open_on_input(trigger, state);
+            trigger = open_on_input(trigger, handle, focus);
         }
         let dim = if disabled {
             theme.text_disabled
@@ -416,26 +403,23 @@ fn value_cell(
         )
 }
 
-/// Click toggles the list. The open keys show it.
+/// Click toggles the list. The open keys show it. Focus goes to the trigger first, so
+/// closing gives it back there.
 fn open_on_input<T: InteractiveElement + StatefulInteractiveElement>(
     trigger: T,
-    state: &Entity<SelectState>,
+    handle: &DisclosureHandle,
+    focus: &FocusHandle,
 ) -> T {
-    let (click_state, key_state) = (state.clone(), state.clone());
+    let (click, key) = ((handle.clone(), focus.clone()), handle.clone());
     trigger
         .on_click(move |_, window, cx| {
-            click_state.update(cx, |s, _| {
-                if s.open {
-                    s.open = false;
-                } else {
-                    s.show();
-                }
-            });
+            window.focus(&click.1, cx);
+            click.0.toggle(cx);
             window.refresh();
         })
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             if opens_list(&event.keystroke.key) {
-                key_state.update(cx, |s, _| s.show());
+                key.open(cx);
                 cx.stop_propagation();
                 window.refresh();
             }
