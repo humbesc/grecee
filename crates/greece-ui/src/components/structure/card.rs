@@ -21,7 +21,6 @@
 //!     .on_click(|_, _window, _cx| { /* open */ })
 //! ```
 
-use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
@@ -34,15 +33,11 @@ use crate::blocks::levels::TabStop;
 use crate::blocks::prelude::*;
 use crate::blocks::visual::text_cell;
 use crate::components::style::StateStyle;
-use crate::motion::{FrameClock, MotionSettings, PressScale, PressStrength};
+use crate::blocks::motion::Animator;
+use crate::motion::PressStrength;
+use crate::theme::Intent;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
-
-/// Where the press scale is kept between frames.
-struct PressState {
-    scale: PressScale,
-    clock: FrameClock,
-}
 
 /// A card.
 #[derive(IntoElement, Block)]
@@ -152,7 +147,7 @@ impl ParentElement for Card {
 
 impl RenderOnce for Card {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let press = self.press_state(window, cx);
+        let press = self.press_animator(window, cx);
         let scale_now = press_scale_now(press.as_ref(), window, cx);
         let theme = &cx.theme().clone();
         let title = self.title.as_ref().map(Msg::resolve);
@@ -187,7 +182,7 @@ impl RenderOnce for Card {
                     }),
             )
             .overlay(&control.states);
-        let surface = self.surface(theme, scale_now.as_ref(), &group);
+        let surface = self.surface(theme, scale_now, &group);
         let mut root = self
             .base
             .control
@@ -215,22 +210,20 @@ impl RenderOnce for Card {
 }
 
 impl Card {
-    /// The press-scale state; only a clickable tile or circle has one, since
-    /// the scale needs a known footprint.
-    fn press_state(&self, window: &mut Window, cx: &mut App) -> Option<Entity<PressState>> {
-        (self.base.on_click.is_some() && self.tile.is_some()).then(|| {
-            let press_ms = cx.theme().metrics.motion.press_ms;
-            window.use_keyed_state((self.base.control.id.clone(), "press"), cx, move |_, _| {
-                PressState {
-                    scale: PressScale::new(PressStrength::Card, press_ms),
-                    clock: FrameClock::new(),
-                }
-            })
-        })
+    /// The animator that carries the Press channel; only a clickable tile or circle
+    /// has one, since the scale needs a known footprint. `None` when the theme turns
+    /// press scale off, motion is reduced or the caller called `.still()`.
+    fn press_animator(&self, window: &mut Window, cx: &mut App) -> Option<Entity<Animator>> {
+        if !(self.base.on_click.is_some() && self.tile.is_some()) || !cx.theme().motion.effects.press_scale {
+            return None;
+        }
+        let scope = Scope::new(&self.base.control.id);
+        let animator = Animator::get(&scope, &self.base.control.frame.transitions, |_| 0.0, window, cx)?;
+        animator.read(cx).drives(Intent::Press).then_some(animator)
     }
 
     /// The bare surface: flex column, border, fill and tile size.
-    fn surface(&self, theme: &Theme, scale: Option<&PressScale>, group: &SharedGroup) -> Div {
+    fn surface(&self, theme: &Theme, scale: Option<f32>, group: &SharedGroup) -> Div {
         let metrics = &theme.metrics;
         let mut base = div()
             .group(group.0.clone())
@@ -243,7 +236,10 @@ impl Card {
         if let Some(width) = self.tile {
             base = base.flex_none();
             base = match scale {
-                Some(scale) => scale.apply(base, width.as_f32(), width.as_f32()),
+                Some(s) => {
+                    let size = width.as_f32();
+                    base.w(px(size * s)).h(px(size * s)).m(px(size * (1.0 - s) / 2.0))
+                }
                 None => base.size(width),
             };
             if self.circle {
@@ -305,19 +301,17 @@ impl Card {
     }
 }
 
-/// Advances the press scale by one frame and returns its current value.
+/// Advances the Press channel by one frame and returns the scale to draw.
 fn press_scale_now(
-    press: Option<&Entity<PressState>>,
+    press: Option<&Entity<Animator>>,
     window: &mut Window,
     cx: &mut App,
-) -> Option<PressScale> {
-    press.map(|state| {
-        let motion = MotionSettings::from_app(cx);
-        state.update(cx, |s, _| {
-            let dt = s.clock.tick(Instant::now());
-            s.scale.advance(dt, &motion);
-            s.scale.request_frame(window);
-            s.scale
+) -> Option<f32> {
+    let min = PressStrength::Card.min_scale();
+    press.map(|animator| {
+        animator.update(cx, |a, cx| {
+            a.tick(window, cx);
+            1.0 - (1.0 - min) * a.amount(Intent::Press).clamp(0.0, 1.0)
         })
     })
 }
@@ -326,13 +320,13 @@ fn press_scale_now(
 fn with_click<E: StatefulInteractiveElement + Styled>(
     root: E,
     on_click: ClickCallback,
-    press: Option<Entity<PressState>>,
+    press: Option<Entity<Animator>>,
     theme: &Theme,
 ) -> E {
     let (down, up, up_out) = (press.clone(), press.clone(), press);
-    let set = |state: Option<Entity<PressState>>, pressed: bool, cx: &mut App| {
+    let set = |state: Option<Entity<Animator>>, pressed: bool, cx: &mut App| {
         if let Some(state) = state {
-            state.update(cx, |s, _| s.scale.set_pressed(pressed));
+            state.update(cx, |a, _| a.set(Intent::Press, f32::from(u8::from(pressed))));
         }
     };
     root.cursor_pointer()
