@@ -48,7 +48,8 @@ pub use screen::{Screen, ScreenHandle, ScreenLifecycle, ScreenReg};
 pub use shell::{
     BehaviorMap, Footing, FullscreenShell, MIN_CONTENT_GUTTER, Panel, PanelSpring, Region,
     RegionBehavior, RegionEdge, RegionGeometry, RegionOverrides, RegionResize, RegionResizer,
-    ResizeHandleStyle, Shell, ShellGeometry, ShellId, TitleBarOptions, WorkspaceShell,
+    ResizeHandleStyle, Shell, ShellCapabilities, ShellChrome, ShellContent, ShellFooting,
+    ShellGeometry, ShellId, ShellRegions, ShellResponsive, TitleBarOptions, WorkspaceShell,
 };
 pub use store::{
     SessionEndEmitter, SessionEndEvent, SessionEndHandle, SessionEndHooks, Store, StoreDef,

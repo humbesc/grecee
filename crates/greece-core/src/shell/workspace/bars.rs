@@ -2,8 +2,8 @@
 
 use crate::room::AppWidth;
 use gpui::{
-    div, px, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, Window,
+    App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use super::super::Region;

@@ -520,4 +520,3 @@ struct RegionResizeDrag {
     start_size: Pixels,
     origin: Rc<Cell<Point<Pixels>>>,
 }
-

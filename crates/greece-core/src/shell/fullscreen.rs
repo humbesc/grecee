@@ -4,7 +4,10 @@ use crate::layout::LayoutContext;
 use crate::room::{AppWidth, Breakpoints, Room};
 use gpui::{AnyView, App, Context, Edges, IntoElement, ParentElement, Render, Styled, Window, div};
 
-use super::{Footing, Shell, ShellId, TitleBarOptions, router_navigation};
+use super::{
+    Footing, Shell, ShellCapabilities, ShellChrome, ShellContent, ShellId, ShellResponsive,
+    TitleBarOptions, router_navigation,
+};
 
 /// A single full-window content region with no surrounding chrome.
 ///
@@ -68,7 +71,7 @@ impl Render for FullscreenShell {
     }
 }
 
-impl Shell for FullscreenShell {
+impl ShellChrome for FullscreenShell {
     fn id(&self) -> ShellId {
         ShellId::from_static("Fullscreen")
     }
@@ -80,7 +83,9 @@ impl Shell for FullscreenShell {
     fn footing(&self, _window: &Window, _cx: &App) -> Footing {
         Footing::zero()
     }
+}
 
+impl ShellContent for FullscreenShell {
     fn set_content(&mut self, view: AnyView, cx: &mut Context<Self>) {
         self.content = Some(view);
         cx.notify();
@@ -101,8 +106,16 @@ impl Shell for FullscreenShell {
             &self.breakpoints,
         ))
     }
+}
 
+impl ShellResponsive for FullscreenShell {
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
         self.breakpoints = breakpoints;
+    }
+}
+
+impl Shell for FullscreenShell {
+    fn capabilities() -> ShellCapabilities<Self> {
+        ShellCapabilities::none().responsive()
     }
 }

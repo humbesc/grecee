@@ -109,9 +109,7 @@ impl WorkspaceShell {
         app_width: AppWidth,
         room: Room,
     ) -> RegionBehavior {
-        if self.adaptive_side_regions.contains(&region)
-            && region.is_horizontal()
-        {
+        if self.adaptive_side_regions.contains(&region) && region.is_horizontal() {
             self.adaptive_side_behavior(region, app_width)
         } else {
             self.behaviors.get(region, room)

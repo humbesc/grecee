@@ -54,10 +54,10 @@ impl WorkspaceShell {
         };
         let content_size = (size - handle_size).max(px(0.0));
         let id = format!("greece-scroll-{}", region.name());
-        let content = div()
-            .flex_none()
-            .overflow_hidden()
-            .child(scrolling(gpui::SharedString::from(id), panel.view().clone()));
+        let content = div().flex_none().overflow_hidden().child(scrolling(
+            gpui::SharedString::from(id),
+            panel.view().clone(),
+        ));
 
         if !region.is_horizontal() {
             return None;
@@ -137,10 +137,10 @@ impl WorkspaceShell {
         // Clip panel content to the overlay, but keep the wrapper's overflow
         // visible so a zero-sized overlay still exposes its resize handle.
         let id = format!("greece-scroll-overlay-{}", region.name());
-        let content = div()
-            .size_full()
-            .overflow_hidden()
-            .child(scrolling(gpui::SharedString::from(id), panel.view().clone()));
+        let content = div().size_full().overflow_hidden().child(scrolling(
+            gpui::SharedString::from(id),
+            panel.view().clone(),
+        ));
         // Paint the handle after the panel so it sits above panel content.
         element = element.child(content);
         if show_handle {

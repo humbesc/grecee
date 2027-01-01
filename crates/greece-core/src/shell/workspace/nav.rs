@@ -3,8 +3,8 @@
 use crate::nav::{NavBarModel, NavBarRenderer, NavRegistry};
 use crate::room::AppWidth;
 use gpui::{
-    div, px, AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, Window,
+    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use greece_ui::ThemeContextExt;
 use std::rc::Rc;

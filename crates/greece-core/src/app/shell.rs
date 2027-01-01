@@ -5,7 +5,7 @@ use crate::io::Io;
 use crate::layout::LayoutContext;
 use crate::overlay::Overlays;
 use crate::room::Breakpoints;
-use crate::shell::{Footing, RegionOverrides, Shell, ShellId, TitleBarOptions};
+use crate::shell::{Footing, RegionOverrides, Shell, ShellCapabilities, ShellId, TitleBarOptions};
 use crate::toast::ToastStack;
 use gpui::{
     AnyView, App as GpuiApp, AppContext, Context, Entity, IntoElement, Render, Window, div,
@@ -33,22 +33,17 @@ pub trait AnyShell: 'static {
     fn clear_content(&mut self, cx: &mut GpuiApp);
     /// Applies responsive breakpoints.
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut GpuiApp);
-    /// Applies the active screen's region overrides.
-    ///
-    /// The default is a no-op so shells without regions stay source-compatible.
-    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut GpuiApp) {
-        let _ = (overrides, cx);
-    }
-    /// Applies the active screen's cached footing content.
-    fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut GpuiApp) {
-        let _ = (content, cx);
-    }
+    /// Applies the active screen's region overrides, when the shell declares
+    /// the regions capability.
+    fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut GpuiApp);
+    /// Applies the active screen's cached footing content, when the shell
+    /// declares the footing capability.
+    fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut GpuiApp);
     /// Chrome options for the window title bar.
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions;
 
-    fn title_bar_content(&self, _cx: &GpuiApp) -> TitleBarContent {
-        TitleBarContent::default()
-    }
+    /// Content drawn inside the title bar.
+    fn title_bar_content(&self, cx: &GpuiApp) -> TitleBarContent;
     /// Reserved band at the foot of the shell.
     fn footing(&self, window: &Window, cx: &GpuiApp) -> Footing;
     /// Current shell geometry and navigation state.
@@ -61,12 +56,17 @@ pub trait AnyShell: 'static {
 pub struct ShellHandle<S: Shell> {
     id: ShellId,
     entity: Entity<S>,
+    capabilities: ShellCapabilities<S>,
 }
 
 impl<S: Shell> ShellHandle<S> {
     /// Wraps a shell entity with its registration id.
     pub fn new(id: ShellId, entity: Entity<S>) -> Self {
-        Self { id, entity }
+        Self {
+            id,
+            entity,
+            capabilities: S::capabilities(),
+        }
     }
 
     /// Returns the shell's entity.
@@ -95,18 +95,23 @@ impl<S: Shell> AnyShell for ShellHandle<S> {
     }
 
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, cx: &mut GpuiApp) {
-        self.entity
-            .update(cx, |shell, cx| shell.set_breakpoints(breakpoints, cx));
+        if let Some(hook) = self.capabilities.breakpoints {
+            self.entity
+                .update(cx, |shell, cx| hook(shell, breakpoints, cx));
+        }
     }
 
     fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut GpuiApp) {
-        self.entity
-            .update(cx, |shell, cx| shell.set_region_overrides(overrides, cx));
+        if let Some(hook) = self.capabilities.regions {
+            self.entity
+                .update(cx, |shell, cx| hook(shell, overrides, cx));
+        }
     }
 
     fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut GpuiApp) {
-        self.entity
-            .update(cx, |shell, cx| shell.set_footing_content(content, cx));
+        if let Some(hook) = self.capabilities.footing {
+            self.entity.update(cx, |shell, cx| hook(shell, content, cx));
+        }
     }
 
     fn title_bar_options(&self, cx: &GpuiApp) -> TitleBarOptions {

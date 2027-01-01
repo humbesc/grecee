@@ -144,7 +144,7 @@ impl Render for ResizableCustomShell {
     }
 }
 
-impl Shell for ResizableCustomShell {
+impl crate::shell::ShellChrome for ResizableCustomShell {
     fn title_bar_options(&self, _cx: &App) -> TitleBarOptions {
         TitleBarOptions::default()
     }
@@ -152,7 +152,9 @@ impl Shell for ResizableCustomShell {
     fn footing(&self, _window: &Window, _cx: &App) -> Footing {
         Footing::zero()
     }
+}
 
+impl crate::shell::ShellContent for ResizableCustomShell {
     fn set_content(&mut self, view: AnyView, cx: &mut Context<Self>) {
         self.content = Some(view);
         cx.notify();
@@ -174,6 +176,8 @@ impl Shell for ResizableCustomShell {
         )
     }
 }
+
+impl Shell for ResizableCustomShell {}
 
 #[test]
 fn title_bar_options_can_keep_only_window_controls() {
@@ -1327,15 +1331,10 @@ fn fullscreen_shell_ignores_region_overrides(cx: &mut TestAppContext) {
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked_with_frame();
 
-    let panel = cx.update(|cx| panel(cx).inline_size(px(200.0)));
-    shell.update(&mut visual, |shell, cx| {
-        shell.set_region_overrides(
-            RegionOverrides::new()
-                .set(Region::Left, panel)
-                .hide(Region::Right),
-            cx,
-        );
-    });
+    // Fullscreen does not declare the regions capability, so the framework
+    // never hands it overrides.
+    assert!(FullscreenShell::capabilities().regions.is_none());
+    let _ = shell;
     visual.run_until_parked_with_frame();
 
     let layout = read_layout(&mut visual);

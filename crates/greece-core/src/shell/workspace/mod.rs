@@ -21,7 +21,8 @@ mod springs;
 use super::overrides::RegionOverride;
 use super::{
     BehaviorMap, Footing, Panel, PanelSpring, Region, RegionBehavior, RegionOverrides,
-    RegionResize, RegionResizer, Shell, TitleBarOptions, router_navigation,
+    RegionResize, RegionResizer, Shell, ShellCapabilities, ShellChrome, ShellContent, ShellFooting,
+    ShellRegions, ShellResponsive, TitleBarOptions, router_navigation,
 };
 
 /// Real minimum visible size for ordinary side regions.
@@ -240,9 +241,7 @@ impl WorkspaceShell {
             return self.resizer.resize_region(region, size);
         }
         self.regions.get(&region)?;
-        if self.adaptive_side_regions.contains(&region)
-            && region.is_horizontal()
-        {
+        if self.adaptive_side_regions.contains(&region) && region.is_horizontal() {
             if size < SIDE_REGION_MIN_SIZE {
                 self.side_hidden_by_drag.insert(region);
                 return Some(size);
@@ -258,10 +257,7 @@ impl WorkspaceShell {
     /// updated too so it persists across screens. An override panel keeps its
     /// own state for the active screen only.
     pub fn set_panel_open(&mut self, region: Region, open: bool) {
-        if open
-            && region.is_horizontal()
-            && self.side_hidden_by_drag.remove(&region)
-        {
+        if open && region.is_horizontal() && self.side_hidden_by_drag.remove(&region) {
             let _ = self.resizer.resize_region(region, SIDE_TOGGLE_RESTORE_SIZE);
         }
         if let Some(panel) = self.regions.get_mut(&region) {
@@ -459,7 +455,7 @@ impl Render for WorkspaceShell {
     }
 }
 
-impl Shell for WorkspaceShell {
+impl ShellChrome for WorkspaceShell {
     fn title_bar_options(&self, _cx: &App) -> TitleBarOptions {
         self.title_bar
     }
@@ -471,7 +467,9 @@ impl Shell for WorkspaceShell {
     fn footing(&self, _window: &Window, _cx: &App) -> Footing {
         Footing::new(self.footing_height(), px(0.0))
     }
+}
 
+impl ShellContent for WorkspaceShell {
     fn set_content(&mut self, view: AnyView, cx: &mut Context<Self>) {
         self.content = Some(view);
         cx.notify();
@@ -489,11 +487,15 @@ impl Shell for WorkspaceShell {
         )
         .with_app_width(geometry.app_width)
     }
+}
 
+impl ShellResponsive for WorkspaceShell {
     fn set_breakpoints(&mut self, breakpoints: Breakpoints, _cx: &mut Context<Self>) {
         self.breakpoints = breakpoints;
     }
+}
 
+impl ShellRegions for WorkspaceShell {
     fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
         self.overrides = overrides;
         // Springs belong to the previously active screen's effective panels.
@@ -503,11 +505,19 @@ impl Shell for WorkspaceShell {
         self.rebuild_effective_regions();
         cx.notify();
     }
+}
 
+impl ShellFooting for WorkspaceShell {
     fn set_footing_content(&mut self, content: crate::bar::BarContent, cx: &mut Context<Self>) {
         self.footing_bar = content;
         self.footing_overflow_open = false;
         self.footing_focus_subscription = None;
         cx.notify();
+    }
+}
+
+impl Shell for WorkspaceShell {
+    fn capabilities() -> ShellCapabilities<Self> {
+        ShellCapabilities::none().responsive().regions().footing()
     }
 }

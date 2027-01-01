@@ -220,7 +220,7 @@ impl Render for CustomShell {
     }
 }
 
-impl Shell for CustomShell {
+impl crate::shell::ShellChrome for CustomShell {
     fn id(&self) -> ShellId {
         ShellId::from_static("Custom")
     }
@@ -232,13 +232,17 @@ impl Shell for CustomShell {
     fn footing(&self, _window: &Window, _cx: &gpui::App) -> Footing {
         Footing::zero()
     }
+}
 
+impl crate::shell::ShellContent for CustomShell {
     fn set_content(&mut self, _view: AnyView, _cx: &mut Context<Self>) {}
 
     fn layout_context(&self, _window: &Window, _cx: &gpui::App) -> LayoutContext {
         LayoutContext::default()
     }
 }
+
+impl Shell for CustomShell {}
 
 #[gpui::test]
 fn ftl_dir_invokes_the_registered_loader(cx: &mut TestAppContext) {
@@ -1537,7 +1541,7 @@ impl Render for RecordingShell {
     }
 }
 
-impl Shell for RecordingShell {
+impl crate::shell::ShellChrome for RecordingShell {
     fn id(&self) -> ShellId {
         self.id.clone()
     }
@@ -1549,17 +1553,27 @@ impl Shell for RecordingShell {
     fn footing(&self, _window: &Window, _cx: &gpui::App) -> Footing {
         Footing::zero()
     }
+}
 
+impl crate::shell::ShellContent for RecordingShell {
     fn set_content(&mut self, _view: AnyView, _cx: &mut Context<Self>) {}
 
     fn layout_context(&self, _window: &Window, _cx: &gpui::App) -> LayoutContext {
         LayoutContext::default()
     }
+}
 
+impl crate::shell::ShellRegions for RecordingShell {
     fn set_region_overrides(&mut self, overrides: RegionOverrides, cx: &mut Context<Self>) {
         self.apply_calls += 1;
         self.overrides = overrides;
         cx.notify();
+    }
+}
+
+impl Shell for RecordingShell {
+    fn capabilities() -> crate::shell::ShellCapabilities<Self> {
+        crate::shell::ShellCapabilities::none().regions()
     }
 }
 

@@ -6,8 +6,8 @@
 //! entity handle.
 
 use gpui::{
-    div, App, AppContext, Context, Entity, Global, IntoElement, ParentElement, Render,
-    SharedString, Styled, Task, WeakEntity, Window,
+    App, AppContext, Context, Entity, Global, IntoElement, ParentElement, Render, SharedString,
+    Styled, Task, WeakEntity, Window, div,
 };
 use greece_ui::ThemeContextExt;
 use std::time::Duration;
