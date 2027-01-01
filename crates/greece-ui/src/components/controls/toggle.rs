@@ -3,17 +3,18 @@
 //! Responsibility: the row layout (mark plus optional label), the disabled
 //! label color, the `on_change` wiring and the state layers of a two-state
 //! control. Each public component supplies only its mark and its role.
+//!
+//! Level: `Control` (design 9.4). Identity, name, focus and the focus ring
+//! come from `ControlData::wire`; the ring is the `focus_ring` token.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{
-    App, Div, ElementId, FocusHandle, Role, Stateful, Toggled, Window, div, px, transparent_black,
-};
+use gpui::{App, Div, ElementId, Role, Stateful, Toggled, Window, div, px, transparent_black};
 
+use crate::Block;
+use crate::blocks::prelude::*;
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -21,39 +22,31 @@ use crate::theme::{Theme, ThemeContextExt as _};
 pub(super) type OnChange = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 
 /// State and wiring shared by two-state controls.
+#[derive(Block)]
+#[block(level = Control)]
 pub(super) struct Toggle {
-    id: ElementId,
-    role: Role,
+    base: ControlData,
     state: Toggled,
     label: Option<Msg>,
     position: Option<(usize, usize)>,
-    aria_label: Option<Msg>,
-    disabled: bool,
-    focus_handle: Option<FocusHandle>,
-    style: StateStyle,
     on_change: Option<OnChange>,
 }
 
 impl Toggle {
     pub(super) fn new(id: impl Into<ElementId>, role: Role, on: bool) -> Self {
+        let mut base = ControlData::new(id, role);
+        base.frame.shape = Shape::new(Radius::Sm, Border::None);
         Self {
-            id: id.into(),
-            role,
+            base,
             state: Toggled::from(on),
             label: None,
             position: None,
-            aria_label: None,
-            disabled: false,
-            focus_handle: None,
-            style: StateStyle::new(),
             on_change: None,
         }
     }
 
-    props!();
-
     pub(super) fn id(&self) -> &ElementId {
-        &self.id
+        &self.base.id
     }
 
     pub(super) fn label(mut self, label: impl Into<Msg>) -> Self {
@@ -85,49 +78,44 @@ impl Toggle {
 
     /// Builds the row. `mark_style` is the component's own layers, overlaid
     /// with the caller's style; `fill_mark` adds the mark's children and learns whether the control is disabled.
-    /// The row has a transparent border that turns `border_focused` on keyboard focus.
+    /// The row reserves a transparent ring border that turns `focus_ring` on keyboard focus.
     pub(super) fn render(
-        self,
+        mut self,
         mark_name: &'static str,
         mark_style: StateStyle,
         fill_mark: impl FnOnce(Stateful<Div>, &Theme, bool) -> Stateful<Div>,
-        cx: &App,
+        window: &mut Window,
+        cx: &mut App,
     ) -> Stateful<Div> {
+        let (state, disabled) = (self.state, self.base.disabled);
+        let visible = self.label.as_ref().map(Msg::resolve);
+        if self.base.name.is_none() {
+            self.base.name = self.label.clone();
+        }
+        debug_assert!(
+            self.base.name.is_some(),
+            "toggle `{}` has no spoken name",
+            self.base.id
+        );
+        let mark_id = self.base.child_id(mark_name);
+        let state_style = mark_style.overlay(&self.base.states);
+        let gap = cx.theme().metrics.spacing_2;
+
+        let row = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(gap))
+            .cursor_pointer();
+        // `Layer::Page` paints a fill; a toggle row sits on its parent, so clear it.
+        // REQUEST: a `Layer::None` in `visual/layer.rs`, then drop this override.
+        let mut element = self
+            .base
+            .wire(row, window, cx)
+            .bg(transparent_black())
+            .aria_toggled(state);
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let (state, disabled) = (self.state, self.disabled);
-        let visible = self.label.as_ref().map(Msg::resolve);
-        let label = self
-            .aria_label
-            .as_ref()
-            .map(Msg::resolve)
-            .or_else(|| visible.clone());
-        debug_assert!(label.is_some(), "toggle `{}` has no spoken name", self.id);
-        let label = label.unwrap_or_default();
-        let mark_id = ElementId::NamedChild(Arc::new(self.id.clone()), mark_name.into());
-        let state_style = mark_style.overlay(&self.style);
-
-        let mut element = interactive(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(metrics.spacing_2))
-                .rounded(px(metrics.radius_sm))
-                .border(px(metrics.border_width))
-                .border_color(transparent_black())
-                .cursor_pointer(),
-            Interaction {
-                id: self.id,
-                role: self.role,
-                label,
-                disabled,
-                focus: self.focus_handle,
-                focusable: true,
-            },
-        )
-        .aria_toggled(state)
-        .focus_visible(|style| style.border_color(theme.border_focused));
         if let Some((position, size)) = self.position {
             element = element
                 .aria_position_in_set(position)

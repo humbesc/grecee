@@ -24,11 +24,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px};
+use gpui::{
+    App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px,
+    transparent_black,
+};
 
 use super::toggle::Toggle;
+use crate::Block;
+use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
-use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -38,7 +42,8 @@ const DOT_RATIO: f32 = 0.5;
 /// A controlled radio button. Use [`RadioGroup`] for the one-of-many rule.
 ///
 /// Clicking an unselected radio calls `on_select`. Clicking a selected one does nothing.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control, via = toggle)]
 pub struct Radio {
     selected: bool,
     toggle: Toggle,
@@ -52,8 +57,6 @@ impl Radio {
             toggle: Toggle::new(id, Role::RadioButton, selected),
         }
     }
-
-    props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
@@ -79,7 +82,7 @@ impl Radio {
 }
 
 impl RenderOnce for Radio {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let selected = self.selected;
@@ -97,7 +100,7 @@ impl RenderOnce for Radio {
                     .border_color(if selected { theme.accent } else { theme.border })
                     .bg(theme.surface),
             )
-            .hover(StyleRefinement::default().border_color(theme.border_focused))
+            .hover(StyleRefinement::default().border_color(theme.border_hover))
             .pressed(StyleRefinement::default().bg(theme.surface_active))
             .disabled(
                 StyleRefinement::default()
@@ -122,6 +125,7 @@ impl RenderOnce for Radio {
                         }),
                 )
             },
+            window,
             cx,
         )
     }
@@ -137,13 +141,12 @@ struct RadioOption {
 }
 
 /// A controlled group of radios, of which at most one is selected.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control)]
 pub struct RadioGroup {
-    id: ElementId,
+    base: ControlData,
     selected: Option<usize>,
     options: Vec<RadioOption>,
-    label: Option<Msg>,
-    disabled: bool,
     horizontal: bool,
     on_change: Option<OnPick>,
 }
@@ -151,12 +154,15 @@ pub struct RadioGroup {
 impl RadioGroup {
     /// Creates an empty group. `selected` is the index of the chosen option.
     pub fn new(id: impl Into<ElementId>, selected: Option<usize>) -> Self {
+        // The group is a container, not a tab stop: no ring, no focus of its own.
+        let mut base = ControlData::new(id, Role::RadioGroup);
+        base.ring = false;
+        base.tab_stop = TabStop::Skip;
+        base.frame.shape = Shape::new(Radius::None, Border::None);
         Self {
-            id: id.into(),
+            base,
             selected,
             options: Vec::new(),
-            label: None,
-            disabled: false,
             horizontal: false,
             on_change: None,
         }
@@ -182,13 +188,7 @@ impl RadioGroup {
 
     /// Names the group for assistive technology. Defaults to the id.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    /// Disables every option.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
+        self.base.name = Some(label.into());
         self
     }
 
@@ -242,9 +242,11 @@ impl RadioGroup {
             (0..self.options.len())
                 .map(|i| {
                     window
-                        .use_keyed_state((self.id.clone(), format!("focus-{i}")), cx, |_, cx| {
-                            cx.focus_handle()
-                        })
+                        .use_keyed_state(
+                            (self.base.id.clone(), format!("focus-{i}")),
+                            cx,
+                            |_, cx| cx.focus_handle(),
+                        )
                         .read(cx)
                         .clone()
                 })
@@ -254,13 +256,13 @@ impl RadioGroup {
 }
 
 impl RenderOnce for RadioGroup {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let spacing = cx.theme().metrics.spacing_2;
         let count = self.options.len();
         let enabled: Rc<Vec<bool>> = Rc::new(
             self.options
                 .iter()
-                .map(|o| !(o.disabled || self.disabled))
+                .map(|o| !(o.disabled || self.base.disabled))
                 .collect(),
         );
         let handles = self.focus_handles(window, cx);
@@ -271,28 +273,27 @@ impl RenderOnce for RadioGroup {
         }
 
         debug_assert!(
-            self.label.is_some(),
+            self.base.name.is_some(),
             "radio group `{}` has no spoken name",
-            self.id
+            self.base.id
         );
-        let name = self.label.as_ref().map(Msg::resolve).unwrap_or_default();
-        let mut root = interactive(
-            div().flex().gap(px(spacing)).map(|d| {
-                if self.horizontal {
-                    d.flex_row()
-                } else {
-                    d.flex_col()
-                }
-            }),
-            Interaction {
-                id: self.id.clone(),
-                role: Role::RadioGroup,
-                label: name,
-                disabled: self.disabled,
-                focus: None,
-                focusable: false,
-            },
-        );
+        let group_id = self.base.id.clone();
+        // `Layer::Page` paints a fill; the group sits on its parent, so clear it.
+        // REQUEST: a `Layer::None` in `visual/layer.rs`, then drop this override.
+        let mut root = self
+            .base
+            .wire(
+                div().flex().gap(px(spacing)).map(|d| {
+                    if self.horizontal {
+                        d.flex_row()
+                    } else {
+                        d.flex_col()
+                    }
+                }),
+                window,
+                cx,
+            )
+            .bg(transparent_black());
 
         if let Some(on_change) = self.on_change.clone() {
             let (selected, enabled, handles) = (self.selected, enabled.clone(), handles.clone());
@@ -316,7 +317,7 @@ impl RenderOnce for RadioGroup {
         let selected = self.selected;
         root.children(self.options.into_iter().enumerate().map(|(i, option)| {
             let mut radio = Radio::new(
-                ElementId::NamedChild(Arc::new(self.id.clone()), format!("radio-{i}").into()),
+                ElementId::NamedChild(Arc::new(group_id.clone()), format!("radio-{i}").into()),
                 selected == Some(i),
             )
             .label(option.label)

@@ -20,8 +20,8 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, Role, StyleRefinement, Window, px};
 
 use super::toggle::Toggle;
+use crate::Block;
 use crate::components::style::StateStyle;
-use crate::interactive::props;
 use crate::msg::Msg;
 
 /// Glyph of the checked mark. A glyph, not a size or color, so it is a const.
@@ -33,7 +33,8 @@ const MIXED_MARK: &str = "–";
 ///
 /// Clicking reports `!checked` through `on_change`; the application owns the
 /// state and decides whether to update it.
-#[derive(IntoElement)]
+#[derive(IntoElement, Block)]
+#[block(level = Control, via = toggle)]
 pub struct Checkbox {
     checked: bool,
     indeterminate: bool,
@@ -49,8 +50,6 @@ impl Checkbox {
             toggle: Toggle::new(id, Role::CheckBox, checked),
         }
     }
-
-    props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
@@ -79,7 +78,7 @@ impl Checkbox {
 }
 
 impl RenderOnce for Checkbox {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::theme::ThemeContextExt as _;
         let theme = cx.theme();
         let metrics = &theme.metrics;
@@ -99,7 +98,7 @@ impl RenderOnce for Checkbox {
                     .text_size(px(metrics.font_size_sm))
                     .text_color(theme.accent_foreground),
             )
-            .hover(StyleRefinement::default().border_color(theme.border_focused))
+            .hover(StyleRefinement::default().border_color(theme.border_hover))
             .pressed(StyleRefinement::default().bg(theme.surface_active))
             .disabled(
                 StyleRefinement::default()
@@ -115,6 +114,7 @@ impl RenderOnce for Checkbox {
                 (false, true) => mark.child(CHECK_MARK),
                 (false, false) => mark,
             },
+            window,
             cx,
         )
     }

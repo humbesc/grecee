@@ -6,6 +6,7 @@
 //! translucent, so there is no surface stage.
 
 use greece::gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+use greece::ui::blocks::Control as _;
 use greece::{Checkbox, Msg, Radio, RadioGroup, Switch, ThemeContextExt as _};
 
 use crate::catalog::{Entry, Group, Status};
