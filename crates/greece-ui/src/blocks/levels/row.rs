@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Div, Window, div, px};
 
-use super::chosen::{ChosenMark, Semantics, Tri, press_tail};
+use super::chosen::{ChosenMark, Semantics, Tri};
 use super::control::ControlData;
 use super::frame::FrameData;
 use super::pressable::{PressData, Pressable};
@@ -27,6 +27,12 @@ pub struct RowData {
     pub trailing: Option<AnyElement>,
     /// `(index, of)`, 1-based, for `aria_position_in_set`.
     pub position: Option<(usize, usize)>,
+    /// Paint the row tint (hover and active). Default true.
+    pub tint: bool,
+    /// Table mode: these cells replace leading, label cell and trailing, and
+    /// the row adds no gap or side padding, so the caller owns the columns.
+    /// The label stays the accessible name.
+    pub cells: Option<Vec<AnyElement>>,
 }
 
 impl AsMut<RowData> for RowData {
@@ -64,6 +70,8 @@ impl RowData {
             label: label.into(),
             trailing: None,
             position: None,
+            tint: true,
+            cells: None,
         }
     }
 
@@ -76,22 +84,29 @@ impl RowData {
             control.name = self.press.tooltip.clone().or_else(|| Some(self.label.clone()));
         }
         let gap = cx.theme().metrics.spacing_2;
-        let base: Div = div().flex().flex_row().items_center().gap(px(gap)).px(px(gap));
-        let mut element = control.wire(base, window, cx);
-        if !control.disabled {
-            element = RowTint::apply(element.cursor_pointer(), cx.theme(), self.active);
+        let mut base: Div = div().flex().flex_row().items_center();
+        if self.cells.is_none() {
+            base = base.gap(px(gap)).px(px(gap));
         }
-        if let Some(mark) = &self.mark {
-            element = mark.wire(element);
-        }
-        if let Some((index, of)) = self.position {
-            element = element.aria_position_in_set(index).aria_size_of_set(of);
-        }
-        let element = element
-            .children(self.leading.take())
-            .child(text_cell(self.label.resolve()))
-            .children(self.trailing.take());
-        press_tail(&mut self.press, element)
+        let (tint, active, disabled) = (self.tint, self.active, self.press.control.disabled);
+        let (mark, position) = (&self.mark, self.position);
+        let (leading, trailing, cells) = (self.leading.take(), self.trailing.take(), self.cells.take());
+        let label = self.label.resolve();
+        self.press.root_with(base, window, cx, |mut element, cx| {
+            if tint && !disabled {
+                element = RowTint::apply(element.cursor_pointer(), cx.theme(), active);
+            }
+            if let Some(mark) = mark {
+                element = mark.wire(element);
+            }
+            if let Some((index, of)) = position {
+                element = element.aria_position_in_set(index).aria_size_of_set(of);
+            }
+            match cells {
+                Some(cells) => element.children(cells),
+                None => element.children(leading).child(text_cell(label)).children(trailing),
+            }
+        })
     }
 }
 
@@ -121,6 +136,18 @@ pub trait Row: Pressable {
     /// Marks the row selected or not (`aria_selected`).
     fn selected(mut self, on: bool) -> Self {
         self.row_mut().mark = Some(ChosenMark { state: Tri::from(on), semantics: Semantics::Select });
+        self
+    }
+
+    /// Turns the row tint off (hover and active).
+    fn untinted(mut self) -> Self {
+        self.row_mut().tint = false;
+        self
+    }
+
+    /// Table mode: the row holds exactly these cells (see [`RowData::cells`]).
+    fn cells(mut self, cells: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.row_mut().cells = Some(cells.into_iter().collect());
         self
     }
 

@@ -37,6 +37,17 @@ pub enum TextDir {
     Rtl,
 }
 
+impl TextDir {
+    /// The direction of the first locale in the active locale chain.
+    pub fn locale() -> Self {
+        use unic_langid::CharacterDirection;
+        match crate::i18n::locale_chain().first() {
+            Some(l) if l.character_direction() == CharacterDirection::RTL => Self::Rtl,
+            _ => Self::Ltr,
+        }
+    }
+}
+
 impl KeyIntent {
     /// `key` is gpui's lowercase `keystroke.key` ("down", "home", "pageup", ...).
     /// Ctrl, Alt and the platform key turn every key but `ContextMenu` off.

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, App, ClickEvent, Div, IntoElement, Window, prelude::*};
+use gpui::{AnyElement, App, ClickEvent, Div, IntoElement, Stateful, Window, prelude::*};
 
 use super::control::{Control, ControlData};
 use super::frame::FrameData;
@@ -63,10 +63,24 @@ impl PressData {
     /// shortcut: no press-scale and no inert-without-handler rule (Card) yet,
     /// both come with the motion phase.
     pub fn root(&mut self, base: Div, window: &mut Window, cx: &mut App) -> AnyElement {
+        self.root_with(base, window, cx, |element, _| element)
+    }
+
+    /// Like [`PressData::root`], with a hook that decorates the wired element
+    /// (state attributes, tint, children) before click, expanded and the
+    /// tooltip wrapper are applied.
+    pub fn root_with(
+        &mut self,
+        base: Div,
+        window: &mut Window,
+        cx: &mut App,
+        decorate: impl FnOnce(Stateful<Div>, &App) -> Stateful<Div>,
+    ) -> AnyElement {
         if self.control.name.is_none() {
             self.control.name = self.tooltip.clone();
         }
-        let mut element = self.control.wire(base, window, cx);
+        let wired = self.control.wire(base, window, cx);
+        let mut element = decorate(wired, cx);
         if let Some(open) = self.expanded {
             element = element.aria_expanded(open);
         }

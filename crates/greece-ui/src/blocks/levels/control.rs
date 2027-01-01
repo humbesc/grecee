@@ -192,6 +192,12 @@ impl ControlData {
         })
     }
 
+    /// The focus handle of this control: the caller's, or the keyed one when
+    /// `own_focus` is set. `None` when neither. Call in render; `wire` uses it too.
+    pub fn focus_handle(&self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
+        self.resolve_focus(window, cx)
+    }
+
     #[allow(clippy::disallowed_methods)] // shortcut: blocks::state lands in phase 2 (O1); this is render.
     fn resolve_focus(&self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
         if let Some(handle) = &self.focus {
