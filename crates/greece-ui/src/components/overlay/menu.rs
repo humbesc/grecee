@@ -356,13 +356,14 @@ fn pick(
 
 impl RenderOnce for Menu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state((self.id.clone(), "menu-state"), cx, |_, cx| MenuState {
-            focus: cx.focus_handle(),
-            active: None,
-            open_sub: None,
-            typed: TypeBuffer::default(),
-            focused: false,
-        });
+        let state =
+            window.use_keyed_state((self.id.clone(), "menu-state"), cx, |_, cx| MenuState {
+                focus: cx.focus_handle(),
+                active: None,
+                open_sub: None,
+                typed: TypeBuffer::default(),
+                focused: false,
+            });
         let slots = Rc::new(self.slots());
         let (focus, active, open_sub) = {
             let s = state.read(cx);
@@ -376,7 +377,10 @@ impl RenderOnce for Menu {
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
         let label = self.label.resolve();
-        let total = slots.iter().filter(|s| s.pickable || !s.label.is_empty()).count();
+        let total = slots
+            .iter()
+            .filter(|s| s.pickable || !s.label.is_empty())
+            .count();
         let (on_close, on_back) = (self.on_close.clone(), self.on_back.clone());
 
         let key_state = state.clone();
@@ -450,12 +454,16 @@ impl RenderOnce for Menu {
                 }
                 if !handled {
                     let m = event.keystroke.modifiers;
-                    let typed = event.keystroke.key_char.as_deref().filter(|_| {
-                        !m.control && !m.alt && !m.platform
-                    });
+                    let typed = event
+                        .keystroke
+                        .key_char
+                        .as_deref()
+                        .filter(|_| !m.control && !m.alt && !m.platform);
                     if let Some(text) = typed.filter(|t| t.chars().all(|c| !c.is_control())) {
-                        let rows: Vec<(bool, &str)> =
-                            key_slots.iter().map(|s| (s.pickable, s.label.as_ref())).collect();
+                        let rows: Vec<(bool, &str)> = key_slots
+                            .iter()
+                            .map(|s| (s.pickable, s.label.as_ref()))
+                            .collect();
                         let hit = key_state.update(cx, |s, _| {
                             let word = s.typed.push(text, Instant::now()).to_owned();
                             typeahead(&rows, s.active, &word)
@@ -575,7 +583,11 @@ fn item_row(
         )
         .child(div().flex_1().truncate().child(label));
     if let Some(checked) = item.checked {
-        row = row.aria_toggled(if checked { Toggled::True } else { Toggled::False });
+        row = row.aria_toggled(if checked {
+            Toggled::True
+        } else {
+            Toggled::False
+        });
     }
     if item.disabled {
         row = row.aria_disabled(true);
@@ -673,7 +685,12 @@ mod tests {
 
     #[test]
     fn typeahead_cycles_single_letters_and_extends_words() {
-        let rows = [(true, "Copy"), (true, "Cut"), (false, "Clear"), (true, "Paste")];
+        let rows = [
+            (true, "Copy"),
+            (true, "Cut"),
+            (false, "Clear"),
+            (true, "Paste"),
+        ];
         assert_eq!(typeahead(&rows, None, "c"), Some(0));
         assert_eq!(typeahead(&rows, Some(0), "c"), Some(1));
         assert_eq!(typeahead(&rows, Some(1), "c"), Some(0));

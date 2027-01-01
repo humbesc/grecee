@@ -102,6 +102,11 @@ impl Popovers {
         self.open.borrow().as_ref() == Some(id)
     }
 
+    /// The id of the open popover, if any.
+    pub fn current(&self) -> Option<ElementId> {
+        self.open.borrow().clone()
+    }
+
     /// Opens `id` and closes whichever was open.
     pub fn open(&self, id: impl Into<ElementId>, window: &mut Window) {
         *self.open.borrow_mut() = Some(id.into());
@@ -221,12 +226,14 @@ impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let motion = cx.theme().metrics.motion;
         let state: Entity<PopoverState> =
-            window.use_keyed_state((self.id.clone(), "popover-state"), cx, |_, cx| PopoverState {
-                presence: Presence::new(false, motion.enter_ms, motion.exit_ms),
-                clock: FrameClock::new(),
-                trigger_bounds: Rc::default(),
-                focus: cx.focus_handle(),
-                focused: false,
+            window.use_keyed_state((self.id.clone(), "popover-state"), cx, |_, cx| {
+                PopoverState {
+                    presence: Presence::new(false, motion.enter_ms, motion.exit_ms),
+                    clock: FrameClock::new(),
+                    trigger_bounds: Rc::default(),
+                    focus: cx.focus_handle(),
+                    focused: false,
+                }
             });
         let open = match &self.group {
             Some(group) => group.is_open(&self.id),
@@ -269,7 +276,8 @@ impl RenderOnce for Popover {
             let trigger = bounds_cell.get();
             let (corner, anchor) = self.placement.corners();
             let dismiss = {
-                let (group, id, on_dismiss) = (self.group.clone(), self.id.clone(), self.on_dismiss);
+                let (group, id, on_dismiss) =
+                    (self.group.clone(), self.id.clone(), self.on_dismiss);
                 move |window: &mut Window, cx: &mut App| {
                     if let Some(group) = &group {
                         group.close_if(&id);
@@ -339,7 +347,10 @@ mod tests {
     fn placements_attach_to_the_opposite_corner_of_the_surface() {
         let (corner, anchor) = Placement::BottomStart.corners();
         assert_eq!((corner, anchor), (Anchor::BottomLeft, Anchor::TopLeft));
-        assert_eq!(Placement::End.corners(), (Anchor::TopRight, Anchor::TopLeft));
+        assert_eq!(
+            Placement::End.corners(),
+            (Anchor::TopRight, Anchor::TopLeft)
+        );
     }
 
     #[test]

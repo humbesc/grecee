@@ -20,9 +20,7 @@
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, Context, ElementId, IntoElement, Render, Role, Window, div, px,
-};
+use gpui::{AnyElement, App, Context, ElementId, IntoElement, Render, Role, Window, div, px};
 
 use crate::msg::Msg;
 use crate::surface::Glass as _;
