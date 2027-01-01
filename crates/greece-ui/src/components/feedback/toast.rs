@@ -20,11 +20,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, ElementId, Window, div, px, transparent_black};
+use gpui::{App, ClickEvent, ElementId, Role, Window, div, px, transparent_black};
 
 use super::kind::{FeedbackKind, status_mark};
 use crate::components::{Button, ButtonVariant, IconSource};
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::{Border, ControlData, Radius, Shape};
 use crate::msg::Msg;
 use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;
@@ -101,40 +101,33 @@ impl ToastCard {
 }
 
 impl RenderOnce for ToastCard {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
         let metrics = &theme.metrics;
         let name = self.kind.announce(&self.message);
         let child_id =
             |name: &'static str| ElementId::NamedChild(Arc::new(self.id.clone()), name.into());
 
         let dismiss = self.on_dismiss.map(|handler| {
-            interactive(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .size(px(metrics.control_height_sm))
-                    .rounded(px(metrics.radius_sm))
-                    .border(px(metrics.border_width))
-                    .border_color(transparent_black())
-                    .text_color(theme.text_secondary)
-                    .text_size(px(metrics.font_size_sm))
-                    .cursor_pointer(),
-                Interaction {
-                    id: child_id("dismiss"),
-                    role: gpui::Role::Button,
-                    label: Msg::key("greece-toast-dismiss").resolve(),
-                    disabled: false,
-                    focus: None,
-                    focusable: true,
-                },
-            )
-            .hover(|style| style.bg(theme.surface_hover))
-            .focus_visible(|style| style.border_color(theme.border_focused))
-            .on_click(move |event, window, cx| handler(event, window, cx))
-            .child(DISMISS_GLYPH)
+            let mut control = ControlData::new(child_id("dismiss"), Role::Button);
+            control.name = Some(Msg::key("greece-toast-dismiss"));
+            control.frame.shape = Shape::new(Radius::Sm, Border::None);
+            let base = div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(metrics.control_height_sm))
+                .cursor_pointer();
+            // Later calls win over the page layer: no fill, secondary ink.
+            control
+                .wire(base, window, cx)
+                .bg(transparent_black())
+                .text_color(theme.text_secondary)
+                .text_size(px(metrics.font_size_sm))
+                .hover(|style| style.bg(theme.surface_hover))
+                .on_click(move |event, window, cx| handler(event, window, cx))
+                .child(DISMISS_GLYPH)
         });
         let action = self.action.map(|(label, handler)| {
             Button::new(child_id("action"), label.resolve())
@@ -157,7 +150,7 @@ impl RenderOnce for ToastCard {
             .rounded(px(metrics.radius_md))
             .popover_surface(cx)
             .text_size(px(metrics.font_size_md))
-            .child(status_mark(self.kind, self.icon.as_ref(), theme))
+            .child(status_mark(self.kind, self.icon.as_ref(), &theme))
             .child(
                 div()
                     .flex()
