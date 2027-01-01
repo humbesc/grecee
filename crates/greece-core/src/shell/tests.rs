@@ -938,7 +938,12 @@ fn panel_spring_drives_layout_width_not_transform(cx: &mut TestAppContext) {
         let shell = shell.read(cx);
         (
             shell.current_inline_size(Region::Left),
-            *shell.springs.get(&Region::Left).expect("panel spring"),
+            *shell
+                .modules()
+                .sides
+                .as_ref()
+                .and_then(|sides| sides.spring_state(Region::Left))
+                .expect("panel spring"),
         )
     });
     assert!(width > px(0.0));

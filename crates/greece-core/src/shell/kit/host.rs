@@ -35,10 +35,10 @@ pub struct ShellHost<L: ShellLayout = SpecLayout> {
     id: ShellId,
     layout: L,
     modules: Modules,
-    breakpoints: Breakpoints,
-    room: Room,
-    room_initialized: bool,
-    app_width: AppWidth,
+    pub(super) breakpoints: Breakpoints,
+    pub(super) room: Room,
+    pub(super) room_initialized: bool,
+    pub(super) app_width: AppWidth,
     last_tick: Option<Instant>,
 }
 
@@ -68,30 +68,15 @@ impl<L: ShellLayout> ShellHost<L> {
     }
 
     /// Sets breakpoints used to classify the content area and the window.
-    pub fn with_breakpoints(mut self, breakpoints: Breakpoints) -> Self {
+    pub fn breakpoints(mut self, breakpoints: Breakpoints) -> Self {
         self.breakpoints = breakpoints;
         self
     }
 
     /// Sets the initial content view.
-    pub fn with_content(mut self, content: impl Into<AnyView>) -> Self {
+    pub fn content(mut self, content: impl Into<AnyView>) -> Self {
         self.modules.set_content(content.into());
         self
-    }
-
-    /// The breakpoints in use.
-    pub fn breakpoint_config(&self) -> Breakpoints {
-        self.breakpoints
-    }
-
-    /// The room used to resolve behaviors for the current layout.
-    pub fn behavior_room(&self) -> Room {
-        self.room
-    }
-
-    /// The full-application width class used for side-region decisions.
-    pub fn app_width(&self) -> AppWidth {
-        self.app_width
     }
 
     /// Facts for `viewport` at `room`.
@@ -200,13 +185,7 @@ impl<L: ShellLayout> ShellContent for ShellHost<L> {
     }
 
     fn layout_context(&self, window: &Window, cx: &App) -> LayoutContext {
-        let viewport = window.viewport_size();
-        let room = if self.room_initialized {
-            self.room
-        } else {
-            Room::from_width(viewport.width.as_f32(), &self.breakpoints)
-        };
-        let geometry = self.modules.geometry_settled(&self.env(viewport, room));
+        let geometry = self.geometry(window.viewport_size());
         let (can_go_back, can_go_forward) = router_navigation(cx);
         LayoutContext::new(
             geometry.room,

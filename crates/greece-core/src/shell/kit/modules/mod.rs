@@ -271,6 +271,26 @@ impl Modules {
         parts
     }
 
+    /// Runs `f` with a frame built from `env` and the current state.
+    pub fn with_frame<R>(&self, env: &Env, f: impl FnOnce(&Frame) -> R) -> R {
+        let updater = Updater::detached();
+        let nav = self.nav_facts(&self.resize, env.app_width);
+        f(&Frame::new(*env, &self.resize, nav, &updater))
+    }
+
+    /// True when `region` should show a drag handle in `env`.
+    pub fn resize_handle_visible(&self, region: Region, env: &Env) -> bool {
+        self.with_frame(env, |frame| match &self.sides {
+            Some(sides) => sides.handle_visible(region, frame),
+            None => {
+                region == Region::Left
+                    && frame.nav.active
+                    && frame.nav.flexible
+                    && frame.resizer().is_resizable(region)
+            }
+        })
+    }
+
     /// Applies a dragged size to `region`. Returns the stored size, or `None`
     /// when the region has no effective resizable panel.
     pub fn resize_region(&mut self, region: Region, size: Pixels) -> Option<Pixels> {

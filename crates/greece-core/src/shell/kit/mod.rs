@@ -8,10 +8,12 @@
 //! 3. [`ShellSpec`] picks the modules and, optionally, how they are arranged.
 
 mod capability;
+mod compat;
 mod frame;
 mod host;
 pub mod modules;
 mod parts;
+pub mod presets;
 mod spec;
 mod updater;
 mod width;
@@ -20,6 +22,7 @@ pub use capability::{Animated, Measured, Rendered, ScreenAware, ScreenParts};
 pub use frame::{Env, Frame, NavFacts};
 pub use host::{ShellHost, ShellLayout};
 pub use parts::{Parts, ShellCx};
+pub use presets::{centered, fullscreen, sidebar, split, workspace};
 pub use spec::{ShellSpec, SpecLayout, standard_frame};
 pub use updater::Updater;
 pub use width::settle_room;

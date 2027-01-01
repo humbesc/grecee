@@ -150,7 +150,7 @@ impl ShellSpec {
             },
         );
         match self.breakpoints {
-            Some(breakpoints) => host.with_breakpoints(breakpoints),
+            Some(breakpoints) => host.breakpoints(breakpoints),
             None => host,
         }
     }
@@ -159,7 +159,7 @@ impl ShellSpec {
     pub fn build_with<L: ShellLayout>(self, layout: L) -> ShellHost<L> {
         let host = ShellHost::from_parts(self.id, self.modules, layout);
         match self.breakpoints {
-            Some(breakpoints) => host.with_breakpoints(breakpoints),
+            Some(breakpoints) => host.breakpoints(breakpoints),
             None => host,
         }
     }

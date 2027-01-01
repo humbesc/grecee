@@ -177,9 +177,9 @@ impl Sides {
             .map(|panel| panel.view().clone())
     }
 
-    /// The spring value of `region`, for tests and diagnostics.
-    pub fn spring_value(&self, region: Region) -> Option<f32> {
-        self.springs.get(&region).map(|spring| spring.value)
+    /// The open spring of `region`, for tests and diagnostics.
+    pub fn spring_state(&self, region: Region) -> Option<&Sprung> {
+        self.springs.get(&region)
     }
 
     /// Applies a dragged size to `region`, clamped to the shell-level limits.
