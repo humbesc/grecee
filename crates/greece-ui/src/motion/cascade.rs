@@ -25,7 +25,10 @@ pub struct Cascade {
 impl Cascade {
     /// Creates a cascade of `count` rows, not yet started (all rows hidden).
     pub fn new(count: usize) -> Self {
-        Self { count, elapsed: 0.0 }
+        Self {
+            count,
+            elapsed: 0.0,
+        }
     }
 
     /// Restarts from hidden, for example when the list content changes.

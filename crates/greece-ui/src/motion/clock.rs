@@ -19,9 +19,9 @@ impl FrameClock {
 
     /// Seconds since the previous tick, capped at 0.1.
     pub fn tick(&mut self, now: Instant) -> f32 {
-        let dt = self
-            .last
-            .map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32());
+        let dt = self.last.map_or(0.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32()
+        });
         self.last = Some(now);
         dt.min(MAX_STEP)
     }

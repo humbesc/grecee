@@ -65,12 +65,22 @@ impl Flight {
 
     /// The rectangle layout assigned most recently.
     pub fn target(&self) -> FlightRect {
-        FlightRect::new(self.x.target, self.y.target, self.width.target, self.height.target)
+        FlightRect::new(
+            self.x.target,
+            self.y.target,
+            self.width.target,
+            self.height.target,
+        )
     }
 
     /// The rectangle to draw now.
     pub fn rect(&self) -> FlightRect {
-        FlightRect::new(self.x.value, self.y.value, self.width.value, self.height.value)
+        FlightRect::new(
+            self.x.value,
+            self.y.value,
+            self.width.value,
+            self.height.value,
+        )
     }
 
     /// Moves time forward by `dt` seconds. Reduced motion lands at once.

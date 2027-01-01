@@ -27,7 +27,11 @@ pub fn ease_in_out_cubic(t: f32) -> f32 {
 /// Exponential deceleration: very fast start, long soft landing.
 pub fn ease_out_expo(t: f32) -> f32 {
     let t = unit(t);
-    if t >= 1.0 { 1.0 } else { 1.0 - 2f32.powf(-10.0 * t) }
+    if t >= 1.0 {
+        1.0
+    } else {
+        1.0 - 2f32.powf(-10.0 * t)
+    }
 }
 
 /// Classic smooth step `3t² - 2t³`.

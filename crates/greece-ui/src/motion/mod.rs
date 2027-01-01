@@ -15,8 +15,9 @@
 //!
 //! Interaction helpers (caller-owned state, advanced by `dt` seconds from a
 //! [`FrameClock`]): [`HoverFade`], [`PressScale`], [`Presence`], [`Flight`],
-//! [`Cascade`] and [`Springs`], with the [`easing`](self) curves they share. Frame-aware variants of every animation
-//! call `window.request_animation_frame()` while the value is still moving.
+//! [`Cascade`] and [`Springs`], with the easing curves they share.
+//!
+//! Frame-aware variants of every animation call `window.request_animation_frame()` while the value is still moving.
 
 mod cascade;
 mod clock;
@@ -38,12 +39,11 @@ mod tests;
 pub use cascade::Cascade;
 pub use clock::FrameClock;
 pub use easing::{CubicBezier, ease_in_out_cubic, ease_out_cubic, ease_out_expo, smoothstep};
+pub use effects::{Entrance, Exit, crossfade_opacity};
 pub use flight::{Flight, FlightRect};
 pub use hover::HoverFade;
 pub use presence::{Presence, PresencePhase};
 pub use press::{PressScale, PressStrength};
-pub use springs::{Settling, Springs};
-pub use effects::{Entrance, Exit, crossfade_opacity};
 pub use settings::{
     DEFAULT_EFFECT_DURATION, MotionPace, MotionSettings, ReduceMotion, set_motion_pace,
     set_reduce_motion,
@@ -52,6 +52,7 @@ pub use settings::{
 pub use smooth::LayoutProperty;
 pub use smooth::{Smooth, SmoothProperty};
 pub use spring::{DEFAULT_DAMPING, DEFAULT_STIFFNESS, DEFAULT_THRESHOLD, Spring, Sprung};
+pub use springs::{Settling, Springs};
 
 use gpui::Window;
 
