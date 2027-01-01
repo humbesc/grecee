@@ -161,6 +161,7 @@ pub struct Menu {
     pointer: Option<Point<Pixels>>,
     pick_on_release: bool,
     close_on_leave: bool,
+    close_on_outside_click: bool,
 }
 
 impl Menu {
@@ -177,6 +178,7 @@ impl Menu {
             pointer: None,
             pick_on_release: false,
             close_on_leave: false,
+            close_on_outside_click: true,
         }
     }
 
@@ -235,6 +237,14 @@ impl Menu {
     /// reacts to a leave, so a menu the pointer never entered stays open.
     pub fn close_on_leave(mut self, close: bool) -> Self {
         self.close_on_leave = close;
+        self
+    }
+
+    /// Calls `on_close` on a mouse press outside the menu. On by default. A
+    /// press inside the open submenu does not count. Pass `false` for a menu
+    /// that is always drawn, like an inline one in a page or a demo.
+    pub fn close_on_outside_click(mut self, close: bool) -> Self {
+        self.close_on_outside_click = close;
         self
     }
 
@@ -433,6 +443,20 @@ impl RenderOnce for Menu {
         };
         let mut list = container(&self.id, self.label.resolve(), &theme, &focus, cx)
             .on_key_down(move |event, window, cx| keys.handle(event, window, cx));
+        // A submenu (it has `on_back`) leaves outside clicks to its parent:
+        // a press on the parent's rows is outside the submenu.
+        let outside = self
+            .on_close
+            .clone()
+            .filter(|_| self.close_on_outside_click && self.on_back.is_none());
+        if let Some(close) = outside {
+            let outside_state = state.clone();
+            list = list.on_mouse_down_out(move |_, window, cx| {
+                if !outside_state.read(cx).sub_hovered {
+                    close(window, cx);
+                }
+            });
+        }
         let leave = self.on_close.clone().filter(|_| self.close_on_leave);
         state.update(cx, |s, _| s.leave_close = leave.clone());
         let report = self.on_hover.clone();

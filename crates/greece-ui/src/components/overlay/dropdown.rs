@@ -228,6 +228,8 @@ impl Dropdown {
         .aria_label(Msg::literal(name))
         .autofocus(true)
         .close_on_leave(self.close_on_leave)
+        // The Popover around the list already closes on an outside click.
+        .close_on_outside_click(false)
         .on_close(move |window, cx| close(window, cx));
         for (i, option) in self.options.iter().enumerate() {
             let mut item = MenuItem::new(

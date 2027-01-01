@@ -64,6 +64,7 @@ fn row(id: &'static str, label: &'static str, picked: &Picked) -> MenuItem {
 
 fn plain_menu(id: &'static str, key: &Picked) -> Menu {
     Menu::new(id)
+        .close_on_outside_click(false)
         .heading("gallery-overlays-menu-heading")
         .item(row("copy", "gallery-overlays-menu-copy", key).shortcut(Msg::literal("Ctrl+C")))
         .item(row("paste", "gallery-overlays-menu-paste", key).shortcut(Msg::literal("Ctrl+V")))
@@ -82,6 +83,7 @@ fn menu(window: &mut Window, cx: &mut App) -> AnyElement {
         .state(
             "gallery-overlays-state-checks",
             Menu::new("menu-checks")
+                .close_on_outside_click(false)
                 .item(row("wrap", "gallery-overlays-menu-wrap", key).checked(true))
                 .item(row("ruler", "gallery-overlays-menu-ruler", key).checked(false))
                 .item(row("locked", "gallery-overlays-menu-locked", key).disabled(true)),
@@ -89,6 +91,7 @@ fn menu(window: &mut Window, cx: &mut App) -> AnyElement {
         .state(
             "gallery-overlays-state-submenu",
             Menu::new("menu-sub")
+                .close_on_outside_click(false)
                 .item(row("new", "gallery-overlays-menu-new", key))
                 .item(
                     MenuItem::new("share", "gallery-overlays-menu-share")
@@ -98,14 +101,18 @@ fn menu(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-overlays-state-long",
-            Menu::new("menu-long").item(
-                row("long", "gallery-overlays-menu-long", key)
-                    .shortcut(Msg::literal("Ctrl+Shift+Alt+L")),
-            ),
+            Menu::new("menu-long")
+                .close_on_outside_click(false)
+                .item(
+                    row("long", "gallery-overlays-menu-long", key)
+                        .shortcut(Msg::literal("Ctrl+Shift+Alt+L")),
+                ),
         )
         .state(
             "gallery-overlays-state-short",
-            Menu::new("menu-short").item(row("ok", "gallery-overlays-menu-ok", key)),
+            Menu::new("menu-short")
+                .close_on_outside_click(false)
+                .item(row("ok", "gallery-overlays-menu-ok", key)),
         );
     let stage = SurfaceStage::new().child(plain_menu("menu-stage", key));
     let probe = WidthProbe::new(Room::Narrow).child(plain_menu("menu-narrow", key));
