@@ -11,7 +11,7 @@
 //! ```
 
 use gpui::prelude::*;
-use gpui::{ClickEvent, ElementId, FocusHandle, Hsla, Pixels, SharedString, Window};
+use gpui::{ClickEvent, ElementId, FocusHandle, Hsla, Pixels, Window};
 
 use super::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::{IconSource, StateStyle};
@@ -26,13 +26,13 @@ pub struct IconButton {
 
 impl IconButton {
     /// Creates an icon button with a stable id, icon, and accessible label.
-    /// The label is literal text. Add [`IconButton::tooltip`] to show it on hover.
+    /// A `&'static str` is a message key; a `String` is literal text. Add [`IconButton::tooltip`] to show it on hover.
     pub fn new(
         id: impl Into<ElementId>,
         icon: impl Into<IconSource>,
-        aria_label: impl Into<SharedString>,
+        aria_label: impl Into<Msg>,
     ) -> Self {
-        let label: SharedString = aria_label.into();
+        let label: Msg = aria_label.into();
         Self {
             button: Button::bare(id)
                 .variant(ButtonVariant::Ghost)
@@ -104,7 +104,7 @@ impl IconButton {
     }
 
     /// Overrides the accessible name.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<Msg>) -> Self {
         self.button = self.button.aria_label(label);
         self
     }
@@ -135,7 +135,7 @@ impl RenderOnce for IconButton {
 pub fn icon_button(
     id: impl Into<ElementId>,
     icon: impl Into<IconSource>,
-    aria_label: impl Into<SharedString>,
+    aria_label: impl Into<Msg>,
 ) -> IconButton {
     IconButton::new(id, icon, aria_label)
 }

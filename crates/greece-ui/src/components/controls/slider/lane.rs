@@ -1,9 +1,7 @@
 //! The drawn lane shared by `Slider` and `RangeSlider`.
 //!
-//! Responsibility: draw the track, the filled part and one to two handles,
-//! and turn pointer, keyboard and screen-reader input into value changes
-//! through one callback. The numbers come from `Scale`; the caller decides
-//! what a change means.
+//! Responsibility: draw the track, the filled part and one to two handles.
+//! Input handling lives in `input`; the numbers come from `Scale`.
 //!
 //! Layer: sits on whatever surface holds it. States: default, hover, pressed
 //! (dragging), focus-visible, disabled.
@@ -11,14 +9,15 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::accesskit::{Action, Orientation};
+use gpui::accesskit::Orientation;
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, ElementId, Empty, FocusHandle, KeyDownEvent, MouseButton, Pixels, Role,
-    Stateful, Window, canvas, div, px, relative,
+    App, Bounds, ElementId, Entity, FocusHandle, Hsla, Pixels, Role, SharedString, Stateful,
+    Window, canvas, div, px, relative,
 };
 
-use super::scale::{Scale, limits, nearest};
+use super::input::{Shared, wire_handle, wire_pointer};
+use super::scale::Scale;
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -34,14 +33,14 @@ pub(super) type OnChange = Rc<dyn Fn(usize, f32, &mut Window, &mut App)>;
 pub(super) type ValueText = Rc<dyn Fn(f32) -> Msg>;
 
 /// Marker payload of a handle drag, so the lane only reacts to its own drags.
-struct SliderDrag;
+pub(super) struct SliderDrag;
 
 /// What survives between frames: the measured lane, the handle being
 /// dragged and one focus handle per slider handle.
-struct LaneState {
-    bounds: Bounds<Pixels>,
-    drag: Option<usize>,
-    focus: Vec<FocusHandle>,
+pub(super) struct LaneState {
+    pub bounds: Bounds<Pixels>,
+    pub drag: Option<usize>,
+    pub focus: Vec<FocusHandle>,
 }
 
 /// Everything a lane needs to draw and to report.
@@ -58,30 +57,15 @@ pub(super) struct Lane {
     pub on_change: Option<OnChange>,
 }
 
-/// Value at the pointer's horizontal position, as a share of the lane.
-fn pointer_fraction(bounds: Bounds<Pixels>, x: Pixels) -> Option<f32> {
-    let width = bounds.size.width.as_f32();
-    (width > 0.0).then(|| ((x - bounds.left()).as_f32() / width).clamp(0.0, 1.0))
-}
-
-/// Reports `value` for handle `index`, kept between its neighbours, if it changed.
-fn emit(
-    lane: &(Scale, Rc<[f32]>, Option<OnChange>),
-    index: usize,
-    value: f32,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let (scale, values, on_change) = lane;
-    let Some(on_change) = on_change else { return };
-    let (low, high) = limits(scale, values, index);
-    let value = value.clamp(low, high);
-    if value != values[index] {
-        on_change(index, value, window, cx);
-    }
+/// Sizes and colors shared by the parts of one lane frame.
+struct Look {
+    thumb: f32,
+    track: f32,
+    edge: Hsla,
 }
 
 impl Lane {
+    /// Draws the lane and wires its input. Returns the root element.
     pub fn render(self, window: &mut Window, cx: &mut App) -> Stateful<gpui::Div> {
         let count = self.values.len();
         let state = window.use_keyed_state((self.id.clone(), "lane"), cx, |_, cx| LaneState {
@@ -96,146 +80,36 @@ impl Lane {
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let thumb = metrics.control_height_sm * THUMB_SHARE;
-        let track = metrics.spacing_1;
         let disabled = self.disabled;
-        let scale = self.scale;
         let values: Rc<[f32]> = self.values.iter().copied().collect();
-        let fractions: Vec<f32> = values.iter().map(|v| scale.fraction(*v)).collect();
-        let shared = (scale, values.clone(), self.on_change.clone());
-
-        // Filled part: from the start for one handle, between handles for two.
-        let (fill_from, fill_to) = match fractions.as_slice() {
-            [only] => (0.0, *only),
-            [low, high, ..] => (*low, *high),
-            [] => (0.0, 0.0),
-        };
-        let (track_color, fill_color, edge_color) = if disabled {
-            (theme.surface_active, theme.text_disabled, theme.text_disabled)
-        } else {
-            (theme.surface_active, theme.progress, theme.progress)
+        let shared = (self.scale, values, self.on_change.clone());
+        let look = Look {
+            thumb,
+            track: metrics.spacing_1,
+            edge: if disabled {
+                theme.text_disabled
+            } else {
+                theme.progress
+            },
         };
         let lane = div()
             .relative()
             .w_full()
             .h(px(thumb))
-            .child(
-                div()
-                    .absolute()
-                    .top(px((thumb - track) / 2.0))
-                    .left_0()
-                    .right_0()
-                    .h(px(track))
-                    .rounded(px(metrics.radius_full))
-                    .bg(track_color),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(px((thumb - track) / 2.0))
-                    .left(relative(fill_from))
-                    .w(relative(fill_to - fill_from))
-                    .h(px(track))
-                    .rounded(px(metrics.radius_full))
-                    .bg(fill_color),
-            )
-            .child({
-                let state = state.clone();
-                canvas(
-                    move |bounds, _, cx| state.update(cx, |s, _| s.bounds = bounds),
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full()
-            })
+            .child(self.track_bars(&look, cx))
+            .child(measure(state.clone()))
             .children((0..count).map(|i| {
                 let handle = focus[i].clone();
-                let focused = handle.is_focused(window);
-                let shown = self.bubble && !disabled && (drag == Some(i) || focused);
-                let name = self.names[i].resolve();
-                let text = (self.text)(values[i]).resolve();
-                let mut el = interactive(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left(relative(fractions[i]))
-                        .ml(px(-thumb / 2.0))
-                        .size(px(thumb))
-                        .rounded(px(metrics.radius_full))
-                        .border(px(metrics.border_width * 2.0))
-                        .border_color(edge_color)
-                        .bg(if disabled { theme.surface_hover } else { theme.surface }),
-                    Interaction {
-                        id: handle_id(&self.id, count, i),
-                        role: Role::Slider,
-                        label: name,
-                        disabled,
-                        focus: Some(handle),
-                        focusable: true,
-                    },
-                )
-                .aria_numeric_value(f64::from(values[i]))
-                .aria_min_numeric_value(f64::from(scale.min))
-                .aria_max_numeric_value(f64::from(scale.max))
-                .aria_numeric_value_step(f64::from(if scale.step > 0.0 {
-                    scale.step
-                } else {
-                    (scale.max - scale.min) / 100.0
-                }))
-                .aria_orientation(Orientation::Horizontal)
-                .aria_value(text.clone());
-                if disabled {
-                    return el;
-                }
-                el = el
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.surface_hover))
-                    .focus_visible(|s| s.border_color(theme.focus_ring).bg(theme.progress));
-                let key_lane = shared.clone();
-                el = el.on_key_down(move |event: &KeyDownEvent, window, cx| {
-                    let current = key_lane.1[i];
-                    if let Some(next) = key_lane.0.key_target(current, &event.keystroke.key) {
-                        emit(&key_lane, i, next, window, cx);
-                        cx.stop_propagation();
-                    }
-                });
-                for (action, key) in [(Action::Increment, "right"), (Action::Decrement, "left")] {
-                    let action_lane = shared.clone();
-                    el = el.on_a11y_action(action, move |_, window, cx| {
-                        if let Some(next) = action_lane.0.key_target(action_lane.1[i], key) {
-                            emit(&action_lane, i, next, window, cx);
-                        }
-                    });
-                }
-                if shown {
-                    el = el.child(
-                        div()
-                            .absolute()
-                            .bottom(px(thumb + metrics.spacing_1))
-                            .left_0()
-                            .w(px(thumb))
-                            .flex()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .whitespace_nowrap()
-                                    .px(px(metrics.spacing_2))
-                                    .py(px(metrics.spacing_1))
-                                    .rounded(px(metrics.radius_sm))
-                                    .border(px(metrics.border_width))
-                                    .border_color(theme.border)
-                                    .bg(theme.popover)
-                                    .text_color(theme.popover_foreground)
-                                    .text_size(px(metrics.font_size_sm))
-                                    .child(text),
-                            ),
-                    );
-                }
-                el
+                let shown =
+                    self.bubble && !disabled && (drag == Some(i) || handle.is_focused(window));
+                self.handle(&look, &shared, i, handle, shown, cx)
             }));
 
-        let mut root = div()
-            .id(ElementId::NamedChild(Arc::new(self.id.clone()), "lane".into()))
+        let root = div()
+            .id(ElementId::NamedChild(
+                Arc::new(self.id.clone()),
+                "lane".into(),
+            ))
             .flex()
             .items_center()
             .w_full()
@@ -245,55 +119,154 @@ impl Lane {
         if disabled || self.on_change.is_none() {
             return root;
         }
+        wire_pointer(root, shared, state, focus, thumb)
+    }
 
-        let press = (shared.clone(), state.clone(), focus);
-        let drag_lane = (shared, state.clone());
-        root = root
+    /// The empty track and the filled part over it.
+    fn track_bars(&self, look: &Look, cx: &App) -> impl IntoElement {
+        let theme = cx.theme();
+        let radius = px(theme.metrics.radius_full);
+        let top = px((look.thumb - look.track) / 2.0);
+        let fractions: Vec<f32> = self
+            .values
+            .iter()
+            .map(|v| self.scale.fraction(*v))
+            .collect();
+        // Filled part: from the start for one handle, between handles for two.
+        let (from, to) = match fractions.as_slice() {
+            [only] => (0.0, *only),
+            [low, high, ..] => (*low, *high),
+            [] => (0.0, 0.0),
+        };
+        let fill = if self.disabled {
+            theme.text_disabled
+        } else {
+            theme.progress
+        };
+        div()
+            .absolute()
+            .size_full()
+            .child(
+                div()
+                    .absolute()
+                    .top(top)
+                    .left_0()
+                    .right_0()
+                    .h(px(look.track))
+                    .rounded(radius)
+                    .bg(theme.surface_active),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(top)
+                    .left(relative(from))
+                    .w(relative(to - from))
+                    .h(px(look.track))
+                    .rounded(radius)
+                    .bg(fill),
+            )
+    }
+
+    /// Handle `i`: its node, numeric value for screen readers, input and bubble.
+    fn handle(
+        &self,
+        look: &Look,
+        shared: &Shared,
+        i: usize,
+        focus: FocusHandle,
+        shown: bool,
+        cx: &App,
+    ) -> Stateful<gpui::Div> {
+        let theme = cx.theme();
+        let metrics = &theme.metrics;
+        let (scale, disabled) = (self.scale, self.disabled);
+        let value = self.values[i];
+        let text = (self.text)(value).resolve();
+        let mut el = interactive(
+            div()
+                .absolute()
+                .top_0()
+                .left(relative(scale.fraction(value)))
+                .ml(px(-look.thumb / 2.0))
+                .size(px(look.thumb))
+                .rounded(px(metrics.radius_full))
+                .border(px(metrics.border_width * 2.0))
+                .border_color(look.edge)
+                .bg(if disabled {
+                    theme.surface_hover
+                } else {
+                    theme.surface
+                }),
+            Interaction {
+                id: handle_id(&self.id, self.values.len(), i),
+                role: Role::Slider,
+                label: self.names[i].resolve(),
+                disabled,
+                focus: Some(focus),
+                focusable: true,
+            },
+        )
+        .aria_numeric_value(f64::from(value))
+        .aria_min_numeric_value(f64::from(scale.min))
+        .aria_max_numeric_value(f64::from(scale.max))
+        .aria_numeric_value_step(f64::from(if scale.step > 0.0 {
+            scale.step
+        } else {
+            (scale.max - scale.min) / 100.0
+        }))
+        .aria_orientation(Orientation::Horizontal)
+        .aria_value(text.clone());
+        if disabled {
+            return el;
+        }
+        el = el
             .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-                let (lane, state, focus) = &press;
-                let bounds = state.read(cx).bounds;
-                let Some(f) = pointer_fraction(bounds, event.position.x) else {
-                    return;
-                };
-                let i = nearest(&lane.0, &lane.1, f);
-                state.update(cx, |s, cx| {
-                    s.drag = Some(i);
-                    cx.notify();
-                });
-                window.focus(&focus[i], cx);
-                // Pressing on the handle itself starts a drag without a jump.
-                let on_handle = (lane.0.fraction(lane.1[i]) - f).abs() * bounds.size.width.as_f32()
-                    <= thumb / 2.0;
-                if !on_handle {
-                    emit(lane, i, lane.0.at_fraction(f), window, cx);
-                }
-                cx.stop_propagation();
-            })
-            .on_drag_move::<SliderDrag>(move |event, window, cx| {
-                let (lane, state) = &drag_lane;
-                let (drag, bounds) = {
-                    let s = state.read(cx);
-                    (s.drag, s.bounds)
-                };
-                let (Some(i), Some(f)) = (drag, pointer_fraction(bounds, event.event.position.x))
-                else {
-                    return;
-                };
-                emit(lane, i, lane.0.at_fraction(f), window, cx);
-            })
-            .on_drag(SliderDrag, |_, _, _, cx| cx.new(|_| Empty));
-        let (up, up_out) = (state.clone(), state);
-        root.on_mouse_up(MouseButton::Left, move |_, _, cx| end_drag(&up, cx))
-            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| end_drag(&up_out, cx))
+            .hover(|s| s.bg(theme.surface_hover))
+            .focus_visible(|s| s.border_color(theme.focus_ring).bg(theme.progress));
+        el = wire_handle(el, shared, i);
+        if shown {
+            el = el.child(bubble(look.thumb, text, cx));
+        }
+        el
     }
 }
 
-fn end_drag(state: &gpui::Entity<LaneState>, cx: &mut App) {
-    state.update(cx, |s, cx| {
-        s.drag = None;
-        cx.notify();
-    });
+/// An empty canvas that records the lane's bounds for pointer math.
+fn measure(state: Entity<LaneState>) -> impl IntoElement {
+    canvas(
+        move |bounds, _, cx| state.update(cx, |s, _| s.bounds = bounds),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// The value bubble above a handle.
+fn bubble(thumb: f32, text: SharedString, cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let metrics = &theme.metrics;
+    div()
+        .absolute()
+        .bottom(px(thumb + metrics.spacing_1))
+        .left_0()
+        .w(px(thumb))
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .flex_none()
+                .whitespace_nowrap()
+                .px(px(metrics.spacing_2))
+                .py(px(metrics.spacing_1))
+                .rounded(px(metrics.radius_sm))
+                .border(px(metrics.border_width))
+                .border_color(theme.border)
+                .bg(theme.popover)
+                .text_color(theme.popover_foreground)
+                .text_size(px(metrics.font_size_sm))
+                .child(text),
+        )
 }
 
 /// Element id of handle `index`. A single handle uses the lane's own id, so

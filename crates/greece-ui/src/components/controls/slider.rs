@@ -1,7 +1,7 @@
 //! A value slider and a two-handle range slider.
 //!
-//! Single responsibility: the public builders and the meaning of a change
-//! (one value, or a low and high pair). Drawing and input live in `lane`, and
+//! Responsibility: the public builders and the meaning of a change
+//! (one value, or a low and high pair). Drawing lives in `lane`, input in `input`, and
 //! the number math in `scale`.
 //!
 //! Layer: sits on whatever surface holds it. States: default, hover, pressed
@@ -21,6 +21,7 @@
 //!     .on_change(|next, _window, cx| { /* store `next` */ });
 //! ```
 
+mod input;
 mod lane;
 mod scale;
 
@@ -74,6 +75,12 @@ impl Common {
             bubble: false,
             text: None,
         }
+    }
+
+    /// The handle name. A slider without a label has no spoken name.
+    fn name(&self, id: &ElementId) -> Msg {
+        debug_assert!(self.label.is_some(), "slider `{id}` has no spoken name");
+        self.label.clone().unwrap_or_else(|| Msg::literal(""))
     }
 
     fn lane(
@@ -178,14 +185,10 @@ impl Slider {
 
 impl RenderOnce for Slider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let name = self
-            .common
-            .label
-            .clone()
-            .unwrap_or_else(|| Msg::literal(self.id.to_string()));
-        let on_change = self
-            .on_change
-            .map(|f| Rc::new(move |_: usize, v, w: &mut Window, cx: &mut App| f(v, w, cx)) as OnChange);
+        let name = self.common.name(&self.id);
+        let on_change = self.on_change.map(|f| {
+            Rc::new(move |_: usize, v, w: &mut Window, cx: &mut App| f(v, w, cx)) as OnChange
+        });
         self.common
             .lane(self.id, vec![self.value], vec![name], on_change)
             .render(window, cx)
@@ -228,11 +231,7 @@ impl RangeSlider {
 
 impl RenderOnce for RangeSlider {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let base = self
-            .common
-            .label
-            .clone()
-            .unwrap_or_else(|| Msg::literal(self.id.to_string()));
+        let base = self.common.name(&self.id);
         let names = vec![
             Msg::key("greece-range-slider-low").arg("label", base.resolve().to_string()),
             Msg::key("greece-range-slider-high").arg("label", base.resolve().to_string()),

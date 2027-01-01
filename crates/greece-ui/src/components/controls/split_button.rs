@@ -21,8 +21,7 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, ElementId, FocusHandle, Pixels, Role, SharedString, StyleRefinement, Window,
-    div, px,
+    App, ClickEvent, ElementId, FocusHandle, Pixels, Role, StyleRefinement, Window, div, px,
 };
 
 use super::button::{Button, ButtonSize, ButtonVariant};
@@ -49,7 +48,7 @@ pub struct SplitButton {
     disabled: bool,
     expanded: bool,
     focus_handle: Option<FocusHandle>,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
     on_click: Option<Handler>,
     on_menu: Option<Handler>,
 }
@@ -123,7 +122,7 @@ impl SplitButton {
     }
 
     /// Overrides the accessible name of the action half.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+    pub fn aria_label(mut self, label: impl Into<Msg>) -> Self {
         self.aria_label = Some(label.into());
         self
     }
@@ -163,10 +162,7 @@ impl RenderOnce for SplitButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let parent = Arc::new(self.id.clone());
-        let name = self
-            .aria_label
-            .clone()
-            .unwrap_or_else(|| self.label.resolve());
+        let name = self.aria_label.as_ref().unwrap_or(&self.label).resolve();
         let mut action = Button::bare(ElementId::NamedChild(parent.clone(), "action".into()))
             .label(self.label)
             .variant(self.variant)

@@ -30,15 +30,15 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, CursorStyle, ElementId, Entity, FocusHandle,
-    KeyDownEvent, Role, SharedString, Window, div, px,
+    AnyElement, App, ClickEvent, CursorStyle, Div, ElementId, Entity, FocusHandle, KeyDownEvent,
+    Pixels, Role, SharedString, Stateful, Window, div, px,
 };
 
-use super::input::{clipboard_text, set_clipboard_text};
 use super::input::edit::{Command, Selection, apply};
 use super::input::keys::{KeyAction, action_for};
+use super::input::{clipboard_text, set_clipboard_text};
 use crate::components::style::{StateStyle, apply_state_style};
-use crate::interactive::{Interaction, interactive, props};
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
@@ -55,7 +55,7 @@ pub struct TextInput {
     placeholder: Option<Msg>,
     label: Option<Msg>,
     description: Option<Msg>,
-    aria_label: Option<SharedString>,
+    aria_label: Option<Msg>,
     disabled: bool,
     invalid: bool,
     clearable: bool,
@@ -139,7 +139,7 @@ impl TextInput {
         self
     }
 
-    props!();
+    named_props!();
 
     /// Reports the next value after an edit. Without it the input is read-only.
     pub fn on_change(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
@@ -227,33 +227,35 @@ impl KeyContext {
     }
 }
 
-impl RenderOnce for TextInput {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let metrics = &theme.metrics;
-        let focus_color = theme.border_focused;
-        let selection = window.use_keyed_state((self.id.clone(), "selection"), cx, |_, _| {
-            Selection::END
-        });
-        let own_focus = window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
-            cx.focus_handle()
-        });
-        let focus = self
-            .focus_handle
-            .unwrap_or_else(|| own_focus.read(cx).clone());
-        let focused = focus.is_focused(window) && !self.disabled;
-
-        let value = self.value;
-        let multiline = self.rows > 1;
+impl TextInput {
+    /// The accessible name: the caller's, else the label, else the placeholder.
+    fn spoken_name(&self) -> SharedString {
         let name = self
             .aria_label
-            .or_else(|| self.label.as_ref().map(Msg::resolve))
-            .or_else(|| self.placeholder.as_ref().map(Msg::resolve))
-            .unwrap_or_else(|| SharedString::from(self.id.to_string()));
-        let placeholder = self.placeholder.as_ref().map(Msg::resolve);
-        let line_height = window.line_height();
-        let current = (*selection.read(cx)).clamp(&value);
+            .as_ref()
+            .or(self.label.as_ref())
+            .or(self.placeholder.as_ref())
+            .map(Msg::resolve);
+        debug_assert!(
+            name.is_some(),
+            "text input `{}` has no spoken name",
+            self.id
+        );
+        name.unwrap_or_default()
+    }
 
+    /// The bordered box: state style, accessibility node and cursor.
+    fn frame(
+        &self,
+        theme: &Theme,
+        line_height: Pixels,
+        focus: FocusHandle,
+        value: &SharedString,
+        placeholder: Option<SharedString>,
+    ) -> Stateful<Div> {
+        let metrics = &theme.metrics;
+        let focus_color = theme.border_focused;
+        let multiline = self.rows > 1;
         let border = if self.invalid {
             theme.destructive
         } else {
@@ -278,7 +280,7 @@ impl RenderOnce for TextInput {
             )
             .overlay(&self.style);
 
-        let mut root = interactive(
+        let root = interactive(
             div()
                 .flex()
                 .flex_row()
@@ -301,19 +303,44 @@ impl RenderOnce for TextInput {
                 } else {
                     Role::TextInput
                 },
-                label: name,
+                label: self.spoken_name(),
                 disabled: self.disabled,
                 focus: Some(focus),
                 focusable: true,
             },
         )
         .aria_value(value.clone())
-        .when_some(placeholder.clone(), |this, text| this.aria_placeholder(text))
+        .when_some(placeholder.clone(), |this, text| {
+            this.aria_placeholder(text)
+        })
         .when_some(self.description.as_ref(), |this, text| {
             this.aria_description(text.resolve())
         })
         .focus(move |style| style.border_color(focus_color));
-        root = apply_state_style(root, &style, self.disabled);
+        apply_state_style(root, &style, self.disabled)
+    }
+}
+
+impl RenderOnce for TextInput {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let selection =
+            window.use_keyed_state((self.id.clone(), "selection"), cx, |_, _| Selection::END);
+        let own_focus =
+            window.use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle());
+        let focus = self
+            .focus_handle
+            .clone()
+            .unwrap_or_else(|| own_focus.read(cx).clone());
+        let focused = focus.is_focused(window) && !self.disabled;
+
+        let value = self.value.clone();
+        let multiline = self.rows > 1;
+        let placeholder = self.placeholder.as_ref().map(Msg::resolve);
+        let line_height = window.line_height();
+        let current = (*selection.read(cx)).clamp(&value);
+
+        let mut root = self.frame(&theme, line_height, focus, &value, placeholder.clone());
 
         if !self.disabled {
             let keys = Rc::new(KeyContext {
@@ -382,7 +409,11 @@ fn body(
         column = column.child(line(theme, text, start, in_line, caret, line_height));
         start = end + 1;
     }
-    if multiline { column } else { column.whitespace_nowrap() }
+    if multiline {
+        column
+    } else {
+        column.whitespace_nowrap()
+    }
 }
 
 /// One line of text, cut at the selection edges and the caret.

@@ -1,6 +1,6 @@
 //! Controlled switch: a track with a thumb that slides.
 //!
-//! Single responsibility: draw the track and thumb and animate the thumb;
+//! Responsibility: draw the track and animate the thumb;
 //! the row, labels, states and wiring come from the shared `Toggle`.
 //!
 //! Layer: sits on whatever surface holds it. States: default, hover, pressed,
@@ -22,7 +22,6 @@ use gpui::{App, ElementId, Role, StyleRefinement, Window, div, px};
 
 use super::toggle::Toggle;
 use crate::components::style::StateStyle;
-use crate::interactive::props;
 use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
@@ -76,7 +75,7 @@ impl Switch {
         }
     }
 
-    props!(delegate toggle);
+    named_props!(delegate toggle);
 
     /// Sets a visible and accessible label. A `&'static str` is an i18n key.
     pub fn label(mut self, label: impl Into<Msg>) -> Self {
