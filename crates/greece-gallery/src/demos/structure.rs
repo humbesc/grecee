@@ -6,9 +6,8 @@
 //! The cards and panels are opaque, so there is no surface stage.
 
 use greece::gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
-use greece::layout::Room;
 use greece::{
-    Card, Container, Fact, InfoCard, Msg, NavBar, NavBarItem, PageDots, PanelSide, Separator,
+    Card, Container, Fact, InfoCard, Msg, NavBar, NavBarItem, PageDots, PanelSide, Room, Separator,
     SidePanel, Tab, TabBar, TabStyle, Tabs, ThemeContextExt as _,
 };
 
@@ -76,7 +75,6 @@ fn media(cx: &App, height: f32) -> impl IntoElement {
 fn card(window: &mut Window, cx: &mut App) -> AnyElement {
     let (clicks, count) = held(window, cx, "card-clicks", 0_u32);
     let (chosen, is_chosen) = held(window, cx, "card-chosen", false);
-    let wide = |id: &'static str| div().w(px(240.0)).child(Card::new(id));
     let states = StateRow::new()
         .state(
             "gallery-structure-state-default",
@@ -174,7 +172,6 @@ fn card(window: &mut Window, cx: &mut App) -> AnyElement {
                     count.to_string(),
                 )),
         );
-    let _ = wide;
     DemoFrame::new("Card", DONE)
         .child(states)
         .child(Note::new("gallery-structure-note-card"))
