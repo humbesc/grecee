@@ -31,7 +31,7 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Div, ElementId, Role, SharedString, Stateful, StyleRefinement, Window, div,
+    AnyElement, App, ClickEvent, Div, ElementId, Role, SharedString, Stateful, StyleRefinement, Window, div,
     px, transparent_black,
 };
 
@@ -150,38 +150,31 @@ impl TabBar {
         cx: &mut App,
     ) -> AnyElement {
         let theme = &cx.theme().clone();
-        let metrics = &theme.metrics;
         let tab = &self.tabs[index];
         let selected = index == self.selected;
         let disabled = tab.disabled;
         let segmented = self.style == TabStyle::Segmented;
         let style = tab_style(theme, selected, segmented);
-        let label = tab.label.resolve();
         let mut control = ControlData::new(child_id(&self.id, tab.id.clone()), Role::Tab);
-        control.name = Some(Msg::literal(label.clone()));
         control.disabled = disabled;
         control.states = style;
-        let base = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .cursor_pointer();
-        let mut element = control
-            .wire(base, window, cx)
-            .aria_selected(selected)
-            .aria_position_in_set(position + 1)
-            .aria_size_of_set(self.tabs.len());
-        if !segmented && selected {
-            element = element
-                .border_b(px(metrics.border_width * 2.0))
-                .border_color(theme.accent)
-                .rounded(px(metrics.spacing_0));
-        }
+        let mut data = RowData::new(control, tab.label.clone());
+        data.mark = Some(ChosenMark {
+            state: Tri::from(selected),
+            semantics: Semantics::Select,
+        });
+        data.position = Some((position + 1, self.tabs.len()));
+        let mut element = div().flex_none();
         if !disabled && let Some(on_change) = self.on_change.clone() {
-            element = with_tab_input(element, index, on_change, disabled_flags.clone());
+            let click = on_change.clone();
+            data.press.on_click =
+                Some(Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    click(index, window, cx)
+                }));
+            element = with_tab_keys(element, index, on_change, disabled_flags.clone());
         }
-        element.child(label).into_any_element()
+        let row = data.root(window, cx);
+        element.child(row).into_any_element()
     }
 
     /// The "More" menu holding the tabs that do not fit in the strip.
@@ -221,6 +214,12 @@ fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     if selected && segmented {
         base = base.bg(theme.surface).border_color(theme.border);
     }
+    if selected && !segmented {
+        base = base
+            .border_b(px(metrics.border_width * 2.0))
+            .border_color(theme.accent)
+            .rounded(px(metrics.spacing_0));
+    }
     let mut style = StateStyle::new()
         .default(base)
         .disabled(StyleRefinement::default().text_color(theme.text_disabled));
@@ -232,16 +231,14 @@ fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
     style
 }
 
-/// Click picks the tab; Left and Right pick the neighbor and move focus.
-fn with_tab_input<E: StatefulInteractiveElement>(
+/// Left and Right pick the neighbor and move focus.
+fn with_tab_keys<E: InteractiveElement>(
     element: E,
     index: usize,
     on_change: Change,
     flags: Rc<Vec<bool>>,
 ) -> E {
-    let click = on_change.clone();
     element
-        .on_click(move |_, window, cx| click(index, window, cx))
         .on_key_down(move |event, window, cx| {
             let Some(intent @ (KeyIntent::Prev | KeyIntent::Next)) = KeyIntent::from_key(
                 &event.keystroke.key,

@@ -26,7 +26,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, Hsla, Role, StyleRefinement, Window, div, px, transparent_black};
+use gpui::{App, ClickEvent, Hsla, Role, StyleRefinement, Window, div, px, transparent_black};
 
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
@@ -293,58 +293,47 @@ fn item_row(
     let metrics = &theme.metrics;
     let label = item.label.resolve();
     let item_id = item.id;
-    let mut control = ControlData::new(format!("greece-nav-item-{item_id}"), Role::Button);
-    control.name = Some(Msg::literal(label.clone()));
-    control.frame.shape = Shape::new(Radius::Sm, Border::Hairline);
-    // A row has no surface of its own: clear the level's default fill.
-    let mut rest = StyleRefinement::default()
-        .bg(transparent_black())
-        .border(px(metrics.border_width));
-    control.states = if is_active {
-        StateStyle::new().default(rest.bg(theme.sidebar_accent).text_color(theme.text_primary))
-    } else {
-        rest = rest.text_color(theme.text_secondary);
-        StateStyle::new()
-            .default(rest)
-            .hover(
-                StyleRefinement::default()
-                    .bg(theme.row_hover)
-                    .text_color(theme.text_primary),
-            )
-            .pressed(StyleRefinement::default().bg(theme.row_active))
-    };
-    let base = div()
-        .debug_selector(|| format!("greece-nav-item-{item_id}"))
-        .flex()
-        .flex_none()
-        .items_center()
-        .min_h(px(metrics.row_height_md))
-        .cursor_pointer()
-        .text_size(px(metrics.font_size_md));
-    let mut row = control
-        .wire(base, window, cx)
-        .aria_selected(is_active)
-        .on_key_down(arrow_keys);
-    row = if collapsed {
-        row.justify_center().px(px(metrics.spacing_2))
-    } else {
-        row.flex_row()
-            .gap(px(metrics.spacing_3))
-            .px(px(metrics.spacing_3))
-    };
-    if let Some(on_activate) = on_activate {
-        row = row.on_click(move |_, window, cx| on_activate(item_id, window, cx));
-    }
     let icon_color = if is_active {
         theme.accent
     } else {
         theme.text_secondary
     };
-    row = row.child(item_icon(item.icon, &label, icon_color, cx));
-    if !collapsed {
-        row = row.child(label);
+    let icon = item_icon(item.icon, &label, icon_color, cx);
+    let mut control = ControlData::new(format!("greece-nav-item-{item_id}"), Role::Button);
+    control.frame.shape = Shape::new(Radius::Sm, Border::Hairline);
+    // A row has no surface of its own: clear the level's default fill. The
+    // active and hover fills come from the Row level (`RowTint`).
+    let mut rest = StyleRefinement::default()
+        .bg(transparent_black())
+        .border(px(metrics.border_width))
+        .min_h(px(metrics.row_height_md))
+        .text_size(px(metrics.font_size_md))
+        .text_color(if is_active { theme.text_primary } else { theme.text_secondary });
+    // The collapsed rail keeps the icon centered: the label cell is empty, so
+    // the side padding is the rail's own (spacing_2 plus spacing_3).
+    rest = if collapsed {
+        rest.px(px(metrics.spacing_2 + metrics.spacing_3))
+    } else {
+        rest.gap(px(metrics.spacing_3)).px(px(metrics.spacing_3))
+    };
+    let mut states = StateStyle::new().default(rest);
+    if !is_active {
+        states = states
+            .hover(StyleRefinement::default().text_color(theme.text_primary))
+            .pressed(StyleRefinement::default().bg(theme.row_active));
     }
-    row
+    control.states = states;
+    let mut data = RowData::new(control, Msg::literal(if collapsed { String::new() } else { label.to_string() }));
+    data.press.control.name = Some(Msg::literal(label));
+    data.active = is_active;
+    data.mark = Some(ChosenMark { state: Tri::from(is_active), semantics: Semantics::Select });
+    data.leading = Some(icon);
+    data.press.on_click = on_activate
+        .map(|on_activate| Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| on_activate(item_id, window, cx)) as ClickCallback);
+    div()
+        .debug_selector(|| format!("greece-nav-item-{item_id}"))
+        .on_key_down(arrow_keys)
+        .child(data.root(window, cx))
 }
 
 /// The item's icon, or a lettered disc when it has none.

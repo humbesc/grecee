@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, KeyDownEvent, Role, StyleRefinement, Window, div, px, transparent_black};
+use gpui::{App, ClickEvent, KeyDownEvent, Role, StyleRefinement, Window, div, px, transparent_black};
 
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
@@ -74,24 +74,34 @@ pub(super) fn group_heading(
     let folded = fold.is_folded(index);
     let name = label.resolve();
     let mut control = ControlData::new(format!("greece-nav-group-{index}"), Role::Button);
-    control.name = Some(Msg::literal(name.clone()));
     // A heading has no surface of its own: clear the level's default fill.
     control.states = StateStyle::new()
         .default(
             StyleRefinement::default()
                 .bg(transparent_black())
                 .border(px(metrics.border_width))
+                .gap(px(metrics.spacing_1))
+                .px(px(metrics.spacing_3))
+                .pt(px(metrics.spacing_3))
+                .pb(px(metrics.spacing_1))
+                .text_size(px(metrics.font_size_xs))
                 .text_color(theme.text_secondary),
         )
         .hover(StyleRefinement::default().text_color(theme.text_primary));
-    let mut head = control
-        .wire(base.cursor_pointer(), window, cx)
-        .aria_expanded(!folded)
-        .on_key_down(arrow_keys);
+    let mut data = RowData::new(control, Msg::literal(name));
+    data.leading = Some(
+        div()
+            .child(if folded { CHEVRON_CLOSED } else { CHEVRON_OPEN })
+            .into_any_element(),
+    );
+    data.press.expanded = Some(!folded);
     if let Some(on_toggle) = fold.on_toggle.clone() {
-        head = head.on_click(move |_, window, cx| on_toggle(index, folded, window, cx));
+        data.press.on_click = Some(Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            on_toggle(index, folded, window, cx)
+        }));
     }
-    head.child(if folded { CHEVRON_CLOSED } else { CHEVRON_OPEN })
-        .child(name)
+    div()
+        .on_key_down(arrow_keys)
+        .child(data.root(window, cx))
         .into_any_element()
 }
