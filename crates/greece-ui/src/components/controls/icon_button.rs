@@ -8,10 +8,11 @@ use gpui::{
     Window, div, px,
 };
 
+use crate::interactive::{Interaction, interactive};
 use crate::theme::ThemeContextExt as _;
 
-use super::icon::{Icon, IconSource};
-use super::style::{StateStyle, apply_state_style};
+use crate::components::{Icon, IconSource};
+use crate::components::style::{StateStyle, apply_state_style};
 
 /// A button whose visible content is one icon and whose accessible name is
 /// supplied by the caller.
@@ -101,7 +102,6 @@ impl RenderOnce for IconButton {
         let size = self.size.unwrap_or_else(|| px(metrics.control_height_md));
         let icon_size = px(metrics.font_size_lg);
         let color = self.color.unwrap_or(theme.text_primary);
-        let accessibility_id = self.id.to_string();
         let base = StateStyle::new()
             .default(
                 StyleRefinement::default()
@@ -118,26 +118,25 @@ impl RenderOnce for IconButton {
             );
         let state_style = base.overlay(&self.style);
 
-        let mut element = div()
-            .id(self.id)
-            .accessibility_id(accessibility_id)
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(size)
-            .cursor_pointer()
-            .role(Role::Button)
-            .aria_label(self.aria_label);
-        if let Some(focus_handle) = &self.focus_handle {
-            element = element.track_focus(focus_handle);
-        } else if !self.disabled {
-            element = element.focusable().tab_stop(true);
-        }
+        let mut element = interactive(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(size)
+                .cursor_pointer(),
+            Interaction {
+                id: self.id,
+                role: Role::Button,
+                label: self.aria_label,
+                disabled: self.disabled,
+                focus: self.focus_handle,
+                focusable: true,
+            },
+        );
         element = apply_state_style(element, &state_style, self.disabled);
-        if self.disabled {
-            element = element.aria_disabled(true);
-        } else if let Some(on_click) = self.on_click {
+        if !self.disabled && let Some(on_click) = self.on_click {
             element = element.on_click(move |event, window, cx| {
                 on_click(event, window, cx);
             });

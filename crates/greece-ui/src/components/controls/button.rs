@@ -8,10 +8,11 @@ use gpui::{
     px,
 };
 
+use crate::interactive::{Interaction, interactive, props};
 use crate::theme::{Theme, ThemeContextExt as _};
 
-use super::icon::{Icon, IconSource};
-use super::style::{StateStyle, apply_state_style};
+use crate::components::{Icon, IconSource};
+use crate::components::style::{StateStyle, apply_state_style};
 
 /// Visual variants for [`Button`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -158,29 +159,7 @@ impl Button {
         self
     }
 
-    /// Sets whether the button is disabled.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Tracks a caller-owned focus handle.
-    pub fn focus_handle(mut self, focus_handle: &FocusHandle) -> Self {
-        self.focus_handle = Some(focus_handle.clone());
-        self
-    }
-
-    /// Overrides the accessible name. Defaults to the visible label.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.aria_label = Some(label.into());
-        self
-    }
-
-    /// Adds semantic state styling on top of the active theme.
-    pub fn style(mut self, style: impl Into<StateStyle>) -> Self {
-        self.style = style.into();
-        self
-    }
+    props!();
 
     /// Registers a click handler.
     pub fn on_click(
@@ -204,15 +183,13 @@ impl RenderOnce for Button {
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let aria_label = self.aria_label.unwrap_or_else(|| self.label.clone());
-        let accessibility_id = self.id.to_string();
         let variant_style = self.variant.state_style(theme);
         let state_style = variant_style.overlay(&self.style);
         let icon_size = px(metrics.font_size_lg);
         let gap = px(metrics.spacing_2);
 
-        let mut element = div()
-            .id(self.id)
-            .accessibility_id(accessibility_id)
+        let mut element = interactive(
+            div()
             .flex()
             .flex_row()
             .items_center()
@@ -221,21 +198,20 @@ impl RenderOnce for Button {
             .px(px(metrics.spacing_3))
             .py(px(metrics.spacing_2))
             .min_h(px(metrics.control_height_md))
-            .cursor_pointer()
-            .role(gpui::Role::Button)
-            .aria_label(aria_label);
-
-        if let Some(focus_handle) = &self.focus_handle {
-            element = element.track_focus(focus_handle);
-        } else if !self.disabled {
-            element = element.focusable().tab_stop(true);
-        }
+            .cursor_pointer(),
+            Interaction {
+                id: self.id,
+                role: gpui::Role::Button,
+                label: aria_label,
+                disabled: self.disabled,
+                focus: self.focus_handle,
+                focusable: true,
+            },
+        );
 
         element = apply_state_style(element, &state_style, self.disabled);
 
-        if self.disabled {
-            element = element.aria_disabled(true);
-        } else if let Some(on_click) = self.on_click {
+        if !self.disabled && let Some(on_click) = self.on_click {
             element = element.on_click(move |event, window, cx| {
                 on_click(event, window, cx);
             });

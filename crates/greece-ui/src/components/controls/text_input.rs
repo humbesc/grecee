@@ -7,9 +7,10 @@ use gpui::{
     App, CursorStyle, ElementId, FocusHandle, KeyDownEvent, Role, SharedString, Window, div, px,
 };
 
+use crate::interactive::{Interaction, interactive, props};
 use crate::theme::ThemeContextExt as _;
 
-use super::style::{StateStyle, apply_state_style};
+use crate::components::style::{StateStyle, apply_state_style};
 
 type ChangeCallback = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
@@ -61,29 +62,7 @@ impl TextInput {
         self
     }
 
-    /// Overrides the accessible name.
-    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.aria_label = Some(label.into());
-        self
-    }
-
-    /// Sets whether the input is disabled.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Tracks a caller-owned focus handle.
-    pub fn focus_handle(mut self, focus_handle: &FocusHandle) -> Self {
-        self.focus_handle = Some(focus_handle.clone());
-        self
-    }
-
-    /// Adds semantic state styling on top of the active theme.
-    pub fn style(mut self, style: impl Into<StateStyle>) -> Self {
-        self.style = style.into();
-        self
-    }
+    props!();
 
     /// Reports the next value after an edit.
     pub fn on_change(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
@@ -159,7 +138,6 @@ impl RenderOnce for TextInput {
         let placeholder = self.placeholder;
         let value = self.value;
         let is_empty = value.is_empty();
-        let accessibility_id = self.id.to_string();
         let theme_style = StateStyle::new()
             .default(
                 gpui::StyleRefinement::default()
@@ -180,9 +158,8 @@ impl RenderOnce for TextInput {
             );
         let state_style = theme_style.overlay(&self.style);
 
-        let mut element = div()
-            .id(self.id)
-            .accessibility_id(accessibility_id)
+        let mut element = interactive(
+            div()
             .flex()
             .flex_row()
             .items_center()
@@ -190,25 +167,24 @@ impl RenderOnce for TextInput {
             .min_h(px(metrics.control_height_md))
             .px(px(metrics.spacing_3))
             .py(px(metrics.spacing_2))
-            .cursor(CursorStyle::IBeam)
-            .role(Role::TextInput)
-            .aria_label(aria_label)
+            .cursor(CursorStyle::IBeam),
+            Interaction {
+                id: self.id,
+                role: Role::TextInput,
+                label: aria_label,
+                disabled: self.disabled,
+                focus: self.focus_handle,
+                focusable: true,
+            },
+        )
             .aria_value(value.clone())
             .when_some(placeholder.clone(), |this, placeholder| {
                 this.aria_placeholder(placeholder)
             });
 
-        if let Some(focus_handle) = &self.focus_handle {
-            element = element.track_focus(focus_handle);
-        } else if !self.disabled {
-            element = element.focusable().tab_stop(true);
-        }
-
         element = apply_state_style(element, &state_style, self.disabled);
 
-        if self.disabled {
-            element = element.aria_disabled(true);
-        } else if self.on_change.is_some() || self.on_submit.is_some() {
+        if !self.disabled && (self.on_change.is_some() || self.on_submit.is_some()) {
             let on_change = self.on_change.clone();
             let on_submit = self.on_submit.clone();
             let key_value = value.clone();
