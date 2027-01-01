@@ -35,7 +35,7 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Hsla, Role, SharedString, Stateful,
+    AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Role, SharedString, Stateful,
     Window,
     div, list, px,
 };
@@ -44,6 +44,8 @@ use super::column::{Align, ColumnSpec, SortState, min_total};
 use super::delegate::TableDelegate;
 use super::selection::{ClickKeys, Grid, Selection, SelectionMode, TableKey, click, step};
 use crate::a11y::{compound_accessibility_id, compound_id};
+use crate::blocks::RowTint;
+use crate::components::feedback::EmptyState;
 use crate::components::list::{EdgeFade, FadeEdge, VirtualListState};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -322,7 +324,6 @@ impl Shared {
                     .into_any_element()
             })
             .collect();
-        let hover: Hsla = theme.row_hover;
         let bg = if selected { theme.selection } else { gpui::transparent_black() };
         let edge = if at_cursor { theme.table_active_border } else { gpui::transparent_black() };
         let this = self.clone();
@@ -335,7 +336,6 @@ impl Shared {
             .border_l(px(m.focus_ring_width))
             .border_color(edge)
             .text_size(px(m.font_size_md))
-            .hover(move |s| s.bg(hover))
             .children(cells)
             .id(compound_id(self.ids.row.clone(), stable.clone()))
             .accessibility_id(compound_accessibility_id(self.ids.row.clone(), stable))
@@ -344,6 +344,7 @@ impl Shared {
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(count)
             .on_click(move |event, window, cx| this.clicked(ix, event, window, cx));
+        row = RowTint::apply(row, &theme, false);
         if self.mode != SelectionMode::None {
             row = row.aria_selected(selected);
         }
@@ -427,10 +428,7 @@ impl RenderOnce for Table {
             div()
                 .flex_1()
                 .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.text_secondary)
-                .child(self.empty.resolve())
+                .child(EmptyState::new(ElementId::Name(format!("{}-empty", self.id).into())).label(self.empty))
                 .into_any_element()
         } else {
             let rows = shared.clone();
