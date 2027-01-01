@@ -30,6 +30,75 @@ impl TableDelegate for Fake {
     }
 }
 
+/// A delegate whose display order is a permutation of the data, as after a sort.
+/// `stable` chooses whether it overrides `row_id` to follow the data.
+struct Sorted {
+    order: Vec<usize>,
+    stable: bool,
+}
+
+impl TableDelegate for Sorted {
+    fn row_count(&self) -> usize {
+        self.order.len()
+    }
+
+    fn cell(&self, row: usize, _: usize, _: &mut Window, _: &mut App) -> AnyElement {
+        div().child(format!("d{}", self.order[row])).into_any_element()
+    }
+
+    fn row_id(&self, row: usize) -> gpui::SharedString {
+        if self.stable {
+            format!("data-{}", self.order[row]).into()
+        } else {
+            row.to_string().into()
+        }
+    }
+
+    fn row_label(&self, row: usize) -> Option<gpui::SharedString> {
+        Some(format!("Data {}", self.order[row]).into())
+    }
+}
+
+struct SortedHost {
+    state: TableState,
+    delegate: Rc<Sorted>,
+}
+
+impl Render for SortedHost {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size(px(500.0)).child(
+            Table::new("sorted", &self.state, Msg::literal("Sorted"), self.delegate.clone())
+                .column(ColumnSpec::new("a", Msg::literal("Title")).flex(1.0)),
+        )
+    }
+}
+
+/// The node id of the row labelled "Data 1", when the rows are shown in `order`.
+fn data_row_node(order: Vec<usize>, stable: bool) -> gpui::accesskit::NodeId {
+    greece_ui::i18n::register_ftl("en-US", include_str!("../locales/en-US/data.ftl"))
+        .expect("data.ftl parses");
+    let delegate = Rc::new(Sorted { order, stable });
+    let mut cx = TestAppContext::single();
+    let window = cx.add_window(|_, cx| SortedHost {
+        state: TableState::new(cx),
+        delegate,
+    });
+    let tree = a11y_tree(window, &mut cx);
+    assert_eq!(a11y_lint(&tree), Vec::<String>::new());
+    tree.nodes()
+        .find(|(_, n)| n.role() == Role::Row && n.label() == Some("Data 1"))
+        .map(|(id, _)| id)
+        .unwrap_or_else(|| panic!("no Data 1 row in:\n{}", tree.summary()))
+}
+
+#[test]
+fn row_id_override_keeps_row_identity_when_the_order_changes() {
+    let (a, b) = (vec![0, 1, 2], vec![2, 1, 0]);
+    assert_eq!(data_row_node(a.clone(), true), data_row_node(b.clone(), true));
+    // The default (row index) loses identity under sorting.
+    assert_ne!(data_row_node(a, false), data_row_node(b, false));
+}
+
 struct Host {
     state: TableState,
     rows: usize,
