@@ -108,7 +108,8 @@ impl RenderOnce for PageDots {
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let shown = window_range(self.count, self.current, self.max_visible);
-        let current_slot = self.current.clamp(shown.start, shown.end.saturating_sub(1)) - shown.start;
+        let current_slot =
+            self.current.clamp(shown.start, shown.end.saturating_sub(1)) - shown.start;
         for (slot, handle) in handles.iter().enumerate() {
             // Roving tab stop: only the current dot is reachable with Tab.
             handle.clone().tab_stop(slot == current_slot);

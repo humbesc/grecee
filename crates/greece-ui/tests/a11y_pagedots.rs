@@ -58,11 +58,19 @@ fn group_is_one_tab_stop_on_the_current_dot() {
     let mut cx = TestAppContext::single();
     let (page, mut visual) = setup(&mut cx, 5, 2);
     press(&mut visual, "right");
-    assert_eq!(page.get(), 3, "Tab lands on the current dot, Right picks the next");
+    assert_eq!(
+        page.get(),
+        3,
+        "Tab lands on the current dot, Right picks the next"
+    );
     visual.update(|window, cx| window.focus_next(cx));
     settle(&mut visual);
     press(&mut visual, "left");
-    assert_eq!(page.get(), 3, "a second Tab leaves the group, so Left is not ours");
+    assert_eq!(
+        page.get(),
+        3,
+        "a second Tab leaves the group, so Left is not ours"
+    );
 }
 
 #[test]
