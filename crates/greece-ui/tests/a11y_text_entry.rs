@@ -4,7 +4,7 @@ use gpui::{
     AppContext as _, Context, IntoElement, ParentElement, Render, Role, Styled, TestAppContext,
     Window, div,
 };
-use greece_ui::blocks::Control as _;
+use greece_ui::blocks::{Control as _, FieldBox as _};
 use greece_ui::{Field, Form, Msg, OtpInput, TextInput, a11y_lint, a11y_tree};
 
 struct Host;
