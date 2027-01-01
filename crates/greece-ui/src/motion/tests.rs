@@ -326,3 +326,119 @@ fn motion_settings_honor_gpui_reduce_motion(cx: &mut TestAppContext) {
         assert!(settings.reduce_motion.is_active());
     });
 }
+
+mod channel {
+    use super::*;
+    use crate::theme::{Ease, LoopShape, LoopSpec, Motion, SpringSpec};
+
+    fn run(c: &mut Channel, frames: usize) -> (f32, f32) {
+        let s = MotionSettings::default();
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for _ in 0..frames {
+            c.advance(DT, &s);
+            lo = lo.min(c.value());
+            hi = hi.max(c.value());
+        }
+        (lo, hi)
+    }
+
+    #[test]
+    fn clamped_spring_never_leaves_its_endpoints() {
+        let snappy = Motion::Spring(SpringSpec::SNAPPY);
+        let mut c = Channel::new(snappy, 0.0, true);
+        c.set_target(1.0);
+        let (lo, hi) = run(&mut c, 300);
+        assert!(lo >= 0.0 && hi <= 1.0, "{lo} {hi}");
+        assert!(c.resting() && c.value() == 1.0);
+        c.set_target(0.0);
+        let (lo, hi) = run(&mut c, 300);
+        assert!(lo >= 0.0 && hi <= 1.0);
+        assert!(c.resting() && c.value() == 0.0);
+    }
+
+    #[test]
+    fn unclamped_translate_spring_may_overshoot() {
+        let bouncy = Motion::Spring(SpringSpec {
+            stiffness: 400.0,
+            damping: 12.0,
+        });
+        let mut c = Channel::new(bouncy, 0.0, false);
+        c.set_target(1.0);
+        let (_, hi) = run(&mut c, 300);
+        assert!(hi > 1.0);
+        let mut k = Channel::new(bouncy, 0.0, true);
+        k.set_target(1.0);
+        assert!(run(&mut k, 300).1 <= 1.0);
+    }
+
+    #[test]
+    fn bezier_that_leaves_unit_range_is_clamped_only_when_asked() {
+        let ease = Ease::Bezier(CubicBezier::new(0.3, 1.8, 0.6, 1.0));
+        let m = Motion::Curve { ms: 200, ease };
+        let mut free = Channel::new(m, 0.0, false);
+        let mut held = Channel::new(m, 0.0, true);
+        free.set_target(1.0);
+        held.set_target(1.0);
+        assert!(run(&mut free, 60).1 > 1.0);
+        assert!(run(&mut held, 60).1 <= 1.0);
+    }
+
+    #[test]
+    fn retarget_midway_clamps_to_the_new_range() {
+        let mut c = Channel::new(Motion::Spring(SpringSpec::SNAPPY), 0.0, true);
+        c.set_target(1.0);
+        run(&mut c, 5);
+        let mid = c.value();
+        c.set_target(0.0);
+        let (lo, hi) = run(&mut c, 300);
+        assert!(lo >= 0.0 && hi <= mid.max(1.0));
+        assert_eq!(c.value(), 0.0);
+    }
+
+    #[test]
+    fn off_and_reduced_motion_land_at_once() {
+        let s = MotionSettings::default();
+        let mut off = Channel::new(Motion::Off, 0.0, true);
+        off.set_target(1.0);
+        off.advance(0.0, &s);
+        assert!(off.resting() && off.value() == 1.0);
+        let reduced = MotionSettings::new(MotionPace::Default, true);
+        for m in [
+            Motion::Curve { ms: 500, ease: Ease::Linear },
+            Motion::Spring(SpringSpec::GENTLE),
+        ] {
+            let mut c = Channel::new(m, 0.0, true);
+            c.set_target(1.0);
+            c.advance(0.0, &reduced);
+            assert!(c.resting() && c.value() == 1.0);
+        }
+    }
+
+    #[test]
+    fn curve_takes_its_duration_and_pace_scales_it() {
+        let m = Motion::Curve { ms: 1000, ease: Ease::Linear };
+        let mut c = Channel::new(m, 0.0, true);
+        c.set_target(1.0);
+        c.advance(0.5, &MotionSettings::default());
+        assert!((c.value() - 0.5).abs() < 1e-6);
+        c.advance(0.25, &MotionSettings::new(MotionPace::Fast, false));
+        assert!(c.resting());
+    }
+
+    #[test]
+    fn loop_repeats_never_rests_and_holds_still_when_reduced() {
+        let spec = LoopSpec { period_ms: 1000, shape: LoopShape::Spin, redraw_ms: 50 };
+        let mut c = Channel::new(Motion::Loop(spec), 0.0, true);
+        let s = MotionSettings::default();
+        c.advance(0.25, &s);
+        assert!((c.value() - 0.25).abs() < 1e-6);
+        c.advance(1.0, &s);
+        assert!((c.value() - 0.25).abs() < 1e-4 && !c.resting());
+        assert_eq!(c.redraw_ms(), Some(50));
+        c.advance(0.3, &MotionSettings::new(MotionPace::Default, true));
+        assert_eq!(c.value(), 0.0);
+        let mut p = Channel::new(Motion::Loop(LoopSpec { shape: LoopShape::Pulse, ..spec }), 0.0, true);
+        p.advance(0.5, &s);
+        assert!((p.value() - 1.0).abs() < 1e-5);
+    }
+}
