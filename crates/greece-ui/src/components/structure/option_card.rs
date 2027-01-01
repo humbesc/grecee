@@ -29,7 +29,7 @@ use crate::components::style::{StateStyle, apply_state_style};
 use crate::components::{Icon, IconSource};
 use crate::interactive::{Interaction, interactive, props};
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt as _;
+use crate::theme::{Theme, ThemeContextExt as _};
 
 /// The mark shown on the selected card: a glyph, so it takes the text color.
 const CHECK_MARK: &str = "\u{2713}";
@@ -99,14 +99,12 @@ impl OptionCard {
     }
 }
 
-impl RenderOnce for OptionCard {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
+impl OptionCard {
+    /// The per-state look of the card.
+    fn state_style(&self, theme: &Theme) -> StateStyle {
         let metrics = &theme.metrics;
-        let (selected, disabled) = (self.selected, self.disabled);
-        let title = self.title.resolve();
-        let name = self.aria_label.unwrap_or_else(|| title.clone());
-        let style = StateStyle::new()
+        let selected = self.selected;
+        StateStyle::new()
             .default(
                 StyleRefinement::default()
                     .rounded(px(metrics.radius_md))
@@ -126,7 +124,70 @@ impl RenderOnce for OptionCard {
                     .bg(theme.surface_hover)
                     .text_color(theme.text_disabled),
             )
-            .overlay(&self.style);
+            .overlay(&self.style)
+    }
+}
+
+/// Adds the icon, title, description and selected mark to the card.
+fn add_content<E: ParentElement + Styled>(
+    mut card: E,
+    icon: Option<IconSource>,
+    title: SharedString,
+    description: Option<Msg>,
+    selected: bool,
+    disabled: bool,
+    theme: &Theme,
+) -> E {
+    let metrics = &theme.metrics;
+    let muted = if disabled {
+        theme.text_disabled
+    } else {
+        theme.text_secondary
+    };
+    if let Some(icon) = icon {
+        card = card.child(Icon::new(icon).size(px(metrics.font_size_xl)).color(
+            if selected && !disabled {
+                theme.accent
+            } else {
+                muted
+            },
+        ));
+    }
+    card = card.child(div().text_size(px(metrics.font_size_md)).child(title));
+    if let Some(description) = description {
+        card = card.child(
+            div()
+                .text_size(px(metrics.font_size_sm))
+                .text_color(muted)
+                .child(description.resolve()),
+        );
+    }
+    if selected {
+        card = card.child(
+            div()
+                .absolute()
+                .top(px(metrics.spacing_2))
+                .right(px(metrics.spacing_2))
+                .text_size(px(metrics.font_size_sm))
+                .text_color(if disabled {
+                    theme.text_disabled
+                } else {
+                    theme.accent
+                })
+                .child(CHECK_MARK),
+        );
+    }
+    card
+}
+
+impl RenderOnce for OptionCard {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let metrics = &theme.metrics;
+        let (selected, disabled) = (self.selected, self.disabled);
+        let title = self.title.resolve();
+        let style = self.state_style(theme);
+        let name = self.aria_label.unwrap_or_else(|| title.clone());
 
         let mut card = interactive(
             div()
@@ -162,44 +223,14 @@ impl RenderOnce for OptionCard {
             card = card.on_click(move |_, window, cx| on_select(window, cx));
         }
 
-        let muted = if disabled {
-            theme.text_disabled
-        } else {
-            theme.text_secondary
-        };
-        if let Some(icon) = self.icon {
-            card = card.child(Icon::new(icon).size(px(metrics.font_size_xl)).color(
-                if selected && !disabled {
-                    theme.accent
-                } else {
-                    muted
-                },
-            ));
-        }
-        card = card.child(div().text_size(px(metrics.font_size_md)).child(title));
-        if let Some(description) = self.description {
-            card = card.child(
-                div()
-                    .text_size(px(metrics.font_size_sm))
-                    .text_color(muted)
-                    .child(description.resolve()),
-            );
-        }
-        if selected {
-            card = card.child(
-                div()
-                    .absolute()
-                    .top(px(metrics.spacing_2))
-                    .right(px(metrics.spacing_2))
-                    .text_size(px(metrics.font_size_sm))
-                    .text_color(if disabled {
-                        theme.text_disabled
-                    } else {
-                        theme.accent
-                    })
-                    .child(CHECK_MARK),
-            );
-        }
-        card
+        add_content(
+            card,
+            self.icon,
+            title,
+            self.description,
+            selected,
+            disabled,
+            theme,
+        )
     }
 }

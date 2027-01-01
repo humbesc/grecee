@@ -1,4 +1,6 @@
 //! Theme-aware separator primitive.
+//!
+//! Responsibility: draw a thin themed line that splits content.
 
 use gpui::prelude::*;
 use gpui::{App, ElementId, Orientation, Pixels, Role, SharedString, Window, div, px};

@@ -1,6 +1,6 @@
 //! A generic surface with optional media, text and actions.
 //!
-//! Single responsibility: arrange a surface from slots (media, eyebrow, title,
+//! Responsibility: arrange a surface from slots (media, eyebrow, title,
 //! description, action) and make it clickable. It knows nothing about what the
 //! media is: the caller passes any element.
 //!
@@ -25,12 +25,15 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, ClickEvent, ElementId, MouseButton, Pixels, Role, Window, div, px};
+use gpui::{
+    AnyElement, App, ClickEvent, Div, ElementId, Entity, MouseButton, Pixels, Role, SharedString,
+    Window, div, px,
+};
 
 use crate::interactive::{Interaction, interactive};
 use crate::motion::{FrameClock, MotionSettings, PressScale, PressStrength};
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt as _;
+use crate::theme::{Theme, ThemeContextExt as _};
 
 /// Where the press scale is kept between frames.
 struct PressState {
@@ -155,33 +158,66 @@ impl ParentElement for Card {
 }
 
 impl RenderOnce for Card {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let clickable = self.on_click.is_some();
-        // The scale needs a known footprint, so only a tile or circle has it.
-        let press = (clickable && self.tile.is_some()).then(|| {
-            let press_ms = cx.theme().metrics.motion.press_ms;
-            window.use_keyed_state((self.id.clone(), "press"), cx, move |_, _| PressState {
-                scale: PressScale::new(PressStrength::Card, press_ms),
-                clock: FrameClock::new(),
-            })
-        });
-        let scale_now = press.as_ref().map(|state| {
-            let motion = MotionSettings::from_app(cx);
-            state.update(cx, |s, _| {
-                let dt = s.clock.tick(Instant::now());
-                s.scale.advance(dt, &motion);
-                s.scale.request_frame(window);
-                s.scale
-            })
-        });
-
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let press = self.press_state(window, cx);
+        let scale_now = press_scale_now(press.as_ref(), window, cx);
         let theme = cx.theme();
-        let metrics = &theme.metrics;
         let title = self.title.as_ref().map(Msg::resolve);
         let label = title
             .clone()
             .unwrap_or_else(|| Msg::key("greece-card-label").resolve());
         let group = SharedGroup::of(&self.id);
+        let clickable = self.on_click.is_some();
+        let mut root = interactive(
+            self.surface(theme, scale_now.as_ref(), &group),
+            Interaction {
+                id: self.id.clone(),
+                role: if clickable { Role::Button } else { Role::Group },
+                label,
+                disabled: false,
+                focus: None,
+                focusable: clickable,
+            },
+        )
+        .aria_selected(self.selected)
+        .focus_visible(|s| s.border_color(theme.border_focused));
+
+        if let Some(on_click) = self.on_click.take() {
+            root = with_click(root, on_click, press, theme);
+        }
+        if self.skeleton {
+            return skeleton(root, theme);
+        }
+        if let Some(media) = self.media.take() {
+            root = root.child(div().w_full().flex_none().overflow_hidden().child(media));
+        }
+        let text = self.text_block(title, theme, &group);
+        root = root.child(
+            div()
+                .px(px(theme.metrics.spacing_3))
+                .pb(px(theme.metrics.spacing_3))
+                .child(text),
+        );
+        root.children(self.children)
+    }
+}
+
+impl Card {
+    /// The press-scale state; only a clickable tile or circle has one, since
+    /// the scale needs a known footprint.
+    fn press_state(&self, window: &mut Window, cx: &mut App) -> Option<Entity<PressState>> {
+        (self.on_click.is_some() && self.tile.is_some()).then(|| {
+            let press_ms = cx.theme().metrics.motion.press_ms;
+            window.use_keyed_state((self.id.clone(), "press"), cx, move |_, _| PressState {
+                scale: PressScale::new(PressStrength::Card, press_ms),
+                clock: FrameClock::new(),
+            })
+        })
+    }
+
+    /// The bare surface: flex column, border, fill and tile size.
+    fn surface(&self, theme: &Theme, scale: Option<&PressScale>, group: &SharedGroup) -> Div {
+        let metrics = &theme.metrics;
         let radius = if self.circle {
             metrics.radius_full
         } else {
@@ -206,7 +242,7 @@ impl RenderOnce for Card {
             .text_color(theme.text_primary);
         if let Some(width) = self.tile {
             base = base.flex_none();
-            base = match &scale_now {
+            base = match scale {
                 Some(scale) => scale.apply(base, width.as_f32(), width.as_f32()),
                 None => base.size(width),
             };
@@ -214,67 +250,19 @@ impl RenderOnce for Card {
                 base = base.items_center().justify_center();
             }
         }
+        base
+    }
 
-        let mut root = interactive(
-            base,
-            Interaction {
-                id: self.id.clone(),
-                role: if clickable { Role::Button } else { Role::Group },
-                label,
-                disabled: false,
-                focus: None,
-                focusable: clickable,
-            },
-        )
-        .aria_selected(self.selected)
-        .focus_visible(|s| s.border_color(theme.border_focused));
-
-        if let Some(on_click) = self.on_click {
-            let (down, up, up_out) = (press.clone(), press.clone(), press);
-            let set = |state: Option<gpui::Entity<PressState>>, pressed: bool, cx: &mut App| {
-                if let Some(state) = state {
-                    state.update(cx, |s, _| s.scale.set_pressed(pressed));
-                }
-            };
-            root = root
-                .cursor_pointer()
-                .hover(|s| s.bg(theme.surface.blend(theme.row_hover)))
-                .active(|s| s.bg(theme.surface.blend(theme.row_active)))
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    set(down.clone(), true, cx);
-                    window.refresh();
-                })
-                .on_mouse_up(MouseButton::Left, move |_, window, cx| {
-                    set(up.clone(), false, cx);
-                    window.refresh();
-                })
-                .on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
-                    set(up_out.clone(), false, cx);
-                    window.refresh();
-                })
-                .on_click(move |event, window, cx| on_click(event, window, cx));
-        }
-
-        if self.skeleton {
-            let bar = |width: f32| {
-                div()
-                    .h(px(metrics.font_size_md))
-                    .w(px(width))
-                    .rounded(px(metrics.radius_sm))
-                    .bg(theme.surface_hover)
-            };
-            // shortcut: the bars do not pulse, upgrade when `Skeleton` (agent 13) lands.
-            return root
-                .p(px(metrics.spacing_3))
-                .child(bar(metrics.control_height_lg * 3.0))
-                .child(bar(metrics.control_height_lg * 2.0));
-        }
-
-        if let Some(media) = self.media {
-            root = root.child(div().w_full().flex_none().overflow_hidden().child(media));
-        }
+    /// Eyebrow, title row (with actions) and description.
+    fn text_block(
+        &mut self,
+        title: Option<SharedString>,
+        theme: &Theme,
+        group: &SharedGroup,
+    ) -> Div {
+        let metrics = &theme.metrics;
         let mut text = div().flex().flex_col().min_w_0();
-        if let Some(eyebrow) = self.eyebrow {
+        if let Some(eyebrow) = self.eyebrow.take() {
             text = text.child(
                 div()
                     .text_size(px(metrics.font_size_xs))
@@ -297,10 +285,10 @@ impl RenderOnce for Card {
                     .child(title),
             );
         }
-        if let Some(action) = self.action {
+        if let Some(action) = self.action.take() {
             head = head.child(div().flex_none().child(action));
         }
-        if let Some(action) = self.collapsed_action {
+        if let Some(action) = self.collapsed_action.take() {
             head = head.child(
                 div()
                     .flex_none()
@@ -310,7 +298,7 @@ impl RenderOnce for Card {
             );
         }
         text = text.child(head);
-        if let Some(description) = self.description {
+        if let Some(description) = self.description.take() {
             text = text.child(
                 div()
                     .text_size(px(metrics.font_size_sm))
@@ -318,14 +306,72 @@ impl RenderOnce for Card {
                     .child(description.resolve()),
             );
         }
-        root = root.child(
-            div()
-                .px(px(metrics.spacing_3))
-                .pb(px(metrics.spacing_3))
-                .child(text),
-        );
-        root.children(self.children)
+        text
     }
+}
+
+/// Advances the press scale by one frame and returns its current value.
+fn press_scale_now(
+    press: Option<&Entity<PressState>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<PressScale> {
+    press.map(|state| {
+        let motion = MotionSettings::from_app(cx);
+        state.update(cx, |s, _| {
+            let dt = s.clock.tick(Instant::now());
+            s.scale.advance(dt, &motion);
+            s.scale.request_frame(window);
+            s.scale
+        })
+    })
+}
+
+/// Adds the pointer feel and the click handler of a clickable card.
+fn with_click<E: StatefulInteractiveElement + Styled>(
+    root: E,
+    on_click: Click,
+    press: Option<Entity<PressState>>,
+    theme: &Theme,
+) -> E {
+    let (down, up, up_out) = (press.clone(), press.clone(), press);
+    let set = |state: Option<Entity<PressState>>, pressed: bool, cx: &mut App| {
+        if let Some(state) = state {
+            state.update(cx, |s, _| s.scale.set_pressed(pressed));
+        }
+    };
+    root.cursor_pointer()
+        .hover(|s| s.bg(theme.surface.blend(theme.row_hover)))
+        .active(|s| s.bg(theme.surface.blend(theme.row_active)))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            set(down.clone(), true, cx);
+            window.refresh();
+        })
+        .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+            set(up.clone(), false, cx);
+            window.refresh();
+        })
+        .on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
+            set(up_out.clone(), false, cx);
+            window.refresh();
+        })
+        .on_click(move |event, window, cx| on_click(event, window, cx))
+}
+
+/// Two grey bars in place of the content.
+// shortcut: the bars do not pulse, upgrade when `Skeleton` (agent 13) lands.
+fn skeleton<E: ParentElement + Styled>(root: E, theme: &Theme) -> E {
+    let metrics = &theme.metrics;
+    let bar = |width: f32| {
+        div()
+            .h(px(metrics.font_size_md))
+            .w(px(width))
+            .rounded(px(metrics.radius_sm))
+            .bg(theme.surface_hover)
+    };
+    root.p(px(metrics.spacing_3))
+        .child(bar(metrics.control_height_lg * 3.0))
+        .child(bar(metrics.control_height_lg * 2.0))
 }
 
 /// The hover group name of one card.

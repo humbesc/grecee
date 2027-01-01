@@ -1,6 +1,6 @@
 //! Tabs: a strip of tab buttons and, optionally, the panel they switch.
 //!
-//! Single responsibility: show which of several panels is chosen and report a
+//! Responsibility: show which of several panels is chosen and report a
 //! request to choose another. The chosen index stays with the caller
 //! (controlled). What a panel holds is the caller's business.
 //!
@@ -10,6 +10,9 @@
 //! selected, disabled. When [`TabBar::max_visible`] is set and there are more
 //! tabs, the rest move into a "More" menu, and the chosen tab always stays in
 //! the strip.
+//!
+//! Depends on `overlay` (`Menu`, `Popover`) for the "More" menu, through their
+//! public items only. That edge is not drawn in plan 11.5.
 //!
 //! Keyboard (WAI-ARIA tabs, automatic activation): Left and Right choose the
 //! previous or next enabled tab and move focus to it, without wrapping.
@@ -28,8 +31,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ElementId, Role, SharedString, StyleRefinement, Window, div, px,
-    transparent_black,
+    AnyElement, App, Div, ElementId, Role, SharedString, Stateful, StyleRefinement, Window, div,
+    px, transparent_black,
 };
 
 use crate::components::overlay::{Menu, MenuItem, Placement, Popover, Popovers};
@@ -37,7 +40,7 @@ use crate::components::structure::child_id;
 use crate::components::style::{StateStyle, apply_state_style};
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
-use crate::theme::ThemeContextExt as _;
+use crate::theme::{Theme, ThemeContextExt as _};
 
 /// How the strip draws the chosen tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -178,31 +181,8 @@ impl TabBar {
         let selected = index == self.selected;
         let disabled = tab.disabled;
         let segmented = self.style == TabStyle::Segmented;
-        let mut base = StyleRefinement::default()
-            .px(px(metrics.spacing_3))
-            .h(px(metrics.control_height_md))
-            .text_size(px(metrics.font_size_md))
-            .rounded(px(metrics.radius_sm))
-            .border(px(metrics.border_width))
-            .border_color(transparent_black())
-            .text_color(if selected {
-                theme.text_primary
-            } else {
-                theme.text_secondary
-            });
-        if selected && segmented {
-            base = base.bg(theme.surface).border_color(theme.border);
-        }
-        let mut style = StateStyle::new()
-            .default(base)
-            .disabled(StyleRefinement::default().text_color(theme.text_disabled));
-        if !selected {
-            style = style
-                .hover(StyleRefinement::default().bg(theme.row_hover))
-                .pressed(StyleRefinement::default().bg(theme.row_active));
-        }
+        let style = tab_style(theme, selected, segmented);
         let label = tab.label.resolve();
-        let id = child_id(&self.id, tab.id.clone());
         let mut element = interactive(
             div()
                 .flex()
@@ -211,7 +191,7 @@ impl TabBar {
                 .justify_center()
                 .cursor_pointer(),
             Interaction {
-                id,
+                id: child_id(&self.id, tab.id.clone()),
                 role: Role::Tab,
                 label: label.clone(),
                 disabled,
@@ -231,29 +211,111 @@ impl TabBar {
                 .rounded(px(metrics.spacing_0));
         }
         if !disabled && let Some(on_change) = self.on_change.clone() {
-            let click = on_change.clone();
-            let flags = disabled_flags.clone();
-            element = element
-                .on_click(move |_, window, cx| click(index, window, cx))
-                .on_key_down(move |event, window, cx| {
-                    let dir = match event.keystroke.key.as_str() {
-                        "left" => -1,
-                        "right" => 1,
-                        _ => return,
-                    };
-                    if let Some(next) = step(&flags, index, dir) {
-                        on_change(next, window, cx);
-                        if dir < 0 {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
-                        cx.stop_propagation();
-                    }
-                });
+            element = with_tab_input(element, index, on_change, disabled_flags.clone());
         }
         element.child(label).into_any_element()
     }
+
+    /// The "More" menu holding the tabs that do not fit in the strip.
+    fn more_menu(&self, rest: Vec<usize>, id: &ElementId) -> Menu {
+        let mut menu = Menu::new(child_id(id, "menu"))
+            .aria_label("greece-tabs-more")
+            .autofocus(true);
+        for index in rest {
+            let tab = &self.tabs[index];
+            let mut item = MenuItem::new(tab.id.clone(), tab.label.clone()).disabled(tab.disabled);
+            if let Some(on_change) = self.on_change.clone() {
+                item = item.on_select(move |window, cx| on_change(index, window, cx));
+            }
+            menu = menu.item(item);
+        }
+        menu
+    }
+}
+
+/// The look of one tab in each state.
+fn tab_style(theme: &Theme, selected: bool, segmented: bool) -> StateStyle {
+    let metrics = &theme.metrics;
+    let mut base = StyleRefinement::default()
+        .px(px(metrics.spacing_3))
+        .h(px(metrics.control_height_md))
+        .text_size(px(metrics.font_size_md))
+        .rounded(px(metrics.radius_sm))
+        .border(px(metrics.border_width))
+        .border_color(transparent_black())
+        .text_color(if selected {
+            theme.text_primary
+        } else {
+            theme.text_secondary
+        });
+    if selected && segmented {
+        base = base.bg(theme.surface).border_color(theme.border);
+    }
+    let mut style = StateStyle::new()
+        .default(base)
+        .disabled(StyleRefinement::default().text_color(theme.text_disabled));
+    if !selected {
+        style = style
+            .hover(StyleRefinement::default().bg(theme.row_hover))
+            .pressed(StyleRefinement::default().bg(theme.row_active));
+    }
+    style
+}
+
+/// Click picks the tab; Left and Right pick the neighbor and move focus.
+fn with_tab_input<E: StatefulInteractiveElement>(
+    element: E,
+    index: usize,
+    on_change: Change,
+    flags: Rc<Vec<bool>>,
+) -> E {
+    let click = on_change.clone();
+    element
+        .on_click(move |_, window, cx| click(index, window, cx))
+        .on_key_down(move |event, window, cx| {
+            let dir = match event.keystroke.key.as_str() {
+                "left" => -1,
+                "right" => 1,
+                _ => return,
+            };
+            if let Some(next) = step(&flags, index, dir) {
+                on_change(next, window, cx);
+                if dir < 0 {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+                cx.stop_propagation();
+            }
+        })
+}
+
+/// The "…" button that opens the More menu.
+fn more_trigger(theme: &Theme, more_id: &ElementId, popovers: &Popovers) -> impl IntoElement {
+    let metrics = &theme.metrics;
+    let (toggle, toggle_id) = (popovers.clone(), more_id.clone());
+    interactive(
+        div()
+            .flex()
+            .items_center()
+            .px(px(metrics.spacing_3))
+            .h(px(metrics.control_height_md))
+            .text_size(px(metrics.font_size_md))
+            .text_color(theme.text_secondary)
+            .rounded(px(metrics.radius_sm))
+            .cursor_pointer()
+            .hover(|s| s.bg(theme.row_hover))
+            .child("…"),
+        Interaction {
+            id: child_id(more_id, "button"),
+            role: Role::Button,
+            label: Msg::key("greece-tabs-more").resolve(),
+            disabled: false,
+            focus: None,
+            focusable: true,
+        },
+    )
+    .on_click(move |_, window, _| toggle.toggle(toggle_id.clone(), window))
 }
 
 impl RenderOnce for TabBar {
@@ -263,17 +325,39 @@ impl RenderOnce for TabBar {
             .read(cx)
             .clone();
         let theme = cx.theme();
-        let metrics = &theme.metrics;
         let flags = Rc::new(self.tabs.iter().map(|t| t.disabled).collect::<Vec<_>>());
         let (shown, rest) = match self.max_visible {
             Some(max) => split(self.tabs.len(), self.selected, max),
             None => ((0..self.tabs.len()).collect(), Vec::new()),
         };
+        let mut strip = self.strip(theme);
+        for (position, index) in shown.iter().enumerate() {
+            strip = strip.child(self.tab_element(*index, position, cx, &flags));
+        }
+        if !rest.is_empty() {
+            let more_id = child_id(&self.id, "more");
+            strip = strip.child(
+                Popover::new(more_id.clone())
+                    .group(&popovers)
+                    .open(popovers.is_open(&more_id))
+                    .placement(Placement::BottomEnd)
+                    .trigger(more_trigger(theme, &more_id, &popovers))
+                    .content(self.more_menu(rest, &more_id)),
+            );
+        }
+        strip
+    }
+}
+
+impl TabBar {
+    /// The empty tab list landmark, filled or underlined by style.
+    fn strip(&self, theme: &Theme) -> Stateful<Div> {
+        let metrics = &theme.metrics;
         let label = self
             .label
             .as_ref()
             .map_or_else(|| Msg::key("greece-tabs-list").resolve(), Msg::resolve);
-        let mut strip = div()
+        let strip = div()
             .flex()
             .flex_row()
             .items_center()
@@ -281,7 +365,7 @@ impl RenderOnce for TabBar {
             .id(child_id(&self.id, "list"))
             .role(Role::TabList)
             .aria_label(label);
-        strip = if self.style == TabStyle::Segmented {
+        if self.style == TabStyle::Segmented {
             strip
                 .p(px(metrics.spacing_1))
                 .rounded(px(metrics.radius_md))
@@ -290,58 +374,7 @@ impl RenderOnce for TabBar {
             strip
                 .border_b(px(metrics.border_width))
                 .border_color(theme.border)
-        };
-        for (position, index) in shown.iter().enumerate() {
-            strip = strip.child(self.tab_element(*index, position, cx, &flags));
         }
-        if !rest.is_empty() {
-            let more_id = child_id(&self.id, "more");
-            let mut menu = Menu::new(child_id(&more_id, "menu"))
-                .aria_label("greece-tabs-more")
-                .autofocus(true);
-            for index in rest {
-                let tab = &self.tabs[index];
-                let mut item =
-                    MenuItem::new(tab.id.clone(), tab.label.clone()).disabled(tab.disabled);
-                if let Some(on_change) = self.on_change.clone() {
-                    item = item.on_select(move |window, cx| on_change(index, window, cx));
-                }
-                menu = menu.item(item);
-            }
-            let toggle = popovers.clone();
-            let toggle_id = more_id.clone();
-            let trigger = interactive(
-                div()
-                    .flex()
-                    .items_center()
-                    .px(px(metrics.spacing_3))
-                    .h(px(metrics.control_height_md))
-                    .text_size(px(metrics.font_size_md))
-                    .text_color(theme.text_secondary)
-                    .rounded(px(metrics.radius_sm))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.row_hover))
-                    .child("…"),
-                Interaction {
-                    id: child_id(&more_id, "button"),
-                    role: Role::Button,
-                    label: Msg::key("greece-tabs-more").resolve(),
-                    disabled: false,
-                    focus: None,
-                    focusable: true,
-                },
-            )
-            .on_click(move |_, window, _| toggle.toggle(toggle_id.clone(), window));
-            strip = strip.child(
-                Popover::new(more_id.clone())
-                    .group(&popovers)
-                    .open(popovers.is_open(&more_id))
-                    .placement(Placement::BottomEnd)
-                    .trigger(trigger)
-                    .content(menu),
-            );
-        }
-        strip
     }
 }
 
