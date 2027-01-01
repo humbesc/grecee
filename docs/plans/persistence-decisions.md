@@ -23,3 +23,12 @@ write (temp file + rename); a framework `UiState` store for shell and component 
 state keyed by element id.
 
 Updated 15:09: format JSON (not RON), batching autosave, UI state saved automatically, local file backend only for now.
+
+## Details (15:11)
+
+| # | Topic | Decision |
+|---|-------|----------|
+| 9 | Batch timing | Write after 1 s with no changes (no maximum wait) |
+| 10 | Files | One file per store (e.g. `cart.json`, `ui.json`) |
+| 11 | Errors | Damaged file or failed migration: start from scratch (defaults) |
+| 12 | Per-screen UI state | Saved too: scroll position and the open tab of each screen |
