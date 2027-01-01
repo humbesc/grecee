@@ -435,8 +435,27 @@ fn nav_bar(window: &mut Window, cx: &mut App) -> AnyElement {
                     .on_activate(move |id, _, cx| set(&active, cx, id)),
             )
     };
+    let (folded, folded_now) = held(window, cx, "nav-folded", Vec::<usize>::new());
+    let foldable = {
+        let folded = folded.clone();
+        let now = folded_now.clone();
+        div().h(px(220.0)).w(px(220.0)).child(
+            NavBar::new(nav_items())
+                .collapsible_groups(true)
+                .folded_groups(folded_now.clone())
+                .on_group_toggle(move |index, expanded, _, cx| {
+                    let mut next: Vec<usize> =
+                        now.iter().copied().filter(|i| *i != index).collect();
+                    if !expanded {
+                        next.push(index);
+                    }
+                    set(&folded, cx, next);
+                }),
+        )
+    };
     let states = StateRow::new()
         .state("gallery-structure-state-expanded", bar(false, Some(at)))
+        .state("gallery-structure-state-groups", foldable)
         .state("gallery-structure-state-collapsed", bar(true, Some(at)))
         .state("gallery-structure-state-none", bar(false, None))
         .state(

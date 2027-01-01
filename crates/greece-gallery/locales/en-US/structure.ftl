@@ -64,4 +64,5 @@ gallery-structure-note-tabs = Left and Right choose the previous or next enabled
 gallery-structure-note-dots = Tab moves between dots. Enter or Space picks one.
 gallery-structure-note-info = Read-only. Each row is read as label and value.
 gallery-structure-note-nav = Up and Down move between items. Enter or Space activates.
+gallery-structure-state-groups = Foldable groups
 gallery-structure-note-container = A plain flex container. It has no keys.
