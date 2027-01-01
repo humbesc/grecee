@@ -122,7 +122,9 @@ fn row_body(
     let mut row = control
         .wire(base, window, cx)
         .rounded(px(metrics.radius_sm))
-        .text_color(color);
+        .text_color(color)
+        .aria_position_in_set(ctx.position.0)
+        .aria_size_of_set(ctx.position.1);
     if let Some(checked) = item.checked {
         row = row.aria_toggled(if checked {
             Toggled::True
