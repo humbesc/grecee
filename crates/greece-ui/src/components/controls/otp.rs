@@ -73,8 +73,6 @@ impl OtpInput {
         let mut base = FieldData::new(ControlData::new(id, Role::TextInput));
         // The slots draw the focus mark; the row itself has no ring.
         base.control.ring = false;
-        // Surface keeps today's look; the Ground default is its own commit (D1).
-        base.variant = FieldVariant::Surface;
         Self {
             base,
             value: value.into(),

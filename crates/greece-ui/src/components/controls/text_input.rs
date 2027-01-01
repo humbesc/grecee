@@ -4,7 +4,7 @@
 //! in `input/`. The value belongs to the caller: every edit goes out through
 //! `on_change` and the caller renders the input again with the new value.
 //! The caret and selection live in a window-keyed entity, so the caller need
-//! not hold them. The box is a `FieldBox`.
+//! not hold them. The box is a `FieldBox` on the `Ground` variant (D1).
 //!
 //! ```ignore
 //! TextInput::new("name", self.name.clone())
@@ -38,7 +38,7 @@ use greece_macros::Block;
 use super::input::edit::{Command, Selection, apply};
 use super::input::keys::{KeyAction, action_for};
 use super::input::{clipboard_text, set_clipboard_text};
-use crate::blocks::{ControlData, FieldData, FieldVariant};
+use crate::blocks::{ControlData, FieldData};
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
@@ -66,12 +66,7 @@ impl TextInput {
     /// Creates a text input with a stable id and the current controlled value.
     pub fn new(id: impl Into<ElementId>, value: impl Into<SharedString>) -> Self {
         Self {
-            // Surface keeps today's look; the Ground default is its own commit (D1).
-            base: {
-                let mut base = FieldData::new(ControlData::new(id, Role::TextInput));
-                base.variant = FieldVariant::Surface;
-                base
-            },
+            base: FieldData::new(ControlData::new(id, Role::TextInput)),
             value: value.into(),
             placeholder: None,
             label: None,
