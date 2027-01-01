@@ -4,6 +4,7 @@ mod card;
 mod container;
 mod info_card;
 mod nav_bar;
+mod nav_group;
 mod option_card;
 mod page_dots;
 mod panel;

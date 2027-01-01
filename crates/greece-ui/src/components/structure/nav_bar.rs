@@ -10,6 +10,13 @@
 //! Keyboard: Tab enters the bar, Up and Down move between items, Enter or
 //! Space activates the focused item.
 //!
+//! Collapsible groups (opt-in): `collapsible_groups(true)` turns each group
+//! heading into a button with a disclosure chevron and `aria-expanded`;
+//! Enter or Space toggles it and Up and Down still move focus. The state is
+//! controlled by the caller: pass the folded group positions to
+//! `folded_groups` and update them in `on_group_toggle(index, expanded)`.
+//! The icon rail ignores folding. Default is not collapsible.
+//!
 //! ```ignore
 //! NavBar::new(vec![NavBarItem::new(0, "nav-home", "icons/home.svg")])
 //!     .active(Some(0))
@@ -23,9 +30,13 @@ use gpui::{App, Hsla, Role, Window, div, px};
 
 use crate::interactive::{Interaction, interactive};
 
+use super::nav_group::{arrow_keys, group_heading};
+
 use crate::components::{Icon, IconSource, ScrollArea};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
+
+use super::nav_group::GroupFold;
 
 /// One navigation destination.
 #[derive(Clone)]
@@ -117,6 +128,7 @@ pub struct NavBar {
     groups: Vec<NavBarGroup>,
     active: Option<usize>,
     collapsed: bool,
+    fold: GroupFold,
     on_activate: Option<Rc<dyn Fn(usize, &mut Window, &mut App)>>,
 }
 
@@ -130,6 +142,7 @@ impl NavBar {
             groups: group_items(items),
             active: None,
             collapsed: false,
+            fold: GroupFold::default(),
             on_activate: None,
         }
     }
@@ -140,6 +153,7 @@ impl NavBar {
             groups,
             active: None,
             collapsed: false,
+            fold: GroupFold::default(),
             on_activate: None,
         }
     }
@@ -153,6 +167,29 @@ impl NavBar {
     /// Switches between the expanded mode and the 64px icon rail.
     pub fn collapsed(mut self, collapsed: bool) -> Self {
         self.collapsed = collapsed;
+        self
+    }
+
+    /// Lets each group heading fold and unfold its items. Off by default.
+    pub fn collapsible_groups(mut self, collapsible: bool) -> Self {
+        self.fold.collapsible = collapsible;
+        self
+    }
+
+    /// Positions (in group order) of the groups that are folded. The caller
+    /// owns this state; only read when groups are collapsible.
+    pub fn folded_groups(mut self, folded: impl IntoIterator<Item = usize>) -> Self {
+        self.fold.folded = folded.into_iter().collect();
+        self
+    }
+
+    /// Called with the group position and its new expanded state when the
+    /// user toggles a heading.
+    pub fn on_group_toggle(
+        mut self,
+        handler: impl Fn(usize, bool, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.fold.on_toggle = Some(Rc::new(handler));
         self
     }
 
@@ -213,11 +250,16 @@ type Activate = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 impl RenderOnce for NavBar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut list = div().flex().flex_col();
-        for group in self.groups {
+        for (index, group) in self.groups.into_iter().enumerate() {
+            let fold = (!self.collapsed).then_some(&self.fold);
+            let folded = fold.is_some_and(|fold| fold.is_folded(index));
             if !self.collapsed
                 && let Some(label) = group.label
             {
-                list = list.child(group_heading(label, cx.theme()));
+                list = list.child(group_heading(label, index, &self.fold, cx.theme()));
+            }
+            if folded {
+                continue;
             }
             for item in group.items {
                 let is_active = self.active == Some(item.id);
@@ -233,18 +275,6 @@ impl RenderOnce for NavBar {
         frame(self.collapsed, cx.theme())
             .child(ScrollArea::new("greece-nav-scroll").size_full().child(list))
     }
-}
-
-/// The heading above a group of items.
-fn group_heading(label: Msg, theme: &Theme) -> impl IntoElement {
-    let metrics = &theme.metrics;
-    div()
-        .px(px(metrics.spacing_3))
-        .pt(px(metrics.spacing_3))
-        .pb(px(metrics.spacing_1))
-        .text_size(px(metrics.font_size_xs))
-        .text_color(theme.text_secondary)
-        .child(label.resolve())
 }
 
 /// One destination row: icon, and the label unless collapsed.
@@ -282,17 +312,7 @@ fn item_row(
     )
     .aria_selected(is_active)
     .focus_visible(|s| s.border_color(theme.border_focused))
-    .on_key_down(|event, window, cx| match event.keystroke.key.as_str() {
-        "down" => {
-            window.focus_next(cx);
-            cx.stop_propagation();
-        }
-        "up" => {
-            window.focus_prev(cx);
-            cx.stop_propagation();
-        }
-        _ => {}
-    });
+    .on_key_down(arrow_keys);
     row = if collapsed {
         row.justify_center().px(px(metrics.spacing_2))
     } else {
