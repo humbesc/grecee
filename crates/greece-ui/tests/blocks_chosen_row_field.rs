@@ -74,7 +74,7 @@ fn chosen_reports_the_three_states_as_toggled() {
             .find_by_role_and_label(Role::CheckBox, "Probe")
             .unwrap_or_else(|| panic!("missing in:\n{}", tree.summary()));
         assert_eq!(node.toggled(), Some(want));
-        assert_eq!(node.position_in_set(), Some(2));
+        assert_eq!(node.position_in_set(), Some(1)); // accesskit positions are 0-based
         assert_eq!(node.size_of_set(), Some(5));
     }
 }
@@ -138,7 +138,7 @@ fn row_is_named_by_its_label_and_reports_selected() {
         .find_by_role_and_label(Role::ListBoxOption, "Inbox")
         .unwrap_or_else(|| panic!("missing row in:\n{}", tree.summary()));
     assert_eq!(node.is_selected(), Some(true));
-    assert_eq!(node.position_in_set(), Some(1));
+    assert_eq!(node.position_in_set(), Some(0)); // accesskit positions are 0-based
 }
 
 #[test]
