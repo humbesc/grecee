@@ -30,8 +30,8 @@ use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
-    Anchor, AnyElement, App, Bounds, ElementId, Entity, FocusHandle, Pixels, Point, Role, Window,
-    anchored, canvas, deferred, div, point, px,
+    Anchor, AnyElement, App, Bounds, ElementId, Entity, FocusHandle, Pixels, Point, Role,
+    SharedString, Window, anchored, canvas, deferred, div, point, px,
 };
 
 use crate::motion::{FrameClock, MotionSettings, Presence};
@@ -224,43 +224,9 @@ struct PopoverState {
 
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let motion = cx.theme().metrics.motion;
-        let state: Entity<PopoverState> =
-            window.use_keyed_state((self.id.clone(), "popover-state"), cx, |_, cx| {
-                PopoverState {
-                    presence: Presence::new(false, motion.enter_ms, motion.exit_ms),
-                    clock: FrameClock::new(),
-                    trigger_bounds: Rc::default(),
-                    focus: cx.focus_handle(),
-                    focused: false,
-                }
-            });
-        let open = match &self.group {
-            Some(group) => group.is_open(&self.id),
-            None => self.open,
-        };
-        let settings = MotionSettings::from_app(cx);
-        let (opacity, mounted, bounds_cell, focus, needs_focus) = state.update(cx, |s, _| {
-            s.presence.set_present(open);
-            let dt = s.clock.tick(Instant::now());
-            s.presence.advance(dt, &settings);
-            s.presence.request_frame(window);
-            let needs_focus = open && !s.focused;
-            s.focused = open;
-            (
-                s.presence.opacity(),
-                s.presence.mounted(),
-                s.trigger_bounds.clone(),
-                s.focus.clone(),
-                needs_focus,
-            )
-        });
-        if needs_focus {
-            window.focus(&focus, cx);
-        }
+        let (state, open) = self.state(window, cx);
+        let (opacity, mounted, bounds_cell, focus) = advance(&state, open, window, cx);
 
-        let theme = cx.theme().clone();
-        let metrics = &theme.metrics;
         let capture = bounds_cell.clone();
         let mut root = div()
             .id(self.id.clone())
@@ -275,40 +241,22 @@ impl RenderOnce for Popover {
         if let (true, Some(content)) = (mounted, self.content) {
             let trigger = bounds_cell.get();
             let (corner, anchor) = self.placement.corners();
-            let dismiss = {
-                let (group, id, on_dismiss) =
-                    (self.group.clone(), self.id.clone(), self.on_dismiss);
-                move |window: &mut Window, cx: &mut App| {
-                    if let Some(group) = &group {
-                        group.close_if(&id);
-                    }
-                    if let Some(on_dismiss) = &on_dismiss {
-                        on_dismiss(window, cx);
-                    }
-                    window.refresh();
-                }
-            };
-            let (esc, out) = (dismiss.clone(), dismiss);
-            let surface = div()
-                .id((self.id.clone(), "surface"))
-                .accessibility_id(format!("{}-surface", self.id))
-                .role(Role::Dialog)
-                .aria_label(self.label.resolve())
-                .track_focus(&focus)
-                .occlude()
-                .opacity(opacity)
-                .p(px(metrics.spacing_3))
-                .rounded(px(metrics.radius_md))
-                .popover_surface(cx)
-                .on_key_down(move |event, window, cx| {
-                    if event.keystroke.key == "escape" {
-                        cx.stop_propagation();
-                        esc(window, cx);
+            let gap = px(cx.theme().metrics.spacing_1);
+            let margin = px(cx.theme().metrics.spacing_2);
+            let dismiss = dismisser(self.group.clone(), self.id.clone(), self.on_dismiss);
+            let surface = surface(&self.id, self.label.resolve(), &focus, opacity, cx)
+                .on_key_down({
+                    let esc = dismiss.clone();
+                    move |event, window, cx| {
+                        if event.keystroke.key == "escape" {
+                            cx.stop_propagation();
+                            esc(window, cx);
+                        }
                     }
                 })
                 .on_mouse_down_out(move |event, window, cx| {
                     if !trigger.contains(&event.position) {
-                        out(window, cx);
+                        dismiss(window, cx);
                     }
                 })
                 .child(content);
@@ -316,13 +264,104 @@ impl RenderOnce for Popover {
                 anchored()
                     .attach(trigger, corner)
                     .anchor(anchor)
-                    .offset(self.placement.offset(px(metrics.spacing_1)))
-                    .snap_to_window_with_margin(px(metrics.spacing_2))
+                    .offset(self.placement.offset(gap))
+                    .snap_to_window_with_margin(margin)
                     .child(surface),
             ));
         }
         root
     }
+}
+
+impl Popover {
+    /// The keyed state, and whether the popover is open now.
+    fn state(&self, window: &mut Window, cx: &mut App) -> (Entity<PopoverState>, bool) {
+        let motion = cx.theme().metrics.motion;
+        let state = window.use_keyed_state((self.id.clone(), "popover-state"), cx, |_, cx| {
+            PopoverState {
+                presence: Presence::new(false, motion.enter_ms, motion.exit_ms),
+                clock: FrameClock::new(),
+                trigger_bounds: Rc::default(),
+                focus: cx.focus_handle(),
+                focused: false,
+            }
+        });
+        let open = match &self.group {
+            Some(group) => group.is_open(&self.id),
+            None => self.open,
+        };
+        (state, open)
+    }
+}
+
+/// Steps the fade and takes focus when the popover opens. Returns opacity,
+/// whether it is still mounted, the trigger bounds cell and the focus handle.
+fn advance(
+    state: &Entity<PopoverState>,
+    open: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> (f32, bool, Rc<Cell<Bounds<Pixels>>>, FocusHandle) {
+    let settings = MotionSettings::from_app(cx);
+    let (opacity, mounted, bounds_cell, focus, needs_focus) = state.update(cx, |s, _| {
+        s.presence.set_present(open);
+        let dt = s.clock.tick(Instant::now());
+        s.presence.advance(dt, &settings);
+        s.presence.request_frame(window);
+        let needs_focus = open && !s.focused;
+        s.focused = open;
+        (
+            s.presence.opacity(),
+            s.presence.mounted(),
+            s.trigger_bounds.clone(),
+            s.focus.clone(),
+            needs_focus,
+        )
+    });
+    if needs_focus {
+        window.focus(&focus, cx);
+    }
+    (opacity, mounted, bounds_cell, focus)
+}
+
+/// Closes the popover in its group, then tells the caller.
+fn dismisser(
+    group: Option<Popovers>,
+    id: ElementId,
+    on_dismiss: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+) -> impl Fn(&mut Window, &mut App) + Clone {
+    let on_dismiss = on_dismiss.clone();
+    move |window: &mut Window, cx: &mut App| {
+        if let Some(group) = &group {
+            group.close_if(&id);
+        }
+        if let Some(on_dismiss) = &on_dismiss {
+            on_dismiss(window, cx);
+        }
+        window.refresh();
+    }
+}
+
+/// The floating box: role, name, focus and the popover surface.
+fn surface(
+    id: &ElementId,
+    label: SharedString,
+    focus: &FocusHandle,
+    opacity: f32,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let metrics = &cx.theme().metrics;
+    div()
+        .id((id.clone(), "surface"))
+        .accessibility_id(format!("{id}-surface"))
+        .role(Role::Dialog)
+        .aria_label(label)
+        .track_focus(focus)
+        .occlude()
+        .opacity(opacity)
+        .p(px(metrics.spacing_3))
+        .rounded(px(metrics.radius_md))
+        .popover_surface(cx)
 }
 
 #[cfg(test)]

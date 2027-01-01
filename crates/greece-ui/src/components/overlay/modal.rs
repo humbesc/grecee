@@ -1,6 +1,6 @@
 //! A centered dialog with a scrim.
 //!
-//! Single responsibility: draw a modal dialog (scrim, card, title, body,
+//! Responsibility: draw a modal dialog (scrim, card, title, body,
 //! footer) and turn Escape and scrim clicks into a dismiss request. Whether
 //! the dialog is open is the caller's state: a host entity implements
 //! `greece::overlay::Overlay` (`greece-core`, which this crate does not
@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, MouseButton, Role, Window, div, px,
+    AnyElement, App, ElementId, FocusHandle, MouseButton, Role, SharedString, Window, div, px,
 };
 
 use crate::msg::Msg;
@@ -234,7 +234,10 @@ impl Modal {
     /// A function that runs a dismissal from `source`, or `None` when the
     /// policy or the missing handler means it does nothing.
     fn dismisser(&self, source: DismissSource) -> Option<impl Fn(&mut Window, &mut App) + 'static> {
-        let handler = self.on_dismiss.clone().filter(|_| self.policy.allows(source))?;
+        let handler = self
+            .on_dismiss
+            .clone()
+            .filter(|_| self.policy.allows(source))?;
         let back = self.return_focus.clone();
         Some(move |window: &mut Window, cx: &mut App| {
             if let Some(back) = &back {
@@ -246,61 +249,16 @@ impl Modal {
 }
 
 impl RenderOnce for Modal {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         self.claim_focus(window, cx);
-        let theme = cx.theme();
-        let metrics = &theme.metrics;
         let escape = self.dismisser(DismissSource::Escape);
         let scrim = self.dismisser(DismissSource::Scrim);
         let title = self.title.resolve();
+        let card = self.card(title, cx);
 
-        let header = div()
-            .text_size(px(metrics.font_size_xl))
-            .text_color(theme.text_primary)
-            .child(title.clone());
-        let body = div()
-            .id(part(&self.id, "body"))
-            .flex()
-            .flex_col()
-            .gap(px(metrics.spacing_2))
-            .min_h_0()
-            .overflow_y_scroll()
-            .text_size(px(metrics.font_size_md))
-            .text_color(theme.text_secondary)
-            .children(self.body);
-        let footer = div()
-            .flex()
-            .flex_row()
-            .justify_end()
-            .gap(px(metrics.spacing_2))
-            .children(self.actions);
+        let trap = FocusTrap::with_tab_stops(part(&self.id, "trap"), self.tab_stops).child(card);
 
-        let card = div()
-            .id(part(&self.id, "card"))
-            .accessibility_id(format!("{}/card", self.id))
-            .role(if self.alert { Role::AlertDialog } else { Role::Dialog })
-            .aria_label(title)
-            .flex()
-            .flex_col()
-            .gap(px(metrics.spacing_3))
-            .p(px(metrics.spacing_4))
-            .w_full()
-            .max_w(px(self.size.width() * metrics.scale))
-            .max_h_full()
-            .rounded(px(metrics.radius_lg))
-            .popover_surface(cx)
-            // Clicks inside the card must not reach the scrim.
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(header)
-            .child(body)
-            .child(footer);
-
-        let trap = FocusTrap::with_tab_stops(
-            part(&self.id, "trap"),
-            self.tab_stops,
-        )
-        .child(card);
-
+        let spacing = cx.theme().metrics.spacing_4;
         let mut root = Occluder::new(self.id)
             .absolute()
             .top_0()
@@ -309,7 +267,7 @@ impl RenderOnce for Modal {
             .flex()
             .items_center()
             .justify_center()
-            .p(px(metrics.spacing_4))
+            .p(px(spacing))
             .scrim_surface(cx)
             .opacity(self.opacity)
             .child(trap);
@@ -325,6 +283,57 @@ impl RenderOnce for Modal {
             });
         }
         root
+    }
+}
+
+impl Modal {
+    /// The dialog card: title, scrolling body and footer.
+    fn card(&mut self, title: SharedString, cx: &App) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let metrics = &theme.metrics;
+        let header = div()
+            .text_size(px(metrics.font_size_xl))
+            .text_color(theme.text_primary)
+            .child(title.clone());
+        let body = div()
+            .id(part(&self.id, "body"))
+            .flex()
+            .flex_col()
+            .gap(px(metrics.spacing_2))
+            .min_h_0()
+            .overflow_y_scroll()
+            .text_size(px(metrics.font_size_md))
+            .text_color(theme.text_secondary)
+            .children(std::mem::take(&mut self.body));
+        let footer = div()
+            .flex()
+            .flex_row()
+            .justify_end()
+            .gap(px(metrics.spacing_2))
+            .children(std::mem::take(&mut self.actions));
+        div()
+            .id(part(&self.id, "card"))
+            .accessibility_id(format!("{}/card", self.id))
+            .role(if self.alert {
+                Role::AlertDialog
+            } else {
+                Role::Dialog
+            })
+            .aria_label(title)
+            .flex()
+            .flex_col()
+            .gap(px(metrics.spacing_3))
+            .p(px(metrics.spacing_4))
+            .w_full()
+            .max_w(px(self.size.width() * metrics.scale))
+            .max_h_full()
+            .rounded(px(metrics.radius_lg))
+            .popover_surface(cx)
+            // Clicks inside the card must not reach the scrim.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(body)
+            .child(footer)
     }
 }
 
