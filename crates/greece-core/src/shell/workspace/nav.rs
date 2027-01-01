@@ -3,9 +3,10 @@
 use crate::nav::{NavBarModel, NavBarRenderer, NavRegistry};
 use crate::room::AppWidth;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    div, px, AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, Window,
 };
+use greece_ui::ThemeContextExt;
 use std::rc::Rc;
 
 use super::super::{Region, RegionBehavior};
@@ -47,16 +48,17 @@ impl WorkspaceShell {
         &self,
         model: NavBarModel,
         _window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> AnyElement {
+        let theme = cx.theme();
         let mut nav = div()
             .id("greece-nav-fallback")
             .flex()
             .flex_col()
             .size_full()
             .overflow_hidden()
-            .bg(gpui::rgb(0x24242b))
-            .text_color(gpui::rgb(0xe8e8ed));
+            .bg(theme.sidebar)
+            .text_color(theme.text_primary);
         for group in model.groups.iter() {
             if !model.collapsed {
                 if let Some(label) = group.label.as_ref() {
@@ -98,7 +100,7 @@ impl WorkspaceShell {
                     .on_click(move |_, window, cx| on_navigate(key, window, cx))
                     .child(label);
                 if active {
-                    item = item.bg(gpui::rgb(0x3a3a44));
+                    item = item.bg(theme.sidebar_accent);
                 }
                 nav = nav.child(item);
             }

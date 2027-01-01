@@ -6,9 +6,10 @@
 //! entity handle.
 
 use gpui::{
-    App, AppContext, Context, Entity, Global, IntoElement, ParentElement, Render, SharedString,
-    Styled, Task, WeakEntity, Window, div,
+    div, App, AppContext, Context, Entity, Global, IntoElement, ParentElement, Render,
+    SharedString, Styled, Task, WeakEntity, Window,
 };
+use greece_ui::ThemeContextExt;
 use std::time::Duration;
 
 /// Default time a toast remains visible.
@@ -129,7 +130,8 @@ impl ToastStack {
 }
 
 impl Render for ToastStack {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
         div()
             .flex()
             .flex_col()
@@ -140,8 +142,8 @@ impl Render for ToastStack {
                     .px_3()
                     .py_2()
                     .rounded_md()
-                    .bg(gpui::hsla(0.0, 0.0, 0.12, 0.95))
-                    .text_color(gpui::white())
+                    .bg(theme.popover)
+                    .text_color(theme.popover_foreground)
                     .child(entry.toast.message.clone())
             }))
     }

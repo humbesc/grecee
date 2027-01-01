@@ -2,12 +2,13 @@
 
 use crate::room::AppWidth;
 use gpui::{
-    App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    div, px, App, Context, InteractiveElement, IntoElement, ParentElement, Pixels,
+    StatefulInteractiveElement, Styled, Window,
 };
 
 use super::super::Region;
 use super::WorkspaceShell;
+use greece_ui::ThemeContextExt;
 
 impl WorkspaceShell {
     pub(super) fn bar_overflow_needed(
@@ -123,6 +124,10 @@ impl WorkspaceShell {
         if !self.footing_visible {
             return None;
         }
+        let (footing_bg, text_color) = {
+            let theme = cx.theme();
+            (theme.footing, theme.text_primary)
+        };
         let bar = &self.footing_bar;
         let overflow_open = self.footing_overflow_open;
         let app_width = self.app_width;
@@ -211,12 +216,8 @@ impl WorkspaceShell {
                 if icon.is_empty() {
                     button = button.child("…");
                 } else {
-                    button = button.child(
-                        gpui::svg()
-                            .path(icon)
-                            .size(px(16.0))
-                            .text_color(gpui::rgb(0xe8e8ed)),
-                    );
+                    button =
+                        button.child(gpui::svg().path(icon).size(px(16.0)).text_color(text_color));
                 }
                 right = right.child(button);
             }
@@ -248,8 +249,8 @@ impl WorkspaceShell {
             .h(bar.inline_height())
             .px(px(8.0))
             .gap(px(8.0))
-            .bg(gpui::rgb(0x24242b))
-            .text_color(gpui::rgb(0xe8e8ed))
+            .bg(footing_bg)
+            .text_color(text_color)
             .child(left)
             .child(center)
             .child(right);
