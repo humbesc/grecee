@@ -1,7 +1,369 @@
-//! A select that opens a menu of options.
+//! A select: a trigger that shows the chosen option and a menu of options.
 //!
-//! Placeholder created in Step 0 and owned by agent 17. The owning agent
-//! replaces the placeholder type with the real component.
+//! Responsibility: hold the open flag and the trigger, and turn a list of
+//! option labels into a [`Menu`] inside a [`Popover`]. The chosen index stays
+//! with the caller (controlled); floating and row navigation are the business
+//! of `Popover` and `Menu`.
+//!
+//! Layer: the trigger sits on whatever surface holds it; the list is on the
+//! `popover` layer. States: default, hover, pressed, focus-visible, disabled,
+//! open. With no valid choice the trigger shows the placeholder message.
+//!
+//! Keyboard (WAI-ARIA select-only combobox): Enter or Space toggles the list,
+//! Down or Up on the trigger opens it. In the list: Down, Up, Home and End
+//! move, typing letters jumps to a matching option, Enter or Space picks,
+//! Escape closes and returns focus to the trigger. Disabled options are
+//! skipped.
+//!
+//! ```ignore
+//! Dropdown::new("size", Some(1))
+//!     .label("demo-size")
+//!     .option("demo-small")
+//!     .option("demo-large")
+//!     .on_change(|index, _window, _cx| { /* store `index` */ });
+//! ```
 
-/// Placeholder for `Dropdown`. Replaced by its owning agent.
-pub struct Dropdown;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::prelude::*;
+use gpui::{
+    App, ElementId, Entity, FocusHandle, KeyDownEvent, Role, SharedString, StyleRefinement, Window,
+    div, px,
+};
+
+use super::{Menu, MenuItem, Placement, Popover};
+use crate::components::style::{StateStyle, apply_state_style};
+use crate::interactive::{Interaction, interactive, props};
+use crate::msg::Msg;
+use crate::theme::ThemeContextExt as _;
+
+/// The arrow at the end of the trigger: a glyph, so it takes the text color and size.
+const CHEVRON: &str = "\u{25be}";
+
+/// Trigger width in control heights, so a short value does not make a tiny field.
+const MIN_WIDTH_CONTROLS: f32 = 5.0;
+
+/// Callback that receives the index of the chosen option.
+type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// One option of a [`Dropdown`].
+struct DropdownOption {
+    label: Msg,
+    disabled: bool,
+}
+
+/// How the trigger looks. A field fills its row; a button hugs its content.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Field,
+    Button,
+}
+
+/// A controlled select.
+#[derive(IntoElement)]
+pub struct Dropdown {
+    id: ElementId,
+    selected: Option<usize>,
+    options: Vec<DropdownOption>,
+    placeholder: Msg,
+    label: Option<Msg>,
+    caption: Option<Msg>,
+    look: Look,
+    placement: Placement,
+    disabled: bool,
+    aria_label: Option<SharedString>,
+    focus_handle: Option<FocusHandle>,
+    style: StateStyle,
+    on_change: Option<OnPick>,
+}
+
+impl Dropdown {
+    /// Creates an empty select. `selected` is the index of the chosen option.
+    pub fn new(id: impl Into<ElementId>, selected: Option<usize>) -> Self {
+        Self {
+            id: id.into(),
+            selected,
+            options: Vec::new(),
+            placeholder: Msg::key("greece-select-placeholder"),
+            label: None,
+            caption: None,
+            look: Look::Field,
+            placement: Placement::BottomStart,
+            disabled: false,
+            aria_label: None,
+            focus_handle: None,
+            style: StateStyle::new(),
+            on_change: None,
+        }
+    }
+
+    /// Adds an option. A `&'static str` is an i18n key.
+    pub fn option(mut self, label: impl Into<Msg>) -> Self {
+        self.options.push(DropdownOption {
+            label: label.into(),
+            disabled: false,
+        });
+        self
+    }
+
+    /// Adds an option that cannot be chosen.
+    pub fn disabled_option(mut self, label: impl Into<Msg>) -> Self {
+        self.options.push(DropdownOption {
+            label: label.into(),
+            disabled: true,
+        });
+        self
+    }
+
+    /// Sets what the trigger shows while nothing valid is chosen.
+    pub fn placeholder(mut self, placeholder: impl Into<Msg>) -> Self {
+        self.placeholder = placeholder.into();
+        self
+    }
+
+    /// Names the select for assistive technology. Defaults to the id.
+    pub fn label(mut self, label: impl Into<Msg>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Sets the side the list opens on. It flips when it does not fit.
+    pub fn placement(mut self, placement: Placement) -> Self {
+        self.placement = placement;
+        self
+    }
+
+    props!();
+
+    /// Reports the index of the option the user chose.
+    pub fn on_change(mut self, handler: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
+        self.on_change = Some(Rc::new(handler));
+        self
+    }
+
+    /// Shows `caption` before the value, and draws the trigger as a button.
+    pub(super) fn captioned(mut self, caption: impl Into<Msg>) -> Self {
+        self.caption = Some(caption.into());
+        self.look = Look::Button;
+        self
+    }
+}
+
+/// Whether the list is open, and where focus returns to. Lives in a keyed entity.
+struct SelectState {
+    open: bool,
+    focus: FocusHandle,
+}
+
+/// The text the trigger shows: the chosen label, else `None` for the placeholder.
+fn chosen<T>(selected: Option<usize>, labels: &[T]) -> Option<&T> {
+    selected.and_then(|i| labels.get(i))
+}
+
+/// Whether `key` opens a closed list from the trigger.
+fn opens_list(key: &str) -> bool {
+    matches!(key, "down" | "up")
+}
+
+impl Dropdown {
+    fn trigger_style(&self, cx: &App) -> StateStyle {
+        let theme = cx.theme();
+        let base = StyleRefinement::default()
+            .rounded(px(theme.metrics.radius_md))
+            .border(px(theme.metrics.border_width))
+            .border_color(theme.border)
+            .bg(theme.surface)
+            .text_color(theme.text_primary)
+            .text_size(px(theme.metrics.font_size_md));
+        StateStyle::new()
+            .default(base)
+            .hover(StyleRefinement::default().bg(theme.surface_hover))
+            .pressed(StyleRefinement::default().bg(theme.surface_active))
+            .disabled(
+                StyleRefinement::default()
+                    .bg(theme.surface_hover)
+                    .text_color(theme.text_disabled),
+            )
+            .overlay(&self.style)
+    }
+
+    fn menu(&self, selected: Option<usize>, name: SharedString, close: Rc<CloseFn>) -> Menu {
+        let mut menu = Menu::new(ElementId::NamedChild(
+            Arc::new(self.id.clone()),
+            "menu".into(),
+        ))
+        .aria_label(Msg::literal(name))
+        .autofocus(true)
+        .on_close(move |window, cx| close(window, cx));
+        for (i, option) in self.options.iter().enumerate() {
+            let mut item = MenuItem::new(
+                ElementId::NamedChild(Arc::new(self.id.clone()), format!("option-{i}").into()),
+                option.label.clone(),
+            )
+            .checked(selected == Some(i))
+            .disabled(option.disabled);
+            if let Some(on_change) = self.on_change.clone() {
+                item = item.on_select(move |window, cx| on_change(i, window, cx));
+            }
+            menu = menu.item(item);
+        }
+        menu
+    }
+}
+
+/// Closes the list and puts focus back on the trigger.
+type CloseFn = dyn Fn(&mut Window, &mut App);
+
+impl RenderOnce for Dropdown {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let state: Entity<SelectState> =
+            window.use_keyed_state((self.id.clone(), "select-state"), cx, |_, cx| SelectState {
+                open: false,
+                focus: cx.focus_handle(),
+            });
+        let (open, own_focus) = {
+            let s = state.read(cx);
+            (s.open && !self.disabled, s.focus.clone())
+        };
+        let focus = self.focus_handle.clone().unwrap_or(own_focus);
+
+        let labels: Vec<SharedString> = self.options.iter().map(|o| o.label.resolve()).collect();
+        let value = chosen(self.selected, &labels).cloned();
+        let name = self
+            .aria_label
+            .clone()
+            .or_else(|| self.label.as_ref().map(Msg::resolve))
+            .or_else(|| self.caption.as_ref().map(Msg::resolve))
+            .unwrap_or_else(|| SharedString::from(self.id.to_string()));
+
+        let close: Rc<CloseFn> = {
+            let (state, focus) = (state.clone(), focus.clone());
+            Rc::new(move |window, cx| {
+                state.update(cx, |s, _| s.open = false);
+                window.focus(&focus, cx);
+                window.refresh();
+            })
+        };
+        let menu = self.menu(self.selected, name.clone(), close);
+        let popover_name = name.clone();
+
+        let theme = cx.theme().clone();
+        let metrics = &theme.metrics;
+        let disabled = self.disabled;
+        let state_style = self.trigger_style(cx);
+        let placeholder = self.placeholder.resolve();
+
+        let mut trigger = interactive(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(metrics.spacing_2))
+                .px(px(metrics.spacing_3))
+                .min_h(px(metrics.control_height_md))
+                .when(self.look == Look::Field, |d| {
+                    d.min_w(px(metrics.control_height_md * MIN_WIDTH_CONTROLS))
+                })
+                .cursor_pointer(),
+            Interaction {
+                id: self.id.clone(),
+                role: Role::ComboBox,
+                label: name,
+                disabled,
+                focus: Some(focus),
+                focusable: true,
+            },
+        )
+        .aria_expanded(open)
+        .focus_visible(|style| style.border_color(theme.border_focused));
+        trigger = match &value {
+            Some(value) => trigger.aria_value(value.clone()),
+            None => trigger.aria_placeholder(placeholder.clone()),
+        };
+        trigger = apply_state_style(trigger, &state_style, disabled);
+
+        if !disabled {
+            let click_state = state.clone();
+            let key_state = state.clone();
+            trigger = trigger
+                .on_click(move |_, window, cx| {
+                    click_state.update(cx, |s, _| s.open = !s.open);
+                    window.refresh();
+                })
+                .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    if opens_list(&event.keystroke.key) {
+                        key_state.update(cx, |s, _| s.open = true);
+                        cx.stop_propagation();
+                        window.refresh();
+                    }
+                });
+        }
+
+        if let Some(caption) = &self.caption {
+            trigger = trigger.child(
+                div()
+                    .text_color(if disabled {
+                        theme.text_disabled
+                    } else {
+                        theme.text_secondary
+                    })
+                    .child(caption.resolve()),
+            );
+        }
+        let shown = value.is_some();
+        let text = value.unwrap_or(placeholder);
+        trigger = trigger
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .when(!shown && !disabled, |d| d.text_color(theme.text_secondary))
+                    .child(text),
+            )
+            .child(
+                div()
+                    .text_size(px(metrics.font_size_sm))
+                    .text_color(if disabled {
+                        theme.text_disabled
+                    } else {
+                        theme.text_secondary
+                    })
+                    .child(CHEVRON),
+            );
+
+        let dismiss = state.clone();
+        Popover::new(ElementId::NamedChild(
+            Arc::new(self.id.clone()),
+            "popover".into(),
+        ))
+        .open(open)
+        .placement(self.placement)
+        .aria_label(Msg::literal(popover_name))
+        .on_dismiss(move |window, cx| {
+            dismiss.update(cx, |s, _| s.open = false);
+            window.refresh();
+        })
+        .trigger(trigger)
+        .content(menu)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chosen_is_none_when_out_of_range_or_unset() {
+        let labels = ["a", "b"];
+        assert_eq!(chosen(Some(1), &labels), Some(&"b"));
+        assert_eq!(chosen(Some(2), &labels), None);
+        assert_eq!(chosen(None, &labels), None);
+    }
+
+    #[test]
+    fn only_vertical_arrows_open_from_the_trigger() {
+        assert!(opens_list("down") && opens_list("up"));
+        assert!(!opens_list("enter") && !opens_list("left"));
+    }
+}
