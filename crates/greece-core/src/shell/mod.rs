@@ -10,6 +10,7 @@
 
 mod fullscreen;
 mod identity;
+pub mod kit;
 mod overrides;
 mod panel;
 mod region;
@@ -19,7 +20,7 @@ mod workspace;
 #[cfg(test)]
 mod tests;
 
-pub use fullscreen::FullscreenShell;
+pub use fullscreen::{FullscreenLayout, FullscreenShell};
 pub use identity::{Footing, ShellId, TitleBarOptions};
 pub use overrides::RegionOverrides;
 pub use panel::{Panel, PanelSpring};
