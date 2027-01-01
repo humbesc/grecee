@@ -31,6 +31,7 @@ use gpui::{
 
 use super::toggle::Toggle;
 use crate::Block;
+use crate::blocks::TabStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
