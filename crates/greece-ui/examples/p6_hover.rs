@@ -1,12 +1,14 @@
 //! Hover cost probe (phase 6, T3): 100 real Buttons in one view, hover one,
 //! count re-renders of the owning view and time the frames until idle.
+//! The Host is a cached view inside the window root, as a screen in an app is,
+//! so a frame that does not need it reuses it.
 //! Run: `/tmp/greece-cargo run -p greece-ui --example p6_hover -j 2`.
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::prelude::*;
-use gpui::{Context, Modifiers, TestAppContext, Window, div, point, px};
+use gpui::{Context, Entity, Modifiers, StyleRefinement, TestAppContext, Window, div, point, px};
 use greece_ui::blocks::prelude::*;
 use greece_ui::{Button, Theme, ThemeContextExt};
 
@@ -19,13 +21,25 @@ impl Render for Host {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         self.renders.set(self.renders.get() + 1);
         let t = Instant::now();
-        let mut row = div().flex().flex_wrap().size_full();
+        // Buttons keep their own height, as in a toolbar (a stretched line would
+        // make every button as tall as the window).
+        let mut row = div().flex().flex_wrap().content_start().items_start().size_full();
         for i in 0..100usize {
             let b = Button::new(("b", i), "Go");
             row = row.child(if std::env::var("STILL").is_ok() { b.still() } else { b });
         }
         self.render_us.set(self.render_us.get() + t.elapsed().as_secs_f64() * 1e6);
         row
+    }
+}
+
+struct Root {
+    host: Entity<Host>,
+}
+
+impl Render for Root {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(self.host.clone().cached(StyleRefinement::default().size_full()))
     }
 }
 
@@ -51,7 +65,9 @@ fn main() {
     let r = renders.clone();
     let ru = Rc::new(Cell::new(0.0));
     let ru2 = ru.clone();
-    let (_view, mut cx) = app.add_window_view(move |_, _| Host { renders: r, render_us: ru2 });
+    let (_view, mut cx) = app.add_window_view(move |_, cx| Root {
+        host: cx.new(|_| Host { renders: r, render_us: ru2 }),
+    });
     pump(&mut cx);
     cx.simulate_mouse_move(point(px(900.0), px(700.0)), None, Modifiers::default());
     pump(&mut cx);
