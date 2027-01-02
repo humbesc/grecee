@@ -68,8 +68,8 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     } else {
         let deps = &args.deps;
         quote! {
-            fn deps() -> Vec<::core::any::TypeId> {
-                vec![#(::core::any::TypeId::of::<#deps>(),)*]
+            fn deps() -> ::std::vec::Vec<::core::any::TypeId> {
+                ::std::vec![#(::core::any::TypeId::of::<#deps>(),)*]
             }
         }
     };

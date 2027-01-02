@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Attribute, Data, DeriveInput, Field, LitInt, LitStr, Path, Result, spanned::Spanned};
+use syn::{Attribute, Data, DeriveInput, Field, LitStr, Path, Result, spanned::Spanned};
 
 pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
     match &input.data {
@@ -70,13 +70,13 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
         .iter()
         .map(|(field, ty)| {
             quote! {
-                let #field: Option<#ty> = match __read.#field {
-                    ::greece_core::persistence::PersistValue::Present(value) => Some(
+                let #field: ::core::option::Option<#ty> = match __read.#field {
+                    ::greece_core::persistence::PersistValue::Present(value) => ::core::option::Option::Some(
                         ::greece_core::serde_json::from_value(value).map_err(|error| {
                             ::greece_core::persistence::PersistError::Damaged(error.to_string())
                         })?
                     ),
-                    ::greece_core::persistence::PersistValue::Missing => None,
+                    ::greece_core::persistence::PersistValue::Missing => ::core::option::Option::None,
                 };
             }
         })
@@ -85,7 +85,7 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
         .iter()
         .map(|(field, _)| {
             quote! {
-                if let Some(value) = #field {
+                if let ::core::option::Option::Some(value) = #field {
                     self.#field = value;
                 }
             }
@@ -106,11 +106,14 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
                 ::greece_core::persistence::PersistError,
             >
             {
-                #path(from, data).map_err(|error| {
+                fn __migration_message<__E: ::core::fmt::Display>(
+                    error: __E,
+                ) -> ::greece_core::persistence::PersistError {
                     ::greece_core::persistence::PersistError::Migration(
-                        ::std::format!("{error:?}")
+                        ::std::string::ToString::to_string(&error),
                     )
-                })
+                }
+                #path(from, data).map_err(__migration_message)
             }
         },
         None => quote! {},
@@ -120,6 +123,7 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
     let storage = &args.storage;
 
     Ok(quote! {
+      const _: () = {
         impl ::greece_core::persistence::Persist for #name {
             const KEY: &'static str = #key;
             const VERSION: u32 = #version;
@@ -158,11 +162,12 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
                     })?;
                 #(#decode_fields)*
                 #(#assignments)*
-                Ok(())
+                ::core::result::Result::Ok(())
             }
 
             #migrate
         }
+      };
     })
 }
 
@@ -225,12 +230,28 @@ impl PersistArgs {
                     key = Some(meta.value()?.parse::<LitStr>()?);
                     Ok(())
                 } else if meta.path.is_ident("version") {
-                    let lit = meta.value()?.parse::<LitInt>()?;
-                    version = lit.base10_parse()?;
+                    let lit = match meta.value()?.parse::<syn::Lit>()? {
+                        syn::Lit::Int(lit) => lit,
+                        other => {
+                            return Err(syn::Error::new(
+                                other.span(),
+                                "`version` must be an integer literal, for example `version = 2`",
+                            ));
+                        }
+                    };
+                    version = lit.base10_parse().map_err(|_| {
+                        syn::Error::new(lit.span(), "`version` must fit in a u32")
+                    })?;
+                    if version == 0 {
+                        return Err(syn::Error::new(
+                            lit.span(),
+                            "`version` must be 1 or more (versions start at 1)",
+                        ));
+                    }
                     Ok(())
                 } else if meta.path.is_ident("migrate") {
                     let lit = meta.value()?.parse::<LitStr>()?;
-                    migrate = Some(syn::parse_str::<Path>(&lit.value()).map_err(|_| {
+                    migrate = Some(lit.parse::<Path>().map_err(|_| {
                         syn::Error::new(lit.span(), "`migrate` must name a function")
                     })?);
                     Ok(())
@@ -318,12 +339,6 @@ impl PersistArgs {
             return Err(syn::Error::new(
                 key.span(),
                 "persistent store key cannot be a reserved Windows filename",
-            ));
-        }
-        if version == 0 {
-            return Err(syn::Error::new(
-                key.span(),
-                "persistent store version must be greater than zero",
             ));
         }
         Ok(Self {
