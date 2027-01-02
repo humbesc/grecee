@@ -135,7 +135,7 @@ pub struct NavBar {
     active: Option<usize>,
     collapsed: bool,
     fold: GroupFold,
-    on_activate: Option<Rc<dyn Fn(usize, &mut Window, &mut App)>>,
+    on_activate: Option<Callback<usize>>,
 }
 
 impl NavBar {

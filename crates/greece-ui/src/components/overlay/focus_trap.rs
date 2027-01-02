@@ -8,6 +8,8 @@ use gpui::prelude::*;
 use crate::blocks::behavior::Dismiss;
 use gpui::{AnyElement, App, ElementId, FocusHandle, IntoElement, Window, div};
 
+type EscapeFn = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// A container that cycles Tab and Shift-Tab through an explicit set of focus
 /// handles.
 ///
@@ -21,7 +23,7 @@ pub struct FocusTrap {
     children: Vec<AnyElement>,
     tab_stops: Vec<FocusHandle>,
     active: bool,
-    on_escape: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
+    on_escape: Option<EscapeFn>,
 }
 
 impl FocusTrap {

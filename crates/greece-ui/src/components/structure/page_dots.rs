@@ -40,7 +40,7 @@ pub struct PageDots {
     count: usize,
     current: usize,
     max_visible: usize,
-    on_select: Option<Rc<dyn Fn(usize, &mut Window, &mut App)>>,
+    on_select: Option<Callback<usize>>,
 }
 
 impl PageDots {

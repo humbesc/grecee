@@ -245,13 +245,7 @@ fn takes_wheel(
     horizontal: bool,
 ) -> bool {
     let zero = Pixels::ZERO;
-    let sideways = if vertical {
-        dx
-    } else if dx != zero {
-        dx
-    } else {
-        dy
-    };
+    let sideways = if vertical || dx != zero { dx } else { dy };
     (vertical && dy != zero && max.y > zero) || (horizontal && sideways != zero && max.x > zero)
 }
 

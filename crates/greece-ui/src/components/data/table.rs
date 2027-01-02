@@ -365,16 +365,14 @@ impl Shared {
         window.focus(&self.state.focus, cx);
         self.state.cursor.set(Some(ix));
         let next = click(ix, keys, &self.selection, self.mode);
-        if next != self.selection {
-            if let Some(on_select) = &self.on_select {
+        if next != self.selection
+            && let Some(on_select) = &self.on_select {
                 on_select(&next, window, cx);
             }
-        }
-        if event.click_count() == 2 {
-            if let Some(on_activate) = &self.on_activate {
+        if event.click_count() == 2
+            && let Some(on_activate) = &self.on_activate {
                 on_activate(ix, window, cx);
             }
-        }
         window.refresh();
     }
 
@@ -407,11 +405,10 @@ impl Shared {
         };
         let out = step(key, modifiers.shift, self.state.cursor(), &self.selection, grid);
         self.state.set_cursor(out.cursor);
-        if out.selection != self.selection {
-            if let Some(on_select) = &self.on_select {
+        if out.selection != self.selection
+            && let Some(on_select) = &self.on_select {
                 on_select(&out.selection, window, cx);
             }
-        }
         if let (Some(row), Some(on_activate)) = (out.activate, &self.on_activate) {
             on_activate(row, window, cx);
         }
