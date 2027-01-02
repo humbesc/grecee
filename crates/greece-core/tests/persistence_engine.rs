@@ -1,4 +1,4 @@
-use greece_core::gpui::{App, AppContext as _, TestAppContext};
+use greece_core::gpui::{App, AppContext as _, TestAppContext, TestBackgroundExecutorExt as _};
 use greece_core::persistence::{
     self, Envelope, FileStorage, MemoryStorage, Persist, PersistDef, Scope, Storage, StoreKey,
 };
@@ -230,4 +230,68 @@ fn file_storage_quarantines_bad_data_and_ignores_stale_temps() {
         std::fs::read(dir.path().join("file-test.json.bad")).unwrap(),
         b"payload"
     );
+}
+
+#[test]
+fn valid_key_cases() {
+    for good in ["cart", "a", "my-key_1", &"a".repeat(48)] {
+        assert!(persistence::valid_key(good), "{good}");
+    }
+    for bad in ["", "Cart", "a--b", "con", "com1", "lpt9", "a b", "a.b", &"a".repeat(49)] {
+        assert!(!persistence::valid_key(bad), "{bad}");
+    }
+}
+
+#[gpui::test]
+fn debounce_collapses_notifies_into_one_write(cx: &mut TestAppContext) {
+    let memory = MemoryStorage::default();
+    let key = StoreKey::new(EngineStore::KEY);
+    cx.update(|cx| init_engine::<EngineStore>(cx, &memory));
+    for value in 1..=5 {
+        cx.update(|cx| {
+            let store = cx.global::<StoreEntity<EngineStore>>().entity.clone();
+            store.update(cx, |store, cx| {
+                store.value = value;
+                cx.notify();
+            });
+        });
+        cx.executor().advance_clock(std::time::Duration::from_millis(100));
+    }
+    cx.run_until_parked();
+    assert!(memory.load(&key).unwrap().is_none(), "no write inside the debounce");
+    cx.executor().advance_clock(persistence::DEBOUNCE);
+    cx.run_until_parked();
+    let saved = memory.load(&key).unwrap().expect("written after debounce");
+    let envelope: Envelope = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(envelope.data["value"], 5);
+}
+
+#[gpui::test]
+fn save_all_flushes_without_waiting(cx: &mut TestAppContext) {
+    let memory = MemoryStorage::default();
+    let key = StoreKey::new(EngineStore::KEY);
+    cx.update(|cx| {
+        init_engine::<EngineStore>(cx, &memory);
+        let store = cx.global::<StoreEntity<EngineStore>>().entity.clone();
+        store.update(cx, |store, cx| {
+            store.value = 9;
+            cx.notify();
+        });
+        persistence::save_all(cx);
+    });
+    let saved = memory.load(&key).unwrap().expect("flushed");
+    let envelope: Envelope = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(envelope.data["value"], 9);
+}
+
+#[gpui::test]
+fn no_state_dir_means_persistence_off(cx: &mut TestAppContext) {
+    let mut backends: HashMap<String, Arc<dyn Storage>> = HashMap::new();
+    backends.insert("default".into(), Arc::new(FileStorage::unavailable()));
+    cx.update(|cx| {
+        init_engine_with_storage::<EngineStore>(cx, backends);
+        let store = cx.global::<StoreEntity<EngineStore>>().entity.clone();
+        assert_eq!(store.read(cx).value, 0);
+        assert!(persistence::save::<EngineStore>(cx).is_err());
+    });
 }

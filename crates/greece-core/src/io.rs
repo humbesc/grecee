@@ -66,6 +66,35 @@ impl Io {
         F: Future<Output = R> + Send + 'static,
         R: Send + 'static,
     {
+        self.spawn_inner(future, cx, apply, true)
+    }
+
+    /// Runs a future silently: its result applies on the main thread without
+    /// refreshing the root or repainting all windows.
+    pub fn spawn_silent<F, R>(
+        &self,
+        future: F,
+        cx: &mut App,
+        apply: impl FnOnce(R, &mut App) + 'static,
+    ) -> Task<()>
+    where
+        F: Future<Output = R> + Send + 'static,
+        R: Send + 'static,
+    {
+        self.spawn_inner(future, cx, apply, false)
+    }
+
+    fn spawn_inner<F, R>(
+        &self,
+        future: F,
+        cx: &mut App,
+        apply: impl FnOnce(R, &mut App) + 'static,
+        refresh_root: bool,
+    ) -> Task<()>
+    where
+        F: Future<Output = R> + Send + 'static,
+        R: Send + 'static,
+    {
         let runtime = self.executor.clone();
         let async_cx = cx.to_async();
         let (sender, receiver) = oneshot::channel::<R>();
@@ -100,50 +129,9 @@ impl Io {
             };
             let _ = cx.update(|app| {
                 apply(value, app);
-                notify_root(app);
-            });
-        })
-    }
-
-    /// Runs a future silently: its result applies on the main thread without
-    /// refreshing the root or repainting all windows.
-    pub fn spawn_silent<F, R>(
-        &self,
-        future: F,
-        cx: &mut App,
-        apply: impl FnOnce(R, &mut App) + 'static,
-    ) -> Task<()>
-    where
-        F: Future<Output = R> + Send + 'static,
-        R: Send + 'static,
-    {
-        let runtime = self.executor.clone();
-        let async_cx = cx.to_async();
-        let (sender, receiver) = oneshot::channel::<R>();
-        let join = runtime.spawn(async move {
-            match AssertUnwindSafe(future).catch_unwind().await {
-                Ok(value) => {
-                    let _ = sender.send(value);
+                if refresh_root {
+                    notify_root(app);
                 }
-                Err(payload) => {
-                    let message = panic_message(payload.as_ref());
-                    log::error!("greece: async task panicked: {message}");
-                }
-            }
-        });
-        let cancel = CancelOnDrop(join.abort_handle());
-        async_cx.spawn(async move |cx| {
-            let _cancel = cancel;
-            let result = if cx.is_test() {
-                futures::executor::block_on(receiver)
-            } else {
-                receiver.await
-            };
-            let Ok(value) = result else {
-                return;
-            };
-            let _ = cx.update(|app| {
-                apply(value, app);
             });
         })
     }
