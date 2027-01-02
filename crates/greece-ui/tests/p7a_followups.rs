@@ -91,6 +91,14 @@ fn thumb_drag_moves_the_offset_like_before() {
     let delta = 10.0_f32;
     let expected = delta * max / (track - thumb);
 
+    // The Always bar fades in on the wall clock (FrameClock uses Instant); the thumb is only built once it is visible.
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(30));
+        settle(&mut visual);
+    }
+    // gpui hit-tests a press against the last known pointer position, so hover the thumb first.
+    visual.simulate_mouse_move(point(x, px(top + 2.0)), None, Default::default());
+    settle(&mut visual);
     visual.simulate_mouse_down(point(x, px(top + 2.0)), MouseButton::Left, Default::default());
     // gpui starts the drag on the first move past its 2px threshold and stops that
     // event there, so `on_drag_move` only sees the moves after it (as in a real drag).
