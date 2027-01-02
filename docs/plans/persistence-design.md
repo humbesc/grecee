@@ -570,25 +570,26 @@ for user scope, 7.4). Default impl `KeyringSecrets`. Replaceable for tests with 
 
 #### 7.2 Crate choice per OS (M5)
 
-Crate `keyring` (v3 line; the maintained cross-platform crate). **The backend features are not
-optional per target**, because `keyring` 3.x with no backend feature falls back to a mock store that
-silently keeps nothing, and every secret would be lost on restart:
+Crate `keyring` **4.2** (pinned in P3 step 1; the "v3" feature names of design v1 are gone), with
+`default-features = false, features = ["v1"]`. `v1` picks the store per OS: Keychain on macOS,
+Credential Manager on Windows, Secret Service (GNOME Keyring, KWallet) over D-Bus on Linux
+(pure Rust, `crypto-rust`; no libdbus, no openssl, no second async runtime: it reuses the `zbus` 5
+already in the lock).
 
-| OS | Backend | Features (verified in P3 step 1 against the crate docs; names are from memory) |
-|---|---|---|
-| macOS | Keychain | `apple-native` |
-| Windows | Credential Manager | `windows-native` |
-| Linux | Secret Service (GNOME Keyring, KWallet) over D-Bus | `sync-secret-service` **plus** a crypto feature (`crypto-rust` or `crypto-openssl`), which the Linux backend requires |
+**Never enable `cli`** (it turns on a sample store) **or `keyutils`** (kernel keyring, lost at
+reboot). There is no silent mock any more: without a store, `Entry::new` returns `NoDefaultStore`,
+which `KeyringSecrets` maps to `SecretError::Unavailable` (7.3), never to "nothing stored". Errors
+`NoDefaultStore`, `NoStorageAccess` and `PlatformFailure` map to `Unavailable`; `NoEntry` is `Ok(None)`
+on `get` and `Ok(())` on `delete`; the rest is `SecretError::Other`.
 
-These are set in `[target.'cfg(..)'.dependencies]` of `greece-core/Cargo.toml`, so each target gets
-exactly its backend. A **build-time check** (a `const` assertion or a unit test in P3 that stores
-and reads back a value through `KeyringSecrets` when `GREECE_KEYRING_TEST=1`, and a `cfg` test that
-fails if the mock backend is the active one) guards against the silent mock. P3 step 1 is to pin
-the feature names and versions; the rest of P3 waits for that.
+```toml
+keyring = { version = "4.2", default-features = false, features = ["v1"], optional = true }
+[features]
+default = ["keyring"]   # an embedder turns it off and calls App::secrets(..)
+keyring = ["dep:keyring"]
+```
 
-Not in the lock today, so it is a new dependency and must be reviewed (build time, `dbus` system
-library on Linux CI). It is a **default feature** of core (`keyring` feature, on) so an embedder can
-turn it off and supply a `SecretStore`.
+Not done in P3: a real-keyring round trip (`GREECE_KEYRING_TEST=1`) needs a desktop session.
 
 #### 7.3 When there is no keyring (D16)
 

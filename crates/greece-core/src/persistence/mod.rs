@@ -1,10 +1,15 @@
 //! Store persistence primitives and the default JSON file backend.
 
+mod keyring;
 mod secrets;
 pub mod theme_sync;
 pub mod ui_state;
 pub mod window_sync;
 
+#[cfg(feature = "keyring")]
+pub use keyring::KeyringSecrets;
+pub(crate) use keyring::install as install_secrets;
+pub use keyring::{SecretChannel, secret_name, secrets_available};
 pub use secrets::{MemorySecrets, SecretError, SecretField, SecretStore};
 
 use gpui::{App, Global};

@@ -17,6 +17,11 @@ serde.workspace = true
 serde_json.workspace = true
 dirs.workspace = true
 sha2.workspace = true
+keyring = { version = "4.2", default-features = false, features = ["v1"], optional = true }
+
+[features]
+default = ["keyring"]
+keyring = ["dep:keyring"]
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

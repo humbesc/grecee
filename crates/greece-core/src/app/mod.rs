@@ -92,6 +92,7 @@ pub struct App {
     nav_bar: bool,
     storages: HashMap<String, Arc<dyn crate::persistence::Storage>>,
     state_dir: Option<PathBuf>,
+    secrets: Option<Arc<dyn crate::persistence::SecretStore>>,
 }
 
 impl App {
@@ -113,6 +114,7 @@ impl App {
             nav_bar: true,
             storages: HashMap::new(),
             state_dir: None,
+            secrets: None,
         }
     }
 
@@ -337,6 +339,12 @@ impl App {
         storage: impl crate::persistence::Storage,
     ) -> Self {
         self.storages.insert(name.into(), Arc::new(storage));
+        self
+    }
+
+    /// Replaces the secret store (default: the OS keyring when the `keyring` feature is on).
+    pub fn secrets(mut self, store: impl crate::persistence::SecretStore) -> Self {
+        self.secrets = Some(Arc::new(store));
         self
     }
 

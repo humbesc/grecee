@@ -28,12 +28,14 @@ pub(super) fn run(app: App, cx: &mut GpuiApp) {
         nav_bar,
         storages,
         state_dir,
+        secrets,
     } = app;
 
     let mut stores = stores;
     stores.insert(0, crate::persistence::ui_state::store_def());
     install_globals(cx, &routes, ftl_dir, theme);
     crate::persistence::init(cx, &bundle_id, storages, state_dir, &stores);
+    crate::persistence::install_secrets(cx, &bundle_id, secrets);
     let io = Io::new();
     cx.set_global(io.clone());
 

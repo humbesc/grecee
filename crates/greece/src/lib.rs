@@ -21,6 +21,16 @@ pub use greece_ui::*;
 pub use greece_core::{layout, overlay};
 pub use greece_ui::motion;
 
+pub use greece_core::persistence::{
+    FileStorage, MemorySecrets, MemoryStorage, Persist, SecretStore, Storage, secrets_available,
+};
+
+/// Used by `#[derive(Persist)]` (`crate = "::greece::__private::greece_core"`).
+#[doc(hidden)]
+pub mod __private {
+    pub use greece_core;
+}
+
 mod facade;
 
 pub use facade::{App, install};

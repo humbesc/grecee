@@ -247,6 +247,12 @@ impl App {
         self
     }
 
+    /// Replaces the secret store (default: the OS keyring).
+    pub fn secrets(mut self, store: impl greece_core::persistence::SecretStore) -> Self {
+        self.inner = self.inner.secrets(store);
+        self
+    }
+
     /// Overrides the default persistence state directory.
     pub fn state_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.inner = self.inner.state_dir(dir);
