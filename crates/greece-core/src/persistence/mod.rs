@@ -700,6 +700,17 @@ impl Persistence {
     }
 }
 
+/// Unit tests of this crate never touch the real data dir: without `state_dir` they use memory.
+fn default_storage(bundle_id: &str, state_dir: &Option<PathBuf>) -> Arc<dyn Storage> {
+    match state_dir {
+        Some(dir) => Arc::new(FileStorage::at(dir)),
+        #[cfg(test)]
+        None => Arc::new(MemoryStorage::default()),
+        #[cfg(not(test))]
+        None => Arc::new(FileStorage::for_bundle(bundle_id)),
+    }
+}
+
 pub fn init(
     cx: &mut App,
     bundle_id: &str,
@@ -709,10 +720,7 @@ pub fn init(
 ) {
     let mut storages = storages;
     if let Entry::Vacant(entry) = storages.entry("default".to_string()) {
-        entry.insert(Arc::new(match &state_dir {
-            Some(dir) => FileStorage::at(dir),
-            None => FileStorage::for_bundle(bundle_id),
-        }));
+        entry.insert(default_storage(bundle_id, &state_dir));
     }
     for store in stores {
         if let Some(persist) = &store.persist {
