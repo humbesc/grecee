@@ -6,6 +6,7 @@
 //! Layer: sits on whatever surface holds it. States: default, hover, pressed
 //! (dragging), focus-visible, disabled.
 
+use crate::blocks::{Scope, Slot};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -69,7 +70,7 @@ impl Lane {
     pub fn render(self, window: &mut Window, cx: &mut App) -> Stateful<gpui::Div> {
         let count = self.values.len();
         let id = self.base.id.clone();
-        let state = window.use_keyed_state((id.clone(), "lane"), cx, |_, cx| LaneState {
+        let state = Scope::new(&id).slot(Slot::Part("lane"), window, cx, |_, cx| LaneState {
             bounds: Bounds::default(),
             drag: None,
             focus: (0..count)

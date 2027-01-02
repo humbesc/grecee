@@ -24,6 +24,7 @@
 //! Scrollbar::new("list-bar", &handle).mode(ScrollbarMode::Always)
 //! ```
 
+use crate::blocks::{Scope, Slot};
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
@@ -35,7 +36,7 @@ use gpui::{
 use super::smooth_scroll::SmoothScroll;
 use super::thumb::{Thumb, drag_target};
 use crate::blocks::behavior::{PAGE_SHARE, set_axis};
-use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
+use crate::motion::{FrameClock, MotionContextExt as _, MotionSettings, Settling, Springs};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -392,7 +393,7 @@ impl RenderOnce for Scrollbar {
             smooth,
         } = self;
         let state = state.unwrap_or_else(|| {
-            window.use_keyed_state((id.clone(), "state"), cx, |_, _| ScrollbarState::new())
+            Scope::new(&id).slot(Slot::Part("state"), window, cx, |_, _| ScrollbarState::new())
         });
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
@@ -402,7 +403,7 @@ impl RenderOnce for Scrollbar {
             axis,
             corner: if corner { hit } else { 0.0 },
         };
-        let motion = MotionSettings::from_app(cx);
+        let motion = cx.motion_settings();
         let scrolled = measure.scrolled();
         let (opacity, again) = state.update(cx, |s, _| s.tick(mode, scrolled, motion));
         if again {

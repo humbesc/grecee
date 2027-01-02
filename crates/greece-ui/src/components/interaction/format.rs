@@ -26,7 +26,7 @@ use gpui::{
 };
 
 use crate::blocks::{Rolling, Scope, Slot, glides};
-use crate::motion::{FrameClock, MotionSettings};
+use crate::motion::{FrameClock, MotionContextExt as _};
 use crate::msg::Msg;
 use crate::theme::Intent;
 use crate::theme::ThemeContextExt as _;
@@ -295,7 +295,7 @@ impl Counter {
 
 impl RenderOnce for Counter {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let settings = MotionSettings::from_app(cx);
+        let settings = cx.motion_settings();
         let theme = cx.theme().motion.clone();
         let target = self.value;
         let shown = if glides(&theme, &settings) {

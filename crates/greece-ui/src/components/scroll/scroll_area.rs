@@ -33,8 +33,12 @@ use super::notch::WheelNotch;
 use super::scrollbar::{Scrollbar, ScrollbarMode, ScrollbarState};
 use super::smooth_scroll::SmoothScroll;
 use super::thumb::ScrollKey;
+use crate::blocks::behavior::keyed_handle;
+use crate::blocks::{Scope, Slot};
 use crate::blocks::visual::FocusRing;
-use crate::interactive::{Interaction, interactive, with_hover};
+use crate::blocks::levels::{ControlData, TabStop};
+use crate::blocks::visual::Layer;
+use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -338,15 +342,13 @@ impl RenderOnce for ScrollArea {
             children,
         } = self;
         let handle = handle.unwrap_or_else(|| {
-            window
-                .use_keyed_state((id.clone(), "handle"), cx, |_, _| ScrollHandle::new())
-                .read(cx)
-                .clone()
+            keyed_handle(&id, window, cx)
         });
+        let scope = Scope::new(&id);
         let v_state =
-            window.use_keyed_state((id.clone(), "v-state"), cx, |_, _| ScrollbarState::new());
+            scope.slot(Slot::Part("v-state"), window, cx, |_, _| ScrollbarState::new());
         let h_state =
-            window.use_keyed_state((id.clone(), "h-state"), cx, |_, _| ScrollbarState::new());
+            scope.slot(Slot::Part("h-state"), window, cx, |_, _| ScrollbarState::new());
         if let Some(smooth) = &smooth {
             smooth.tick(window, cx);
         }
@@ -363,8 +365,8 @@ impl RenderOnce for ScrollArea {
         }
         // The offset GPUI last drew, kept across frames. Synced every frame so
         // keys, scrollbar drags and code moves do not look like wheel moves.
-        let last_offset = window
-            .use_keyed_state((id.clone(), "wheel-last"), cx, |_, _| {
+        let last_offset = scope
+            .slot(Slot::Part("wheel-last"), window, cx, |_, _| {
                 Rc::new(Cell::new(handle.offset()))
             })
             .read(cx)
@@ -392,18 +394,18 @@ impl RenderOnce for ScrollArea {
 
         let hover_v = v_state.clone();
         let hover_h = h_state.clone();
-        let mut root = div().id((id.clone(), "root")).relative().overflow_hidden();
-        root.style().refine(&style);
-        // Not a Control (no layer fill), so the one listener is installed
-        // through `with_hover`, the same helper `ControlData::wire` uses.
-        let root = with_hover(
-            root,
-            gpui::HoverListenerMode::default(),
-            move |hovered, _, cx| {
-                hover_v.update(cx, |s, cx| s.set_hovered(hovered, cx));
-                hover_h.update(cx, |s, cx| s.set_hovered(hovered, cx));
-            },
-        );
+        let mut base = div().relative().overflow_hidden();
+        base.style().refine(&style);
+        // No fill of its own (Layer::Clear). `wire` installs the one hover listener.
+        let mut control = ControlData::new((id.clone(), "root"), Role::GenericContainer);
+        control.frame.layer = Layer::Clear;
+        control.ring = false;
+        control.tab_stop = TabStop::Skip;
+        control.hover.push(Rc::new(move |hovered, _, cx| {
+            hover_v.update(cx, |s, cx| s.set_hovered(hovered, cx));
+            hover_h.update(cx, |s, cx| s.set_hovered(hovered, cx));
+        }));
+        let root = control.wire(base, window, cx);
         let root = root.child(viewport.child(content.children(children)));
         let both = vertical && horizontal;
         let bars = [

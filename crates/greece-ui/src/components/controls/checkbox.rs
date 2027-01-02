@@ -19,7 +19,6 @@
 use gpui::prelude::*;
 use gpui::{App, ElementId, Role, StyleRefinement, Window, div, px};
 
-use super::switch::state_amount;
 use super::toggle::Toggle;
 use crate::Block;
 use crate::components::style::StateStyle;
@@ -83,7 +82,7 @@ impl RenderOnce for Checkbox {
         use crate::theme::ThemeContextExt as _;
         let (checked, mixed) = (self.checked, self.indeterminate);
         let filled = checked || mixed;
-        let amount = state_amount(self.toggle.id(), filled, window, cx).clamp(0.0, 1.0);
+        let amount = self.toggle.state_amount(filled, window, cx).clamp(0.0, 1.0);
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let layer = |on: bool| {

@@ -12,7 +12,7 @@ use gpui::{InteractiveElement as _,
 use super::frame::{Frame, FrameData};
 use gpui::IsEmpty as _;
 use crate::blocks::motion::Animator;
-use crate::blocks::state::Scope;
+use crate::blocks::state::{Scope, Slot};
 use crate::blocks::visual::FocusRing;
 use crate::components::{StateStyle, apply_animated_state_style, apply_state_style};
 use crate::interactive::{Interaction, interactive, with_hover};
@@ -220,8 +220,8 @@ impl ControlData {
             return Some(handle.clone());
         }
         self.own_focus.then(|| {
-            window
-                .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| cx.focus_handle())
+            Scope::new(&self.id)
+                .slot(Slot::Focus, window, cx, |_, cx| cx.focus_handle())
                 .read(cx)
                 .clone()
         })

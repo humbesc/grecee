@@ -22,7 +22,7 @@ use std::time::Instant;
 use gpui::{App, Pixels, ScrollHandle, Window, point, px};
 
 use super::thumb::PAGE_SHARE;
-use crate::motion::{MotionSettings, Sprung};
+use crate::motion::{MotionContextExt as _, Sprung};
 
 /// Longest frame step fed to the spring, so a stalled frame does not jump.
 /// Non-scaling safety bound.
@@ -107,7 +107,7 @@ impl SmoothScroll {
     /// Advances the glide by one frame. Call once per render.
     pub fn tick(&self, window: &mut Window, cx: &App) {
         let now = Instant::now();
-        let settings = MotionSettings::from_app(cx);
+        let settings = cx.motion_settings();
         let mut state = self.state.borrow_mut();
         if !state.active {
             return;
