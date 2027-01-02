@@ -84,3 +84,79 @@ fn maximized_keeps_restore_rect_and_size_is_clamped() {
     let got = resolve(Some(s), &[display()], min);
     assert!(matches!(got, Some(WindowBounds::Maximized(b)) if b.size.width == px(480.0)));
 }
+
+mod theme {
+    use super::*;
+    use greece_core::persistence::theme_sync;
+    use greece_ui::theme::{Theme, set_theme};
+    use greece_ui::{AppearanceSettings, ThemeChoice};
+
+    fn saved_fact(cx: &App) -> Option<AppearanceSettings> {
+        recall(&theme_sync::key(), cx)
+    }
+
+    #[gpui::test]
+    fn saved_theme_beats_app_theme(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            init_ui_state(cx, dir.path());
+            let dark = AppearanceSettings {
+                theme: ThemeChoice::Dark,
+                ..Default::default()
+            };
+            remember(&theme_sync::key(), &dark, cx);
+            Theme::light().register(cx); // the App::theme initializer
+            theme_sync::init(cx);
+            assert!(greece_ui::theme::ThemeContextExt::theme(&*cx).is_dark);
+        });
+    }
+
+    #[gpui::test]
+    fn nothing_saved_keeps_app_theme(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            init_ui_state(cx, dir.path());
+            Theme::light().register(cx);
+            theme_sync::init(cx);
+            assert!(!greece_ui::theme::ThemeContextExt::theme(&*cx).is_dark);
+        });
+    }
+
+    #[gpui::test]
+    fn direct_set_theme_is_saved(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            init_ui_state(cx, dir.path());
+            Theme::light().register(cx);
+            theme_sync::init(cx);
+        });
+        cx.update(|cx| {
+            assert!(saved_fact(cx).is_none());
+            set_theme(Theme::dark(), cx);
+        });
+        cx.update(|cx| {
+            let saved = saved_fact(cx).expect("theme saved");
+            assert_eq!(saved.theme, ThemeChoice::Dark);
+        });
+    }
+
+    #[gpui::test]
+    fn restore_is_not_written_back(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        cx.update(|cx| {
+            init_ui_state(cx, dir.path());
+            // Opacity 0.1 is clamped to 0.2 by `apply`; a write-back would show it.
+            let odd = AppearanceSettings {
+                theme: ThemeChoice::Dark,
+                opacity: 0.1,
+                ..Default::default()
+            };
+            remember(&theme_sync::key(), &odd, cx);
+            Theme::light().register(cx);
+            theme_sync::init(cx);
+        });
+        cx.update(|cx| {
+            assert_eq!(saved_fact(cx).unwrap().opacity, 0.1);
+        });
+    }
+}
