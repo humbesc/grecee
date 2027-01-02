@@ -64,7 +64,8 @@ pub(super) fn sync_facts(modules: &mut super::Modules, cx: &mut App) {
         let size_key = resize.fact_key(region, "size");
         if resize.resizer.is_resizable(region) {
             if resize.facts.sizes.insert(region) {
-                if let Some(size) = recall::<f32>(&size_key, cx).filter(|s| s.is_finite() && *s > 0.0)
+                if let Some(size) =
+                    recall::<f32>(&size_key, cx).filter(|s| s.is_finite() && *s > 0.0)
                 {
                     resize.resizer.resize_region(region, px(size));
                 }
@@ -95,7 +96,9 @@ pub(super) fn sync_facts(modules: &mut super::Modules, cx: &mut App) {
                 resize.facts.seed(&open_key, &open);
             }
             if sides.is_adaptive(region) {
-                resize.facts.seed(&hidden_key, &sides.hidden_by_drag(region));
+                resize
+                    .facts
+                    .seed(&hidden_key, &sides.hidden_by_drag(region));
             }
         }
         if let Some(open) = sides.default_open(region) {

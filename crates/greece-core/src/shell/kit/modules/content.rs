@@ -95,7 +95,7 @@ impl Content {
     }
 
     /// `greece-scroll-center`, plus the screen name when the view is a screen.
-    fn scroll_id(&self) -> SharedString {
+    pub(crate) fn scroll_id(&self) -> SharedString {
         match &self.screen {
             Some(name) => SharedString::from(format!("greece-scroll-center:{name}")),
             None => SharedString::from("greece-scroll-center"),

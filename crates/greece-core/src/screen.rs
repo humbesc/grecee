@@ -13,9 +13,15 @@
 use crate::nav::{NavIcon, NavMetadata, RouteFactory};
 use crate::routing::{Route, RouteKey};
 use crate::shell::{RegionOverrides, ShellId};
-use gpui::{AnyView, App, Context, Entity, EntityId, Render, SharedString};
+use gpui::{
+    AnyElement, AnyView, App, Bounds, Context, Element, ElementId, Entity, EntityId,
+    GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Render, SharedString,
+    Window,
+};
+use greece_ui::ui_memory::UiScope;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 thread_local! {
     static SCREEN_NAMES: RefCell<HashMap<EntityId, SharedString>> = RefCell::new(HashMap::new());
@@ -41,6 +47,91 @@ pub(crate) fn forget_screen_view(view: &AnyView) {
 /// The screen name `view` was registered with, if any.
 pub(crate) fn screen_view_name(view: &AnyView) -> Option<SharedString> {
     SCREEN_NAMES.with(|names| names.borrow().get(&view.entity_id()).cloned())
+}
+
+/// A screen's view drawn inside that screen's [`UiScope`].
+///
+/// A component reads the scope in its constructor, which runs while the screen
+/// renders. GPUI renders a child view during the parent's layout, so the scope
+/// is held across the child's whole layout, prepaint and paint. Each screen has
+/// its own wrapper, so a transition cannot leak one name into the other (6.4).
+pub(crate) struct ScreenScope {
+    name: Rc<str>,
+    view: AnyView,
+}
+
+impl ScreenScope {
+    pub(crate) fn new(name: &str, view: AnyView) -> Self {
+        Self {
+            name: Rc::from(name),
+            view,
+        }
+    }
+}
+
+impl Render for ScreenScope {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        Scoped {
+            name: self.name.clone(),
+            child: self.view.clone().into_any_element(),
+        }
+    }
+}
+
+struct Scoped {
+    name: Rc<str>,
+    child: AnyElement,
+}
+
+impl Element for Scoped {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let _scope = UiScope::enter(&self.name);
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _state: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let _scope = UiScope::enter(&self.name);
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _state: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let _scope = UiScope::enter(&self.name);
+        self.child.paint(window, cx);
+    }
 }
 
 /// A route's renderable screen entity.
