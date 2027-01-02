@@ -7,19 +7,24 @@ use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{Context, Modifiers, TestAppContext, Window, div, point, px};
+use greece_ui::blocks::prelude::*;
 use greece_ui::{Button, Theme, ThemeContextExt};
 
 struct Host {
     renders: Rc<Cell<u32>>,
+    render_us: Rc<Cell<f64>>,
 }
 
 impl Render for Host {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         self.renders.set(self.renders.get() + 1);
+        let t = Instant::now();
         let mut row = div().flex().flex_wrap().size_full();
         for i in 0..100usize {
-            row = row.child(Button::new(("b", i), "Go"));
+            let b = Button::new(("b", i), "Go");
+            row = row.child(if std::env::var("STILL").is_ok() { b.still() } else { b });
         }
+        self.render_us.set(self.render_us.get() + t.elapsed().as_secs_f64() * 1e6);
         row
     }
 }
@@ -44,19 +49,24 @@ fn main() {
     app.update(|cx| cx.set_theme(Theme::light()));
     let renders = Rc::new(Cell::new(0));
     let r = renders.clone();
-    let (_view, mut cx) = app.add_window_view(move |_, _| Host { renders: r });
+    let ru = Rc::new(Cell::new(0.0));
+    let ru2 = ru.clone();
+    let (_view, mut cx) = app.add_window_view(move |_, _| Host { renders: r, render_us: ru2 });
     pump(&mut cx);
     cx.simulate_mouse_move(point(px(900.0), px(700.0)), None, Modifiers::default());
     pump(&mut cx);
     let before = renders.get();
+    ru.set(0.0);
     cx.simulate_mouse_move(point(px(10.0), px(10.0)), None, Modifiers::default());
     let (frames_in, us_in) = pump(&mut cx);
     cx.simulate_mouse_move(point(px(900.0), px(700.0)), None, Modifiers::default());
     let (frames_out, us_out) = pump(&mut cx);
+    println!("per frame: in {:.0} us, out {:.0} us", us_in / frames_in.max(1) as f64, us_out / frames_out.max(1) as f64);
     println!(
-        "hover in+out: view renders={} frames={} total_us={:.0}",
+        "hover in+out: view renders={} frames={} total_us={:.0} (view render fn {:.0})",
         renders.get() - before,
         frames_in + frames_out,
-        us_in + us_out
+        us_in + us_out,
+        ru.get()
     );
 }

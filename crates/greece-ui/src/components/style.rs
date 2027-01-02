@@ -253,14 +253,29 @@ where
     if disabled || (hover.is_none() && press.is_none()) {
         return apply_state_style(element, state, disabled);
     }
-    let mut layer = match hover {
-        Some(t) => StateStyle::blend(&state.default, &state.resolve(true, false, false), t),
-        None => state.default.clone(),
-    };
-    if let Some(t) = press {
-        layer = StateStyle::blend(&layer, &state.resolve(true, true, false), t);
+    // Resting layers (0 or 1) are refined as they are; only a moving one is
+    // blended, so a page of resting controls costs what the native path costs.
+    let resting = |t: Option<f32>| t.is_none_or(|t| t <= 0.0 || t >= 1.0);
+    let on = |t: Option<f32>| t.is_some_and(|t| t >= 1.0);
+    if resting(hover) && resting(press) {
+        let style = element.style();
+        style.refine(&state.default);
+        if on(hover) {
+            style.refine(&state.hover);
+        }
+        if on(press) {
+            style.refine(&state.pressed);
+        }
+    } else {
+        let mut layer = match hover {
+            Some(t) => StateStyle::blend(&state.default, &state.resolve(true, false, false), t),
+            None => state.default.clone(),
+        };
+        if let Some(t) = press {
+            layer = StateStyle::blend(&layer, &state.resolve(true, true, false), t);
+        }
+        element.style().refine(&layer);
     }
-    element.style().refine(&layer);
     if hover.is_none() && !state.hover.is_empty() {
         let hovered = state.hover.clone();
         element = element.hover(move |mut style| {

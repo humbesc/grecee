@@ -21,6 +21,9 @@ const INTENTS: [Intent; 8] = [
     Intent::Ambient,
 ];
 
+/// One 60 Hz frame, in seconds.
+const START_STEP: f32 = 1.0 / 60.0;
+
 fn index(intent: Intent) -> usize {
     INTENTS.iter().position(|i| *i == intent).unwrap_or(0)
 }
@@ -93,7 +96,10 @@ impl Animator {
     /// frame while one still moves. Returns whether anything moves. Call in render.
     pub fn tick(&mut self, window: &mut Window, cx: &App) -> bool {
         let settings = MotionSettings::from_app(cx);
+        // A fade that starts from rest takes one nominal frame now, so its first
+        // frame already moves (a zero step would cost a whole frame for nothing).
         let dt = self.clock.tick(Instant::now());
+        let dt = if dt > 0.0 { dt } else { START_STEP };
         let mut moving = false;
         for ch in self.channels.iter_mut().flatten() {
             ch.advance(dt, &settings);
