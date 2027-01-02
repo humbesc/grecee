@@ -126,7 +126,7 @@ Struct attribute `#[persist(...)]`:
 |---|---|---|
 | `key = "cart"` | yes | File stem (`cart.json`, D10) and keyring namespace. Rule (B6): `[a-z0-9_]+` plus single `-`; **`--` is banned** (it is the part separator); lowercase only (case-insensitive file systems); length 1-48; Windows reserved names (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`) are rejected. All checked at compile time by the derive. The `ui` key is reserved for the framework. Unique per storage; a duplicate panics at startup (like the duplicate node assert at `CORE/store.rs:112-115`). |
 | `version = N` | no, default 1 | Schema version (D5). |
-| `migrate = "path"` | no | `fn(from: u32, data: serde_json::Value) -> Result<serde_json::Value, MigrateError>`. Called when the stored version is lower than `version`. |
+| `migrate = "path"` | no | `fn(from: u32, data: serde_json::Value) -> Result<serde_json::Value, E>` with `E: Display`; the derive maps `E` to `PersistError::Migration`. Called when the stored version is lower than `version`. |
 | `scope = "app"` (default) `\| "user"` | no | See section 6 (D6). `"user"` adds a runtime part to the file name. **`"screen"` is dropped in v1 (D19)**: per-screen UI state lives in `ui.json` (6.5). The derive rejects `scope = "screen"` with a message that says so. |
 | `crate = "path"` | no, default `::greece_core` | Path of the core crate for generated code (2.2). |
 | `storage = "name"` | no, default `"default"` | Name of a `Storage` registered with `App::storage(name, impl Storage)` (D3). A name that is not registered **fails at startup** with a panic that names the store (m9); there is no silent fallback. |
@@ -164,12 +164,13 @@ impl ::greece_core::persistence::Persist for Cart {
     const VERSION: u32 = 2;
     const SCOPE: Scope = Scope::App;
     const STORAGE: &'static str = "default";
-    fn snapshot(&self) -> serde_json::Value;                    // persisted fields -> JSON
-    fn restore(&mut self, data: serde_json::Value) -> Result<(), PersistError>;  // all-or-nothing
-    fn migrate(from: u32, data: Value) -> Result<Value, MigrateError>;           // calls the user fn, or Err(NoMigration)
-    fn secrets() -> &'static [SecretField];                     // names of `secret` fields
-    fn take_secrets(&self) -> Vec<(&'static str, Option<String>)>;
-    fn put_secret(&mut self, name: &str, v: Option<String>);
+    fn snapshot(&self) -> Result<Value, PersistError>;          // persisted fields -> JSON; a serialize failure is an Err, never a partial file
+    fn restore(&mut self, data: Value) -> Result<(), PersistError>;  // all-or-nothing
+    fn migrate(from: u32, data: Value) -> Result<Value, PersistError>; // provided: identity; the derive calls the user fn
+    // Provided methods (default: no secrets). Frozen signatures; later additions are provided methods only.
+    fn secrets() -> &'static [SecretField] { &[] }             // names of `secret` fields
+    fn take_secrets(&self) -> Vec<(&'static str, Option<String>)> { Vec::new() }
+    fn put_secret(&mut self, name: &str, v: Option<String>) {}
 }
 ```
 

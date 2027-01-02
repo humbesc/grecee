@@ -1,7 +1,11 @@
 //! Store persistence primitives and the default JSON file backend.
 
-#[path = "persistence/ui_state.rs"]
+mod secrets;
+pub mod theme_sync;
 pub mod ui_state;
+pub mod window_sync;
+
+pub use secrets::{MemorySecrets, SecretError, SecretField, SecretStore};
 
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
@@ -36,6 +40,52 @@ pub enum Scope {
     User,
 }
 
+const RESERVED_NAMES: [&str; 22] = [
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
+const fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Returns whether `name` is a legal store key (design 2.1): 1-48 bytes of
+/// `[a-z0-9_-]`, no `--`, and not a Windows reserved name. `const` so the
+/// derive can assert it at compile time.
+pub const fn valid_key(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 48 {
+        return false;
+    }
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        let ok = byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_';
+        if !ok || (byte == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-') {
+            return false;
+        }
+        i += 1;
+    }
+    let mut j = 0;
+    while j < RESERVED_NAMES.len() {
+        if bytes_eq(bytes, RESERVED_NAMES[j].as_bytes()) {
+            return false;
+        }
+        j += 1;
+    }
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreKey {
     pub name: String,
@@ -51,38 +101,7 @@ impl StoreKey {
     }
 
     pub fn validate_name(name: &str) -> Result<(), StorageError> {
-        if name.is_empty()
-            || name.len() > 48
-            || !name.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
-            })
-            || name.contains("--")
-            || matches!(
-                name.to_ascii_lowercase().as_str(),
-                "con"
-                    | "prn"
-                    | "aux"
-                    | "nul"
-                    | "com1"
-                    | "com2"
-                    | "com3"
-                    | "com4"
-                    | "com5"
-                    | "com6"
-                    | "com7"
-                    | "com8"
-                    | "com9"
-                    | "lpt1"
-                    | "lpt2"
-                    | "lpt3"
-                    | "lpt4"
-                    | "lpt5"
-                    | "lpt6"
-                    | "lpt7"
-                    | "lpt8"
-                    | "lpt9"
-            )
-        {
+        if !valid_key(name) {
             return Err(StorageError::InvalidKey(name.to_owned()));
         }
         Ok(())
@@ -351,133 +370,130 @@ impl std::fmt::Display for PersistError {
 
 impl std::error::Error for PersistError {}
 
-#[derive(Clone)]
+/// Debounce between the last change notification and the write.
+pub const DEBOUNCE: Duration = Duration::from_secs(1);
+
+/// Per-store state that the plain `fn` pointers of [`PersistDef`] cannot capture.
+struct Defaults<S>(Option<Value>, std::marker::PhantomData<fn() -> S>);
+impl<S: 'static> Global for Defaults<S> {}
+
+pub(crate) type SaveFn = fn(&mut App) -> Result<(), StorageError>;
+
+#[derive(Clone, Copy)]
 pub struct PersistDef {
     pub key: &'static str,
     pub version: u32,
     pub scope: Scope,
     pub storage: &'static str,
-    pub load: Arc<dyn Fn(&mut App) + Send + Sync>,
-    pub save: Arc<dyn Fn(&mut App) -> Result<(), StorageError> + Send + Sync>,
-    pub watch: Arc<dyn Fn(&mut App) + Send + Sync>,
-    pub switch_user: Arc<dyn Fn(&mut App) + Send + Sync>,
+    pub load: fn(&mut App),
+    pub save: SaveFn,
+    pub watch: fn(&mut App),
+    pub switch_user: fn(&mut App),
+}
+
+fn load_defaults_and_store<S: Persist>(cx: &mut App) {
+    let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
+    if let Ok(snapshot) = entity.read(cx).snapshot() {
+        cx.set_global(Defaults::<S>(Some(snapshot), std::marker::PhantomData));
+    }
+    load_store::<S>(cx);
+}
+
+fn switch_user_store<S: Persist>(cx: &mut App) {
+    let Some(defaults) = cx.try_global::<Defaults<S>>().and_then(|d| d.0.clone()) else {
+        return;
+    };
+    let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
+    entity.update(cx, |store, cx| {
+        if let Err(error) = store.restore(defaults) {
+            log::error!(
+                "greece: failed to reset user-scoped store `{}`: {error:?}",
+                S::KEY
+            );
+        }
+        cx.notify();
+    });
+    load_store::<S>(cx);
+}
+
+fn watch_store<S: Persist>(cx: &mut App) {
+    let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
+    let generation = Arc::new(AtomicU64::new(0));
+    cx.observe(&entity, move |_entity, cx| {
+        let current = generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        let generation = generation.clone();
+        // gpui's clock, so tests can `advance_clock` past the debounce.
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
+            if generation.load(Ordering::SeqCst) != current {
+                return;
+            }
+            let _ = cx.update(write_in_background::<S>);
+        })
+        .detach();
+    })
+    .detach();
+}
+
+fn write_in_background<S: Persist>(cx: &mut App) {
+    let prepared = match prepare_write::<S>(cx) {
+        Ok(Some(prepared)) => prepared,
+        Ok(None) => return,
+        Err(error) => {
+            log::error!("greece: failed to snapshot store `{}`: {error:?}", S::KEY);
+            return;
+        }
+    };
+    let io = crate::io::Io::global(cx).clone();
+    io.spawn_silent(
+        async move {
+            let PreparedWrite {
+                storage,
+                key,
+                writer,
+                generation,
+                bytes,
+                identity,
+                baseline,
+            } = prepared;
+            tokio::task::spawn_blocking(move || {
+                let result = writer.write(&*storage, &key, generation, &bytes);
+                if result.is_ok() {
+                    baseline
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .insert(identity, bytes);
+                }
+                result
+            })
+            .await
+            .unwrap_or_else(|error| {
+                Err(StorageError::Other(format!(
+                    "background persistence task failed: {error}"
+                )))
+            })
+        },
+        cx,
+        move |result, _cx| {
+            if let Err(error) = result {
+                log::error!("greece: failed to save store `{}`: {error:?}", S::KEY);
+            }
+        },
+    )
+    .detach();
 }
 
 impl PersistDef {
     pub fn of<S: Persist>(storage_name: &'static str) -> Self {
-        let defaults = Arc::new(Mutex::new(None));
-        let load_defaults = defaults.clone();
-        let load = Arc::new(move |cx: &mut App| {
-            let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
-            if let Ok(snapshot) = entity.read(cx).snapshot() {
-                *load_defaults
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(snapshot);
-            }
-            load_store::<S>(cx);
-        });
-        let save_fn = Arc::new(|cx: &mut App| save::<S>(cx));
-        let switch_defaults = defaults.clone();
-        let switch_user = Arc::new(move |cx: &mut App| {
-            let defaults = switch_defaults
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            if let Some(defaults) = defaults {
-                let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
-                entity.update(cx, |store, cx| {
-                    if let Err(error) = store.restore(defaults) {
-                        log::error!(
-                            "greece: failed to reset user-scoped store `{}`: {error:?}",
-                            S::KEY
-                        );
-                    }
-                    cx.notify();
-                });
-                load_store::<S>(cx);
-            }
-        });
-        let generation = Arc::new(AtomicU64::new(0));
-        let watch = Arc::new(move |cx: &mut App| {
-            let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
-            let generation = generation.clone();
-            cx.observe(&entity, move |_entity, cx| {
-                let current = generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
-                let generation_after_sleep = generation.clone();
-                let io = crate::io::Io::global(cx).clone();
-                io.spawn_silent(
-                    async move {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                        generation_after_sleep.load(Ordering::SeqCst) == current
-                    },
-                    cx,
-                    move |due, cx| {
-                        if !due {
-                            return;
-                        }
-                        let prepared = match prepare_write::<S>(cx) {
-                            Ok(Some(prepared)) => prepared,
-                            Ok(None) => return,
-                            Err(error) => {
-                                log::error!(
-                                    "greece: failed to snapshot store `{}`: {error:?}",
-                                    S::KEY
-                                );
-                                return;
-                            }
-                        };
-                        let io = crate::io::Io::global(cx).clone();
-                        io.spawn_silent(
-                            async move {
-                                let writer = prepared.writer.clone();
-                                let storage = prepared.storage.clone();
-                                let key = prepared.key.clone();
-                                let bytes = prepared.bytes.clone();
-                                let baseline = prepared.baseline.clone();
-                                tokio::task::spawn_blocking(move || {
-                                    let result =
-                                        writer.write(&*storage, &key, prepared.generation, &bytes);
-                                    if result.is_ok() {
-                                        baseline
-                                            .lock()
-                                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                            .insert(prepared.identity, bytes);
-                                    }
-                                    result
-                                })
-                                .await
-                                .unwrap_or_else(|error| {
-                                    Err(StorageError::Other(format!(
-                                        "background persistence task failed: {error}"
-                                    )))
-                                })
-                            },
-                            cx,
-                            move |result, _cx| {
-                                if let Err(error) = result {
-                                    log::error!(
-                                        "greece: failed to save store `{}`: {error:?}",
-                                        S::KEY
-                                    );
-                                }
-                            },
-                        )
-                        .detach();
-                    },
-                )
-                .detach();
-            })
-            .detach();
-        });
         Self {
             key: S::KEY,
             version: S::VERSION,
             scope: S::SCOPE,
             storage: storage_name,
-            load,
-            save: save_fn,
-            watch,
-            switch_user,
+            load: load_defaults_and_store::<S>,
+            save: save::<S>,
+            watch: watch_store::<S>,
+            switch_user: switch_user_store::<S>,
         }
     }
 
@@ -501,14 +517,24 @@ pub trait Persist: crate::store::Store + Sized + 'static {
     fn migrate(_from: u32, data: Value) -> Result<Value, PersistError> {
         Ok(data)
     }
+    /// Names of `#[persist(secret)]` fields. Empty unless the derive overrides it.
+    fn secrets() -> &'static [SecretField] {
+        &[]
+    }
+    /// Current secret values, for the keyring. Empty unless overridden.
+    fn take_secrets(&self) -> Vec<(&'static str, Option<String>)> {
+        Vec::new()
+    }
+    /// Sets one secret field after a keyring read. No-op unless overridden.
+    fn put_secret(&mut self, _name: &str, _value: Option<String>) {}
 }
 
 pub(crate) struct Persistence {
     storages: HashMap<String, Arc<dyn Storage>>,
     bundle_id: String,
     user: Arc<Mutex<Option<String>>>,
-    savers: Arc<Mutex<Vec<Arc<dyn Fn(&mut App) -> Result<(), StorageError> + Send + Sync>>>>,
-    user_switchers: Arc<Mutex<Vec<Arc<dyn Fn(&mut App) + Send + Sync>>>>,
+    savers: Arc<Mutex<Vec<SaveFn>>>,
+    user_switchers: Arc<Mutex<Vec<fn(&mut App)>>>,
     read_only: Arc<Mutex<HashSet<String>>>,
     writers: Arc<Mutex<HashMap<String, Arc<Writer>>>>,
     baselines: Arc<Mutex<HashMap<String, Vec<u8>>>>,
@@ -579,16 +605,13 @@ impl Persistence {
         }
     }
 
-    pub(crate) fn register_saver(
-        &self,
-        saver: Arc<dyn Fn(&mut App) -> Result<(), StorageError> + Send + Sync>,
-    ) {
+    pub(crate) fn register_saver(&self, saver: SaveFn) {
         self.savers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(saver);
     }
-    pub(crate) fn register_user_switcher(&self, switcher: Arc<dyn Fn(&mut App) + Send + Sync>) {
+    pub(crate) fn register_user_switcher(&self, switcher: fn(&mut App)) {
         self.user_switchers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
