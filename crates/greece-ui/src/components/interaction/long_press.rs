@@ -24,6 +24,7 @@
 //!     .child(card)
 //! ```
 
+use crate::blocks::behavior::Delay;
 use crate::blocks::{Scope, Slot};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -120,6 +121,8 @@ struct PressState {
     pointer: Option<Point<Pixels>>,
     /// Bounds of the target, so the key can open the menu below it.
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The hold timer. A later press or a release voids the pending one.
+    hold: Delay,
 }
 
 /// Reports a long press, the pointer while held, and the release.
@@ -336,17 +339,16 @@ fn mouse_down(
         let at = event.position;
         let generation = state.update(cx, |s, _| s.tracker.begin(at));
         let (state, hooks) = (state.clone(), hooks.clone());
-        window
-            .spawn(cx, async move |cx| {
-                cx.background_executor().timer(duration).await;
-                cx.update(|window, cx| {
-                    if state.update(cx, |s, _| s.tracker.fire(generation)) {
-                        fire(&state, at, &hooks, window, cx);
-                    }
-                })
-                .ok();
+        let handle = window.window_handle();
+        let hold = state.read(cx).hold.clone();
+        hold.start(duration, cx, move |cx| {
+            cx.update_window(handle, |_, window, cx| {
+                if state.update(cx, |s, _| s.tracker.fire(generation)) {
+                    fire(&state, at, &hooks, window, cx);
+                }
             })
-            .detach();
+            .ok();
+        });
     }
 }
 
@@ -526,6 +528,31 @@ mod tests {
         t.end();
         let _new = t.begin(point(px(0.0), px(0.0)));
         assert!(!t.fire(old));
+    }
+
+    #[test]
+    fn a_newer_press_voids_the_pending_hold() {
+        let hold = Delay::default();
+        let fired = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let tracker = Rc::new(std::cell::RefCell::new(PressTracker::default()));
+        let mut pending: Vec<Box<dyn FnOnce(&mut ())>> = Vec::new();
+        for _ in 0..2 {
+            let g = tracker.borrow_mut().begin(point(px(0.0), px(0.0)));
+            let (tracker, fired) = (tracker.clone(), fired.clone());
+            hold.start_with(
+                LONG_PRESS_DURATION,
+                move |_: &mut ()| {
+                    if tracker.borrow_mut().fire(g) {
+                        fired.borrow_mut().push(g);
+                    }
+                },
+                |_, fire| pending.push(fire),
+            );
+        }
+        for fire in pending {
+            fire(&mut ());
+        }
+        assert_eq!(*fired.borrow(), [2]);
     }
 
     #[test]

@@ -333,8 +333,8 @@ fn more_trigger(
 
 impl RenderOnce for TabBar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let popovers = window
-            .use_keyed_state((self.id.clone(), "more"), cx, |_, _| Popovers::new())
+        let popovers = Scope::new(&self.id)
+            .slot(Slot::Part("more"), window, cx, |_, _| Popovers::new())
             .read(cx)
             .clone();
         let theme = &cx.theme().clone();
