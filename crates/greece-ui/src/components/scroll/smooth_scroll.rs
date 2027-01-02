@@ -106,7 +106,8 @@ impl SmoothScroll {
 
     /// Advances the glide by one frame. Call once per render.
     pub fn tick(&self, window: &mut Window, cx: &App) {
-        let now = Instant::now();
+        // gpui's clock: the virtual one in tests, so `advance_clock` moves the glide.
+        let now = cx.background_executor().now();
         let settings = cx.motion_settings();
         let mut state = self.state.borrow_mut();
         if !state.active {
