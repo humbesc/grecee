@@ -2,6 +2,7 @@
 
 use gpui::{AnyElement, AnyView, IntoElement, ParentElement, Pixels, SharedString, Styled, div};
 use greece_ui::ScrollArea;
+use greece_ui::blocks::shrink_cell;
 use greece_ui::ui_memory::UiScope;
 
 /// The Center slot.
@@ -79,7 +80,7 @@ impl Content {
                 view.map_or_else(|| div().into_any_element(), IntoElement::into_any_element);
             return self.wrap(element);
         }
-        let mut center = div().flex_1().min_w_0().min_h_0().h_full();
+        let mut center = shrink_cell().min_h_0().h_full();
         if let Some(view) = view {
             // Each screen has its own scroll handle and saved offset (8.7). The
             // scope is held while the area is built, where it reads its key.

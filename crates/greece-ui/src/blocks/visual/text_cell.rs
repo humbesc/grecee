@@ -10,7 +10,15 @@ use gpui::{Div, IntoElement, SharedString, div, px};
 /// A cell that takes the free width, shrinks below its content and cuts the
 /// text with an ellipsis.
 pub fn text_cell(child: impl IntoElement) -> Div {
-    div().flex_1().min_w_0().truncate().child(child)
+    shrink_cell().truncate().child(child)
+}
+
+/// The sizing half of [`text_cell`]: takes the free width and can shrink
+/// below its content. It does not truncate, so a container (a shell row or
+/// bar) keeps wrapping text inside it, which `truncate` would switch off for
+/// every descendant.
+pub fn shrink_cell() -> Div {
+    div().flex_1().min_w_0()
 }
 
 /// A cell as wide as the widest of `labels`, showing `shown`.
