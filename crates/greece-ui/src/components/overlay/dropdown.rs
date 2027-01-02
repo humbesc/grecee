@@ -36,7 +36,6 @@ use greece_macros::Block;
 use super::{Menu, MenuItem, Placement};
 use crate::blocks::{
     ControlData, DisclosureHandle, FieldData, FieldVariant, FocusClaim, Layer, Overlay, OverlayData, Scope, Slot,
-    Transitions,
 };
 use crate::surface::Glass as _;
 use crate::components::style::StateStyle;
@@ -91,7 +90,6 @@ impl Dropdown {
         overlay.focus = FocusClaim::FirstItem;
         // The list menu paints its own surface inside a padded frame (`surface_frame`).
         overlay.surface = Layer::Clear;
-        overlay.transitions = Transitions::overlay();
         // D1: a Dropdown in field look stays on the surface, as before.
         let mut base = base;
         base.variant = FieldVariant::Surface;

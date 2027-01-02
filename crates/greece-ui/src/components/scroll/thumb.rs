@@ -5,6 +5,10 @@
 //! All values are in logical pixels along one axis. `scrolled` is the
 //! distance scrolled from the start, always in `0.0..=max`.
 
+use gpui::{Axis, Bounds, point, px, size};
+
+use crate::blocks::behavior::DragValue;
+
 /// Smallest thumb length, so a huge document keeps a grabbable thumb.
 /// A non-scaling floor, not a design size.
 const MIN_THUMB_LEN: f32 = 24.0;
@@ -46,6 +50,10 @@ impl Thumb {
 }
 
 /// Where a thumb drag lands, given where the drag began.
+///
+/// The thumb travels `track - thumb.len` for the whole scroll range, so the
+/// drag is a [`DragValue`] over a track that starts where the pointer would
+/// sit with the thumb at offset 0. The pointer started at `0.0`.
 pub(crate) fn drag_target(
     thumb: &Thumb,
     start_scrolled: f32,
@@ -54,10 +62,13 @@ pub(crate) fn drag_target(
     track: f32,
 ) -> f32 {
     let room = track - thumb.len;
-    if room <= 0.0 {
+    if room <= 0.0 || max <= 0.0 {
         return start_scrolled;
     }
-    (start_scrolled + pointer_delta * max / room).clamp(0.0, max)
+    let origin = -start_scrolled / max * room;
+    let lane = Bounds::new(point(px(origin), px(0.0)), size(px(room), px(1.0)));
+    DragValue { axis: Axis::Horizontal, min: 0.0, max, step: None, invert: false }
+        .value_at(point(px(pointer_delta), px(0.0)), lane)
 }
 
 /// A keyboard command on a scroll region.
@@ -146,6 +157,15 @@ mod tests {
         let thumb = Thumb::new(100.0, 300.0, 0.0, 100.0).unwrap();
         assert_eq!(drag_target(&thumb, 0.0, 10_000.0, 300.0, 100.0), 300.0);
         assert_eq!(drag_target(&thumb, 0.0, -10_000.0, 300.0, 100.0), 0.0);
+    }
+
+    #[test]
+    fn drag_moves_the_offset_in_proportion() {
+        // room 75, max 300: 1px of pointer travel is 4px of scroll.
+        let thumb = Thumb::new(100.0, 300.0, 0.0, 100.0).unwrap();
+        assert!((drag_target(&thumb, 0.0, 10.0, 300.0, 100.0) - 40.0).abs() < 1e-3);
+        assert!((drag_target(&thumb, 100.0, -5.0, 300.0, 100.0) - 80.0).abs() < 1e-3);
+        assert_eq!(drag_target(&thumb, 120.0, 0.0, 300.0, 100.0), 120.0);
     }
 
     #[test]

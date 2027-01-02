@@ -17,7 +17,7 @@
 //! ```
 
 use gpui::prelude::*;
-use gpui::{App, ElementId, Role, StyleRefinement, Window, px};
+use gpui::{App, ElementId, Role, StyleRefinement, Window, div, px};
 
 use super::toggle::Toggle;
 use crate::Block;
@@ -80,21 +80,25 @@ impl Checkbox {
 impl RenderOnce for Checkbox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         use crate::theme::ThemeContextExt as _;
-        let theme = cx.theme();
-        let metrics = &theme.metrics;
         let (checked, mixed) = (self.checked, self.indeterminate);
         let filled = checked || mixed;
+        let amount = self.toggle.state_amount(filled, window, cx).clamp(0.0, 1.0);
+        let theme = cx.theme();
+        let metrics = &theme.metrics;
+        let layer = |on: bool| {
+            StyleRefinement::default()
+                .border_color(if on { theme.accent } else { theme.border })
+                .bg(if on { theme.accent } else { theme.surface })
+        };
         let box_style = StateStyle::new()
             .default(
-                StyleRefinement::default()
+                StateStyle::blend(&layer(false), &layer(true), amount)
                     .size(px(metrics.font_size_lg))
                     .flex_none()
                     .items_center()
                     .justify_center()
                     .rounded(px(metrics.radius_sm))
                     .border(px(metrics.border_width))
-                    .border_color(if filled { theme.accent } else { theme.border })
-                    .bg(if filled { theme.accent } else { theme.surface })
                     .text_size(px(metrics.font_size_sm))
                     .text_color(theme.accent_foreground),
             )
@@ -109,10 +113,13 @@ impl RenderOnce for Checkbox {
         self.toggle.render(
             "checkbox-box",
             box_style,
-            move |mark, _theme, _disabled| match (mixed, checked) {
-                (true, _) => mark.child(MIXED_MARK),
-                (false, true) => mark.child(CHECK_MARK),
-                (false, false) => mark,
+            move |mark, _theme, _disabled| {
+                // The glyph fades with the State channel and stays until it has faded out.
+                if amount <= 0.0 {
+                    return mark;
+                }
+                let glyph = if mixed { MIXED_MARK } else { CHECK_MARK };
+                mark.child(div().opacity(amount).child(glyph))
             },
             window,
             cx,

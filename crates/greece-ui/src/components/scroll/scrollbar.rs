@@ -24,6 +24,7 @@
 //! Scrollbar::new("list-bar", &handle).mode(ScrollbarMode::Always)
 //! ```
 
+use crate::blocks::{Scope, Slot};
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
@@ -35,7 +36,7 @@ use gpui::{
 use super::smooth_scroll::SmoothScroll;
 use super::thumb::{Thumb, drag_target};
 use crate::blocks::behavior::{PAGE_SHARE, set_axis};
-use crate::motion::{FrameClock, MotionSettings, Settling, Springs};
+use crate::motion::{FrameClock, MotionContextExt as _, MotionSettings, Settling, Springs};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -96,16 +97,21 @@ impl ScrollbarState {
         if self.hovered != hovered {
             self.hovered = hovered;
             if hovered {
-                self.active_since = Some(Instant::now());
+                self.active_since = Some(cx.background_executor().now());
             }
             cx.notify();
         }
     }
 
     /// Advances the fade one frame. Returns the opacity to paint and whether
-    /// another frame is needed.
-    fn tick(&mut self, mode: ScrollbarMode, scrolled: f32, motion: MotionSettings) -> (f32, bool) {
-        let now = Instant::now();
+    /// another frame is needed. `now` is gpui's clock (virtual in tests).
+    fn tick(
+        &mut self,
+        mode: ScrollbarMode,
+        scrolled: f32,
+        motion: MotionSettings,
+        now: Instant,
+    ) -> (f32, bool) {
         if (scrolled - self.last_scrolled).abs() > 0.01 {
             self.last_scrolled = scrolled;
             self.active_since = Some(now);
@@ -392,7 +398,7 @@ impl RenderOnce for Scrollbar {
             smooth,
         } = self;
         let state = state.unwrap_or_else(|| {
-            window.use_keyed_state((id.clone(), "state"), cx, |_, _| ScrollbarState::new())
+            Scope::new(&id).slot(Slot::Part("state"), window, cx, |_, _| ScrollbarState::new())
         });
         let theme = cx.theme().clone();
         let metrics = &theme.metrics;
@@ -402,9 +408,11 @@ impl RenderOnce for Scrollbar {
             axis,
             corner: if corner { hit } else { 0.0 },
         };
-        let motion = MotionSettings::from_app(cx);
+        let motion = cx.motion_settings();
         let scrolled = measure.scrolled();
-        let (opacity, again) = state.update(cx, |s, _| s.tick(mode, scrolled, motion));
+        // gpui's clock: the virtual one in tests, so `advance_clock` moves the fade.
+        let now = cx.background_executor().now();
+        let (opacity, again) = state.update(cx, |s, _| s.tick(mode, scrolled, motion, now));
         if again {
             window.request_animation_frame();
         }
@@ -453,13 +461,13 @@ mod tests {
     fn auto_bar_fades_in_on_scroll_and_out_after_the_linger() {
         let mut state = ScrollbarState::new();
         let calm = MotionSettings::default();
-        let (opacity, _) = state.tick(ScrollbarMode::Auto, 0.0, calm);
+        let (opacity, _) = state.tick(ScrollbarMode::Auto, 0.0, calm, Instant::now());
         assert_eq!(opacity, 0.0);
-        let (_, again) = state.tick(ScrollbarMode::Auto, 40.0, calm);
+        let (_, again) = state.tick(ScrollbarMode::Auto, 40.0, calm, Instant::now());
         assert!(again, "a scroll keeps frames coming");
         state.active_since = Some(Instant::now() - LINGER * 2);
         state.opacity = Springs::gentle(1.0);
-        let (_, again) = state.tick(ScrollbarMode::Auto, 40.0, calm);
+        let (_, again) = state.tick(ScrollbarMode::Auto, 40.0, calm, Instant::now());
         assert!(again, "fading out needs frames");
     }
 
@@ -467,7 +475,7 @@ mod tests {
     fn always_mode_is_shown_at_once_when_motion_is_reduced() {
         let mut state = ScrollbarState::new();
         let reduced = MotionSettings::new(Default::default(), true);
-        let (opacity, again) = state.tick(ScrollbarMode::Always, 0.0, reduced);
+        let (opacity, again) = state.tick(ScrollbarMode::Always, 0.0, reduced, Instant::now());
         assert_eq!(opacity, 1.0);
         assert!(!again);
     }

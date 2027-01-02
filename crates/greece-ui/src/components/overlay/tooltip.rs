@@ -74,6 +74,7 @@ fn overlay_data(id: ElementId) -> OverlayData {
     overlay.focus = FocusClaim::Keep;
     overlay.dismiss = Dismiss { escape: true, outside: false, scrim: false, exclude: None };
     overlay.surface = Layer::Clear;
+    overlay.role = Role::Tooltip;
     overlay.disclosure.return_focus = false;
     overlay
 }
@@ -140,6 +141,7 @@ impl RenderOnce for Tooltip {
             .unwrap_or_else(|| Duration::from_millis(theme.metrics.motion.tooltip_delay_ms.into()));
         let label = aria_label.as_ref().unwrap_or(&content).resolve();
         let id = overlay.id.clone();
+        overlay.label.get_or_insert_with(|| content.clone());
         let handle = overlay.state(window, cx);
 
         // Only the trigger is hovered: the bubble is outside this element.

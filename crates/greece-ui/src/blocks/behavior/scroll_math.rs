@@ -2,6 +2,7 @@
 //!
 //! Offsets follow GPUI: zero or negative, `max` zero or positive.
 
+use crate::blocks::{Scope, Slot};
 use gpui::{App, Axis, ElementId, Pixels, ScrollHandle, Window, point};
 
 /// A page moves this share of the viewport, so a tenth of the old view stays
@@ -32,8 +33,8 @@ pub fn set_axis(handle: &ScrollHandle, axis: Axis, v: Pixels) {
 
 /// The handle for `id`, created on first use and kept between frames.
 pub fn keyed_handle(id: &ElementId, window: &mut Window, cx: &mut App) -> ScrollHandle {
-    window
-        .use_keyed_state((id.clone(), "handle"), cx, |_, _| ScrollHandle::new())
+    Scope::new(id)
+        .slot(Slot::Scroll, window, cx, |_, _| ScrollHandle::new())
         .read(cx)
         .clone()
 }

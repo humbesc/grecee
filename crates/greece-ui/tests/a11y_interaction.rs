@@ -1,5 +1,6 @@
 //! Accessibility tests for the interaction group.
 
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{
     Context, IntoElement, ParentElement, Render, Role, Styled, TestAppContext, VisualTestContext,
     Window, div,
@@ -153,7 +154,19 @@ fn escape_closes_the_long_press_menu_and_it_opens_again() {
         vcx.simulate_keystrokes("shift-f10");
         assert_eq!(open_count(&mut vcx), 1, "menu should open");
         vcx.simulate_keystrokes("escape");
-        assert_eq!(open_count(&mut vcx), 0, "escape should close");
+        // The menu fades out (design 6.6 Exit rule), so it stays in the tree until the exit
+        // channel rests. Motion reads gpui's clock, which `advance_clock` moves.
+        let mut left = open_count(&mut vcx);
+        for _ in 0..40 {
+            if left == 0 {
+                break;
+            }
+            vcx.executor().advance_clock(std::time::Duration::from_millis(50));
+            vcx.update(|window, _| window.refresh());
+            vcx.run_until_parked();
+            left = open_count(&mut vcx);
+        }
+        assert_eq!(left, 0, "escape should close");
         assert!(vcx.update(|window, _| focus.is_focused(window)), "focus returns to the target");
     }
 }

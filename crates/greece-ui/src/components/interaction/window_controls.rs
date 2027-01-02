@@ -15,6 +15,7 @@
 //! WindowButtons::new("wc").style(WindowButtonStyle::TrafficLights);
 //! ```
 
+use crate::blocks::{Scope, Slot};
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -168,9 +169,10 @@ impl RenderOnce for WindowButtons {
         let metrics = &theme.metrics;
         // The hover group name is built once per button set, not per frame.
         let name = self.id.clone();
-        let group = window
-            .use_keyed_state(
-                (self.id.clone(), "group"),
+        let group = Scope::new(&self.id)
+            .slot(
+                Slot::Part("group"),
+                window,
                 cx,
                 move |_, _| -> SharedString { format!("{name}-group").into() },
             )

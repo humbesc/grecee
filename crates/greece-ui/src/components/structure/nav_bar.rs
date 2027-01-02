@@ -39,7 +39,10 @@ use crate::components::{Icon, IconSource, ScrollArea};
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
 
+use super::layout_spring;
 use super::nav_group::GroupFold;
+use crate::blocks::behavior::BoundsProbe;
+use crate::blocks::{Scope, Slot};
 
 /// One navigation destination.
 #[derive(Clone)]
@@ -319,7 +322,25 @@ impl RenderOnce for NavBar {
                 ));
             }
         }
-        frame(self.collapsed, cx.theme())
+        // Collapse width (design 6.9): spring between the measured full width and the rail.
+        let probe = nav_probe(window, cx);
+        let rail = rail_width(cx.theme());
+        let expanded = probe.read(cx).expanded;
+        let animated = (expanded > 0.0)
+            .then(|| {
+                let target = if self.collapsed { rail } else { expanded };
+                layout_spring::width(&"greece-nav-bar".into(), "width", target, false, window, cx)
+            })
+            .flatten();
+        if animated.is_none() && !self.collapsed {
+            let width = probe.read(cx).probe.get().size.width.as_f32();
+            if width > rail && width != expanded {
+                probe.update(cx, |p, _| p.expanded = width);
+            }
+        }
+        let probe_element = probe.read(cx).probe.element();
+        frame(self.collapsed, animated, cx.theme())
+            .child(probe_element)
             .child(ScrollArea::new("greece-nav-scroll").size_full().child(list))
     }
 }
@@ -395,8 +416,27 @@ fn item_icon(icon: Option<IconSource>, label: &str, color: Hsla, cx: &App) -> gp
     }
 }
 
+/// Width of the collapsed icon rail.
+fn rail_width(theme: &Theme) -> f32 {
+    let metrics = &theme.metrics;
+    metrics.icon_size_lg + (metrics.spacing_3 + metrics.spacing_2) * 2.0
+}
+
+/// Keyed state of the nav: the bounds probe and the last full width seen.
+struct NavProbe {
+    probe: BoundsProbe,
+    expanded: f32,
+}
+
+fn nav_probe(window: &mut Window, cx: &mut App) -> gpui::Entity<NavProbe> {
+    Scope::new(&"greece-nav-bar".into()).slot(Slot::Bounds, window, cx, |_, _| NavProbe {
+        probe: BoundsProbe::new(),
+        expanded: 0.0,
+    })
+}
+
 /// The outer navigation landmark, full width or an icon rail.
-fn frame(collapsed: bool, theme: &Theme) -> gpui::Stateful<gpui::Div> {
+fn frame(collapsed: bool, animated: Option<f32>, theme: &Theme) -> gpui::Stateful<gpui::Div> {
     let metrics = &theme.metrics;
     let nav = div()
         .id("greece-nav-bar")
@@ -407,16 +447,17 @@ fn frame(collapsed: bool, theme: &Theme) -> gpui::Stateful<gpui::Div> {
         .flex()
         .flex_col()
         .flex_none()
+        .relative()
         .h_full()
         .overflow_hidden()
         .bg(theme.sidebar)
         .border_r(px(metrics.border_width))
         .border_color(theme.sidebar_border)
         .text_color(theme.text_primary);
-    if collapsed {
-        nav.w(px(
-            metrics.icon_size_lg + (metrics.spacing_3 + metrics.spacing_2) * 2.0
-        ))
+    if let Some(width) = animated {
+        nav.w(px(width))
+    } else if collapsed {
+        nav.w(px(rail_width(theme)))
     } else {
         nav.w_full()
     }

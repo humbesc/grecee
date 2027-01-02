@@ -3,16 +3,14 @@
 //! Static stages show every size, alert, and dismiss policy on a busy
 //! background (the scrim and card are translucent), with a short and a long
 //! body. The live stage is a host entity that implements the core `Overlay`
-//! trait and fades with `Presence`; its readout shows the open flag the host
+//! trait; the Modal fades itself (`.open(bool)`); its readout shows the open flag the host
 //! holds. Keys: Escape dismisses, Tab and Shift-Tab cycle inside the dialog.
-
-use std::time::Instant;
 
 use greece::gpui::{
     AnyElement, App, Context, Entity, FocusHandle, IntoElement, ParentElement, Render, Styled,
     Window, div, px,
 };
-use greece::motion::{FrameClock, MotionSettings, Presence};
+use greece::blocks::Overlay as _;
 use greece::overlay::Overlay;
 use greece::{Button, ButtonVariant, Modal, ModalSize, Msg, ThemeContextExt as _};
 
@@ -64,19 +62,14 @@ fn strict() -> Modal {
 /// Host of the live demo: holds the open flag and the fade.
 struct ModalHost {
     open: bool,
-    presence: Presence,
-    clock: FrameClock,
     opener: FocusHandle,
     confirm: FocusHandle,
 }
 
 impl ModalHost {
     fn new(cx: &mut Context<Self>) -> Self {
-        let motion = cx.theme().metrics.motion;
         Self {
             open: true,
-            presence: Presence::new(true, motion.enter_ms, motion.exit_ms),
-            clock: FrameClock::new(),
             opener: cx.focus_handle(),
             confirm: cx.focus_handle(),
         }
@@ -95,12 +88,7 @@ impl Overlay for ModalHost {
 }
 
 impl Render for ModalHost {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.presence.set_present(self.open);
-        let dt = self.clock.tick(Instant::now());
-        self.presence.advance(dt, &MotionSettings::from_app(cx));
-        self.presence.request_frame(window);
-
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let host = cx.entity();
         let theme = cx.theme();
         let open_host = host.clone();
@@ -111,7 +99,7 @@ impl Render for ModalHost {
             .relative()
             .w(px(ModalSize::Medium.width() + STAGE_MARGIN))
             .h(px(STAGE_HEIGHT));
-        if self.presence.mounted() {
+        {
             let close_host = host.clone();
             let dismiss_host = host.clone();
             live = live.child(
@@ -127,7 +115,7 @@ impl Render for ModalHost {
                     .tab_stop(self.confirm.clone())
                     .initial_focus(&self.confirm)
                     .return_focus(&self.opener)
-                    .opacity(self.presence.opacity())
+                    .open(self.open)
                     .on_dismiss(move |_, cx| {
                         dismiss_host.update(cx, |h, cx| h.set_open(false, cx))
                     }),

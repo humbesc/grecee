@@ -7,6 +7,7 @@ use super::chosen::{ChosenMark, Semantics, Tri};
 use super::control::ControlData;
 use super::frame::FrameData;
 use super::pressable::{PressData, Pressable};
+use crate::blocks::motion::Transitions;
 use crate::blocks::visual::{RowTint, text_cell};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt;
@@ -62,8 +63,10 @@ impl AsMut<FrameData> for RowData {
 impl RowData {
     /// An empty row with the given label.
     pub fn new(control: ControlData, label: impl Into<Msg>) -> Self {
+        let mut press = PressData::new(control);
+        press.control.frame.transitions = Transitions::chosen();
         Self {
-            press: PressData::new(control),
+            press,
             mark: None,
             active: false,
             leading: None,

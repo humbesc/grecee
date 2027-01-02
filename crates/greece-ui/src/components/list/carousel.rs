@@ -14,19 +14,27 @@
 //! Carousel::new("albums").label("albums-label").children(cards)
 //! ```
 //!
-//! shortcut: a page jumps at once, also when motion is allowed. Upgrade to
-//! `SmoothScroll` when the scroll group lands it.
+//! Motion: a page glides through `SmoothScroll` when content motion is on
+//! (`glides`). With reduced motion or a theme that turns content motion off,
+//! a page jumps at once.
+//!
+//! shortcut: `SmoothScroll` has its own spring, not the theme's `Content` one.
+//! Upgrade when `Springs` gets a position preset.
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Axis, ElementId, Pixels, Role, ScrollHandle, SharedString, Window, div,
-    px,
+    AnyElement, App, Axis, ElementId, Pixels, Role, ScrollHandle, SharedString, StyleRefinement,
+    Window, div, px,
 };
 
 use crate::blocks::behavior::{page_offset, set_axis};
-use crate::blocks::visual::{EdgeFade, FadeEdge, FocusRing};
-use crate::components::scroll::ScrollKey;
-use crate::interactive::{Interaction, interactive};
+use crate::blocks::visual::{EdgeFade, FadeEdge};
+use crate::blocks::motion::glides;
+use crate::blocks::{Scope, Slot};
+use crate::components::scroll::{ScrollKey, SmoothScroll};
+use crate::motion::MotionContextExt as _;
+use crate::blocks::{Border, ControlData, Layer, Radius, Shape, Transitions};
+use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -46,8 +54,14 @@ enum Direction {
     Next,
 }
 
-/// Moves the handle one page.
-fn page(handle: &ScrollHandle, direction: Direction) {
+/// Moves the handle one page: a glide when `smooth` is given, else a jump.
+fn page(handle: &ScrollHandle, smooth: Option<&SmoothScroll>, direction: Direction) {
+    if let Some(smooth) = smooth {
+        let width = handle.bounds().size.width * PAGE_FRACTION;
+        let sign = if direction == Direction::Next { 1.0 } else { -1.0 };
+        smooth.scroll_by(width * sign, px(0.0));
+        return;
+    }
     let x = page_offset(
         handle.offset().x,
         handle.max_offset().x,
@@ -109,11 +123,18 @@ impl RenderOnce for Carousel {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let handle = match self.handle {
             Some(handle) => handle,
-            None => window
-                .use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new())
+            None => Scope::new(&self.id)
+                .slot(Slot::Part("handle"), window, cx, |_, _| ScrollHandle::new())
                 .read(cx)
                 .clone(),
         };
+        let glide = Scope::new(&self.id)
+            .slot(Slot::Scroll, window, cx, |_, _| SmoothScroll::new(&handle))
+            .read(cx)
+            .clone();
+        glide.tick(window, cx);
+        // Pages started while motion is off must not leave a glide running.
+        let smooth = glides(&cx.theme().motion, &cx.motion_settings()).then_some(glide);
         if handle.bounds().size.width == Pixels::ZERO {
             // Sizes are known only after the first layout: draw once more.
             window.request_animation_frame();
@@ -125,6 +146,9 @@ impl RenderOnce for Carousel {
         let has_previous = EdgeFade::has_more(FadeEdge::Left, &handle);
         let has_next = EdgeFade::has_more(FadeEdge::Right, &handle);
         let key_handle = handle.clone();
+        let key_smooth = smooth.clone();
+        let previous_smooth = smooth.clone();
+        let next_smooth = smooth;
 
         let strip = div()
             .id(SharedString::from(format!("{}-strip", self.id)))
@@ -162,7 +186,7 @@ impl RenderOnce for Carousel {
                     Some(ScrollKey::LineForward) => Direction::Next,
                     _ => return,
                 };
-                page(&key_handle, direction);
+                page(&key_handle, key_smooth.as_ref(), direction);
                 cx.stop_propagation();
             })
             .child(NavButton::new(
@@ -170,7 +194,7 @@ impl RenderOnce for Carousel {
                 PREVIOUS_GLYPH,
                 "greece-carousel-previous",
                 !has_previous,
-                move |_window, _cx| page(&previous_handle, Direction::Previous),
+                move |_window, _cx| page(&previous_handle, previous_smooth.as_ref(), Direction::Previous),
             ))
             .child(viewport)
             .child(NavButton::new(
@@ -178,7 +202,7 @@ impl RenderOnce for Carousel {
                 NEXT_GLYPH,
                 "greece-carousel-next",
                 !has_next,
-                move |_window, _cx| page(&next_handle, Direction::Next),
+                move |_window, _cx| page(&next_handle, next_smooth.as_ref(), Direction::Next),
             ))
     }
 }
@@ -214,48 +238,42 @@ impl NavButton {
 }
 
 impl RenderOnce for NavButton {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let metrics = &theme.metrics;
-        let size = px(metrics.control_height_sm);
         let color = if self.disabled {
             theme.text_disabled
         } else {
             theme.text_primary
         };
-        let hover = theme.row_hover;
-        let pressed = theme.row_active;
         let disabled = self.disabled;
         let on_press = self.on_press;
-
-        let mut button = interactive(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .size(size)
-                .rounded(px(metrics.radius_full))
-                .text_size(px(metrics.font_size_lg))
-                .text_color(color)
-                .child(self.glyph),
-            Interaction {
-                id: self.id.into(),
-                role: Role::Button,
-                label: self.label.resolve(),
-                disabled,
-                focus: None,
-                focusable: true,
-            },
-        );
-        button = FocusRing::apply(button, theme);
-        if !disabled {
-            button = button
+        // No fill of its own: the button sits on the strip's surface.
+        let mut control = ControlData::new(self.id, Role::Button);
+        control.name = Some(self.label);
+        control.disabled = disabled;
+        control.frame.layer = Layer::Clear;
+        control.frame.shape = Shape::new(Radius::Full, Border::None);
+        control.frame.transitions = Transitions::pressable();
+        control.states = StateStyle::new()
+            .hover(StyleRefinement::default().bg(theme.row_hover))
+            .pressed(StyleRefinement::default().bg(theme.row_active));
+        let base = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(metrics.control_height_sm))
+            .text_size(px(metrics.font_size_lg))
+            .text_color(color)
+            .child(self.glyph);
+        let button = control.wire(base, window, cx);
+        if disabled {
+            button
+        } else {
+            button
                 .cursor_pointer()
-                .hover(move |style| style.bg(hover))
-                .active(move |style| style.bg(pressed))
-                .on_click(move |_, window, cx| on_press(window, cx));
+                .on_click(move |_, window, cx| on_press(window, cx))
         }
-        button
     }
 }

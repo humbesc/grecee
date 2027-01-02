@@ -31,7 +31,7 @@ impl Render for Host {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let mut base = ControlData::new("anim", Role::Button);
         if self.on {
-            base.transitions = Transitions::pressable();
+            base.frame.transitions = Transitions::pressable();
         }
         let hover = gpui::StyleRefinement::default().bg(gpui::rgb(0x336699));
         div().size(px(200.0)).child(

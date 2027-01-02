@@ -54,6 +54,11 @@ fn accept(current: &str, input: &str, len: usize, charset: Charset) -> String {
     next
 }
 
+/// The element id of slot `index`: a named child of the input id, so two inputs never collide.
+fn slot_id(id: &ElementId, index: usize) -> ElementId {
+    ElementId::NamedChild(std::sync::Arc::new(id.clone()), format!("slot-{index}").into())
+}
+
 /// A controlled one-time-code input.
 #[derive(IntoElement, Block)]
 #[block(level = FieldBox)]
@@ -233,7 +238,7 @@ impl RenderOnce for OtpInput {
         root.children((0..len).map(|index| {
             let shown = chars.get(index).map(char::to_string).unwrap_or_default();
             let slot = div()
-                .id(SharedString::from(format!("{}-slot-{index}", self.base.control.id)))
+                .id(slot_id(&self.base.control.id, index))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -256,6 +261,14 @@ mod tests {
         assert_eq!(accept("12", "a3-4", 6, Charset::Digits), "1234");
         assert_eq!(accept("1234", "56789", 6, Charset::Digits), "123456");
         assert_eq!(accept("123456", "7", 6, Charset::Digits), "123456");
+    }
+
+    #[test]
+    fn slot_ids_differ_by_index_and_input() {
+        let (a, b): (ElementId, ElementId) = ("a".into(), "b".into());
+        assert_ne!(slot_id(&a, 0), slot_id(&a, 1));
+        assert_ne!(slot_id(&a, 0), slot_id(&b, 0));
+        assert_eq!(slot_id(&a, 2), slot_id(&a, 2));
     }
 
     #[test]

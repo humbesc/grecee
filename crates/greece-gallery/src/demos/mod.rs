@@ -1,5 +1,6 @@
 //! One demo module per group. Frozen after Step 0: agents edit only their own file.
 
+pub mod blocks;
 pub mod buttons;
 pub mod data;
 pub mod feedback;

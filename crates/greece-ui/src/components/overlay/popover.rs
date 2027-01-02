@@ -4,8 +4,8 @@
 //! it is open, keep it inside the window, and report dismissal. What the
 //! content is, and whether it is open, stay with the caller (controlled).
 //!
-//! Layer: `popover`. It fades in and out through [`Presence`]; with reduced
-//! motion it appears and disappears at once. When the preferred side does not
+//! Layer: `popover`. The Overlay host fades it in and out (Enter and Exit of the theme); with
+//! reduced motion it appears and disappears at once. When the preferred side does not
 //! fit in the window the surface flips to the opposite side.
 //!
 //! Keyboard: focus moves into the surface when it opens. Escape dismisses it.
@@ -26,15 +26,12 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{Anchor, AnyElement, App, ElementId, Pixels, Point, Window, div, point, px};
 
-use crate::blocks::levels::{Host, Overlay as OverlayLevel, OverlayData, PresenceOwner};
-use crate::blocks::{Scope, Slot};
+use crate::blocks::levels::{Host, Overlay as OverlayLevel, OverlayData};
 use crate::blocks::visual::Layer;
-use crate::motion::{FrameClock, MotionSettings, Presence};
 use crate::msg::Msg;
 use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;
@@ -214,12 +211,6 @@ impl Popover {
     }
 }
 
-/// Frame-to-frame fade of one popover.
-struct PopoverState {
-    presence: Presence,
-    clock: FrameClock,
-}
-
 impl RenderOnce for Popover {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self { trigger, content, group, on_dismiss, mut overlay } = self;
@@ -227,8 +218,6 @@ impl RenderOnce for Popover {
         if let Some(group) = &group {
             overlay.disclosure.open = Some(group.is_open(&id));
         }
-        let open = overlay.state(window, cx).is_open(cx);
-        overlay.presence = PresenceOwner::Caller(fade(&overlay, open, window, cx));
         overlay.on_dismiss = Some(Rc::new(move |_, window, cx| {
             if let Some(group) = &group {
                 group.close_if(&id);
@@ -243,25 +232,6 @@ impl RenderOnce for Popover {
         };
         overlay.host(trigger.map(IntoElement::into_any_element), surface(&overlay.id, content, cx), window, cx)
     }
-}
-
-/// Steps the fade and returns the presence the host reads.
-fn fade(overlay: &OverlayData, open: bool, window: &mut Window, cx: &mut App) -> Presence {
-    let motion = cx.theme().metrics.motion;
-    let state = Scope::new(&overlay.id).slot(Slot::Part("popover"), window, cx, |_, _| {
-        PopoverState {
-            presence: Presence::new(false, motion.enter_ms, motion.exit_ms),
-            clock: FrameClock::new(),
-        }
-    });
-    let settings = MotionSettings::from_app(cx);
-    state.update(cx, |s, _| {
-        s.presence.set_present(open);
-        let dt = s.clock.tick(Instant::now());
-        s.presence.advance(dt, &settings);
-        s.presence.request_frame(window);
-        s.presence
-    })
 }
 
 /// The visible box inside the host wrapper (role, name, focus and fade are the host's).

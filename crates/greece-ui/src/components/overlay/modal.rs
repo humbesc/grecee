@@ -2,11 +2,9 @@
 //!
 //! Responsibility: draw a modal dialog (scrim, card, title, body,
 //! footer) and turn Escape and scrim clicks into a dismiss request. Whether
-//! the dialog is open is the caller's state: a host entity implements
-//! `greece::overlay::Overlay` (`greece-core`, which this crate does not
-//! import) and draws a `Modal` while `open` is true.
+//! the dialog is open is the caller's state (`.open(bool)`).
 //!
-//! Layer: `scrim` for the backdrop and `popover` for the card (section 7.3).
+//! Layer: `scrim` for the backdrop (drawn by the host) and `popover` for the card (section 7.3).
 //! The modal fills its nearest positioned ancestor (the window root when
 //! mounted as an overlay).
 //!
@@ -15,8 +13,10 @@
 //! dialog. Focus goes to [`Modal::initial_focus`] when nothing inside the
 //! dialog is focused, and to [`Modal::return_focus`] when it is dismissed.
 //!
-//! Motion: the caller owns a [`crate::motion::Presence`] and passes its
-//! opacity to [`Modal::opacity`]; reduced motion is handled there.
+//! Motion: `Modal::new(..).open(bool)`. The Overlay host keeps the modal mounted through the
+//! exit and fades it and its scrim with the theme's Enter and Exit; reduced motion lands at
+//! once (design 6.6 rules 4 and 5). Without `open` the modal is open while mounted, as before.
+//! A caller that owns a `Presence` passes it with `.presence(&p)` and must not fade again.
 //!
 //! ```ignore
 //! Modal::new("confirm", Msg::key("app-confirm-title"))
@@ -34,9 +34,10 @@ use gpui::{
 };
 
 use crate::blocks::behavior::Callback;
+use crate::blocks::visual::Layer;
 use crate::blocks::levels::{FocusClaim, Host, OverlayData};
 use crate::msg::Msg;
-use crate::surface::{Glass as _, Occluder};
+use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;
 
 use super::FocusTrap;
@@ -109,9 +110,8 @@ fn part(id: &ElementId, name: &'static str) -> ElementId {
 
 /// A centered dialog with a scrim, title, body and footer actions.
 ///
-/// It sits on the Overlay level (design 9.6 O4): `overlay` holds the `Dismiss` sources and the
-/// `FocusClaim`. The caller still mounts it and feeds `opacity`, so the host's keyed open
-/// state is not used.
+/// It sits on the Overlay level and goes through `OverlayData::host` (design 6.6 rule 4):
+/// `overlay` holds the `Dismiss` sources, the `FocusClaim`, the open state and the fade.
 #[derive(IntoElement, crate::Block)]
 #[block(level = Overlay, field = overlay)]
 pub struct Modal {
@@ -134,6 +134,9 @@ impl Modal {
         let mut overlay = OverlayData::new(id.clone());
         overlay.host = Host::Centered { scrim: true };
         overlay.focus = FocusClaim::Keep;
+        // The card paints itself; the host paints only the scrim.
+        overlay.surface = Layer::Clear;
+        overlay.disclosure.default_open = true;
         // The scrim is the only "outside" of a modal.
         overlay.dismiss.outside = false;
         Self {
@@ -186,7 +189,8 @@ impl Modal {
         self
     }
 
-    /// Sets the opacity of the whole modal, 0 to 1. Feed it from a `Presence`.
+    /// Sets the opacity of the card, 0 to 1. Deprecated: the host fades the modal and its scrim;
+    /// use `.presence(&p)` to own the fade. Kept one release, applied on top of the host's fade.
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity.clamp(0.0, 1.0);
         self
@@ -247,38 +251,30 @@ impl Modal {
 
 impl RenderOnce for Modal {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        self.claim_focus(window, cx);
-        let on = self.dismisser();
+        // Focus is claimed while open only: during the exit fade the trigger has it back.
+        let open = self.overlay.state(window, cx).is_open(cx);
+        if open {
+            self.claim_focus(window, cx);
+        }
+        self.overlay.on_dismiss = self.dismisser();
+        self.overlay.label = Some(self.title.clone());
+        self.overlay.role = if self.alert { Role::AlertDialog } else { Role::Dialog };
         let title = self.title.resolve();
         let card = self.card(title, cx);
 
-        let trap = FocusTrap::with_tab_stops(part(&self.id, "trap"), self.tab_stops).child(card);
-
+        let trap = FocusTrap::with_tab_stops(part(&self.id, "trap"), std::mem::take(&mut self.tab_stops))
+            .child(card);
         let spacing = cx.theme().metrics.spacing_4;
-        let mut root = Occluder::new(self.id)
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(px(spacing))
-            .scrim_surface(cx)
+        let surface = div()
+            .id(part(&self.id, "sheet"))
+            .m(px(spacing))
+            .w(px(self.size.width() * cx.theme().metrics.scale))
+            .max_w_full()
+            .max_h_full()
             .opacity(self.opacity)
-            .child(trap);
-        // No handler: nothing dismisses, and Escape keeps bubbling.
-        if let Some(on) = on {
-            let dismiss = self.overlay.dismiss;
-            if dismiss.scrim {
-                let on = on.clone();
-                root = root.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    on(DismissSource::Scrim, window, cx);
-                });
-            }
-            root = dismiss.attach(root, on);
-        }
-        root
+            .child(trap)
+            .into_any_element();
+        self.overlay.host(None, surface, window, cx)
     }
 }
 
@@ -310,12 +306,6 @@ impl Modal {
         div()
             .id(part(&self.id, "card"))
             .accessibility_id(format!("{}/card", self.id))
-            .role(if self.alert {
-                Role::AlertDialog
-            } else {
-                Role::Dialog
-            })
-            .aria_label(title)
             .flex()
             .flex_col()
             .gap(px(metrics.spacing_3))

@@ -2,8 +2,9 @@
 
 use gpui::{App, Styled};
 
+use crate::blocks::motion::Transitions;
 use crate::blocks::visual::{Layer, Radius, Shape, Size};
-use crate::theme::Theme;
+use crate::theme::{Intent, Motion, Theme};
 
 /// A step of the spacing scale. Maps to `metrics.spacing_1..4`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,10 +27,6 @@ impl Spacing {
 }
 
 /// Data every Frame carries.
-///
-/// shortcut: no `transitions` field yet, the `Transitions` type lands with the
-/// animator in phase 2 (T3). Add it there; the builders `transition` and
-/// `still` come with it.
 #[derive(Clone, Debug, Default)]
 pub struct FrameData {
     /// Which surface recipe.
@@ -42,6 +39,10 @@ pub struct FrameData {
     pub pad: Option<Spacing>,
     /// Gap between children. `None` keeps the level's default.
     pub gap: Option<Spacing>,
+    /// Which intents animate. Empty (`none()`) until a level brings its
+    /// defaults in its `new` (design 6.5); a caller changes them with
+    /// [`Frame::transition`] and [`Frame::still`].
+    pub transitions: Transitions,
 }
 
 impl AsMut<FrameData> for FrameData {
@@ -103,6 +104,18 @@ pub trait Frame: Sized {
     /// Sets the gap between children. Named `spacing` because `Styled::gap` exists.
     fn spacing(mut self, gap: Spacing) -> Self {
         self.frame_mut().gap = Some(gap);
+        self
+    }
+
+    /// Changes the motion of one intent (design 6.6). `Motion::Off` turns it off.
+    fn transition(mut self, intent: Intent, motion: Motion) -> Self {
+        self.frame_mut().transitions.set(intent, motion);
+        self
+    }
+
+    /// Turns every intent of this block off.
+    fn still(mut self) -> Self {
+        self.frame_mut().transitions.still();
         self
     }
 }

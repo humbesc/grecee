@@ -5,6 +5,7 @@
 //! cross-fades, and content-area Room changes.
 
 use greece::core::routing::Router;
+use greece::gpui::TestBackgroundExecutorExt as _;
 use greece::gpui::{
     App as GpuiApp, AppContext, Context, Entity, Global, IntoElement, Modifiers, MouseButton,
     ParentElement, Pixels, Render, TestAppContext, VisualTestContext, Window, div, px,
@@ -154,6 +155,14 @@ fn draw(visual: &mut VisualTestContext) {
     visual.run_until_parked();
 }
 
+/// Draws until the nav width spring rests. The spring reads gpui's clock, so advance it.
+fn settle(visual: &mut VisualTestContext) {
+    for _ in 0..150 {
+        visual.executor().advance_clock(std::time::Duration::from_millis(30));
+        draw(visual);
+    }
+}
+
 fn layout(visual: &mut VisualTestContext) -> LayoutContext {
     visual.read(|cx| cx.global::<LayoutContext>().clone())
 }
@@ -215,6 +224,7 @@ fn facade_nav_bar_renders_from_screen_metadata(cx: &mut TestAppContext) {
     visual.simulate_mouse_move(outside, None, Modifiers::none());
     draw(&mut visual);
     draw(&mut visual);
+    settle(&mut visual);
     let restored = layout(&mut visual);
     assert_eq!(restored.safe_insets.left, px(64.0));
     assert_eq!(restored.content_width, px(336.0));

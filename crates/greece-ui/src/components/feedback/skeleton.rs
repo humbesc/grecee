@@ -3,7 +3,8 @@
 //! Responsibility: draw a quiet shape that stands in for content still
 //! loading. Layer: `ground` tint (`control_quiet`). Motion: the shape fades
 //! between full and [`PULSE_FLOOR`] opacity once per [`PULSE_MS`] and redraws
-//! at most once per [`REDRAW_MS`]; with reduced motion it is still.
+//! at most once per [`REDRAW_MS`] (an ambient `Motion::Loop`); with reduced
+//! motion or ambient motion off in the theme it is still.
 //!
 //! A skeleton is decorative and has no role: put the loading label on the
 //! container that holds the shapes.
@@ -13,12 +14,12 @@
 //! Initials::new("who", Msg::literal("Ada Lovelace"))
 //! ```
 
-use std::time::Duration;
-
 use gpui::prelude::*;
 use gpui::{AbsoluteLength, App, ElementId, Pixels, Role, Window, div, px};
 
-use super::ticker::{loop_phase, wave};
+use super::ticker::wave;
+use crate::motion::ambient_phase;
+use crate::theme::{LoopShape, LoopSpec};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -34,14 +35,8 @@ fn pulse_opacity(phase: f32) -> f32 {
 }
 
 fn pulse(window: &mut Window, cx: &mut App, id: &ElementId) -> f32 {
-    let phase = loop_phase(
-        window,
-        cx,
-        (id.clone(), "pulse").into(),
-        Duration::from_millis(PULSE_MS),
-        Duration::from_millis(REDRAW_MS),
-    );
-    pulse_opacity(phase)
+    let spec = LoopSpec { period_ms: PULSE_MS as u32, shape: LoopShape::Pulse, redraw_ms: REDRAW_MS as u32 };
+    pulse_opacity(ambient_phase(window, cx, (id.clone(), "pulse").into(), spec).unwrap_or(0.0))
 }
 
 /// A pulsing placeholder bar, block or circle.

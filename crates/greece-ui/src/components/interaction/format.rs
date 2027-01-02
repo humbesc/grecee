@@ -9,6 +9,9 @@
 //! DurationTotal::new("length", Duration::from_secs(3725)); // 1 h 2 min 5 s
 //! ```
 //!
+//! [`Counter`] counts to a new whole number through the theme's `Content`
+//! motion, and shows it at once when content motion is off.
+//!
 //! Layer: none (text sits on the caller's surface). These are not
 //! interactive, so they have no hover, pressed or focus state. Role: `Label`.
 //! `Clock` and `DurationTotal` are named by a spoken sentence, never the bare
@@ -22,7 +25,10 @@ use gpui::{
     App, ElementId, FontFeatureTag, FontFeatures, Hsla, Pixels, Role, SharedString, Window, div,
 };
 
+use crate::blocks::{Rolling, Scope, Slot, glides};
+use crate::motion::{FrameClock, MotionContextExt as _};
 use crate::msg::Msg;
+use crate::theme::Intent;
 use crate::theme::ThemeContextExt as _;
 
 /// Text as `mm:ss`, or `hh:mm:ss` from one hour on. Fractions are dropped.
@@ -256,6 +262,64 @@ impl RenderOnce for DurationTotal {
         let text = duration_short(self.duration).resolve();
         let spoken = duration_spoken(self.duration).resolve();
         line(self.id, text, spoken, self.color, self.size, cx)
+    }
+}
+
+/// A whole number in tabular digits that counts to its value when it changes.
+#[derive(IntoElement)]
+pub struct Counter {
+    id: ElementId,
+    value: i64,
+    color: Option<Hsla>,
+    size: Option<Pixels>,
+}
+
+impl Counter {
+    /// Shows `value`; `id` keys the count state.
+    pub fn new(id: impl Into<ElementId>, value: i64) -> Self {
+        Self { id: id.into(), value, color: None, size: None }
+    }
+
+    /// Overrides the theme text color.
+    pub fn color(mut self, color: Hsla) -> Self {
+        self.color = Some(color);
+        self
+    }
+
+    /// Overrides the themed size.
+    pub fn size(mut self, size: Pixels) -> Self {
+        self.size = Some(size);
+        self
+    }
+}
+
+impl RenderOnce for Counter {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let settings = cx.motion_settings();
+        let theme = cx.theme().motion.clone();
+        let target = self.value;
+        let shown = if glides(&theme, &settings) {
+            let motion = theme.get(Intent::Content);
+            let state = Scope::new(&self.id).slot(Slot::Part("count"), window, cx, |_, _| {
+                (Rolling::new(target as f64, motion), FrameClock::new())
+            });
+            let (value, moving) = state.update(cx, |(rolling, clock), _| {
+                rolling.set(target as f64);
+                let moving = rolling.advance(clock.tick(std::time::Instant::now()), &settings);
+                if !moving {
+                    *clock = FrameClock::new();
+                }
+                (rolling.value(), moving)
+            });
+            if moving {
+                window.request_animation_frame();
+            }
+            value
+        } else {
+            target
+        };
+        let text: SharedString = shown.to_string().into();
+        line(self.id, text.clone(), text, self.color, self.size, cx)
     }
 }
 

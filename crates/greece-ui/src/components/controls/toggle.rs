@@ -17,7 +17,7 @@ use crate::Block;
 use crate::blocks::prelude::*;
 use crate::components::style::{StateStyle, apply_state_style};
 use crate::msg::Msg;
-use crate::theme::{Theme, ThemeContextExt as _};
+use crate::theme::{Intent, Theme, ThemeContextExt as _};
 
 /// State and wiring shared by two-state controls.
 #[derive(Block)]
@@ -39,6 +39,29 @@ impl Toggle {
 
     pub(super) fn id(&self) -> &ElementId {
         &self.base.press.control.id
+    }
+
+    /// How far the State channel has moved: `0.0` off, `1.0` on.
+    ///
+    /// Uses this control's own transitions, so a caller `.still()` or `.transition(State, ..)`
+    /// reaches the mark. With reduced motion, a theme with motion off or no State
+    /// transition there is no channel and the value is the target at once.
+    pub(super) fn state_amount(&self, on: bool, window: &mut Window, cx: &mut App) -> f32 {
+        let target = f32::from(u8::from(on));
+        let scope = Scope::new(self.id());
+        let rest = move |intent| if intent == Intent::State { target } else { 0.0 };
+        let transitions = &self.base.press.control.frame.transitions;
+        let Some(animator) = Animator::get(&scope, transitions, rest, window, cx) else {
+            return target;
+        };
+        animator.update(cx, |a, cx| {
+            if !a.drives(Intent::State) {
+                return target;
+            }
+            a.set(Intent::State, target);
+            a.tick(window, cx);
+            a.amount(Intent::State)
+        })
     }
 
     pub(super) fn label(mut self, label: impl Into<Msg>) -> Self {

@@ -5,18 +5,18 @@
 //!
 //! Layer: none, it draws on whatever it sits on. Motion: one turn lasts
 //! [`TURN_MS`] at normal pace and the ring redraws once per dot step, so it
-//! never redraws every frame. With reduced motion the ring is still.
+//! never redraws every frame. It is an ambient `Motion::Loop`: with reduced
+//! motion, or a theme that turns ambient motion off, the ring is still.
 //!
 //! ```ignore
 //! Spinner::new().size(px(24.0)).label("greece-loading").show_label(true)
 //! ```
 
-use std::time::Duration;
-
 use gpui::prelude::*;
 use gpui::{App, ElementId, Pixels, Role, Window, div, px};
 
-use super::ticker::loop_phase;
+use crate::motion::ambient_phase;
+use crate::theme::{LoopShape, LoopSpec};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
 
@@ -97,14 +97,12 @@ impl Default for Spinner {
 
 impl RenderOnce for Spinner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let turn = Duration::from_millis(TURN_MS);
-        let phase = loop_phase(
-            window,
-            cx,
-            (self.id.clone(), "turn").into(),
-            turn,
-            turn / DOTS as u32,
-        );
+        let spec = LoopSpec {
+            period_ms: TURN_MS as u32,
+            shape: LoopShape::Spin,
+            redraw_ms: (TURN_MS / DOTS as u64) as u32,
+        };
+        let phase = ambient_phase(window, cx, (self.id.clone(), "turn").into(), spec).unwrap_or(0.0);
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let size = self.size.unwrap_or_else(|| px(metrics.control_height_sm));

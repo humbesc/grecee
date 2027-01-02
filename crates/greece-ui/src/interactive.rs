@@ -40,11 +40,12 @@ pub(crate) fn interactive(base: Div, interaction: Interaction) -> Stateful<Div> 
         focusable,
     } = interaction;
     let accessibility_id = id.to_string();
-    let mut element = base
-        .id(id)
-        .accessibility_id(accessibility_id)
-        .role(role)
-        .aria_label(label);
+    let mut element = base.id(id).accessibility_id(accessibility_id).aria_label(label);
+    // gpui asserts that `GenericContainer` has no effect (it is filtered out of
+    // the a11y tree), so it means "no role override" and is never set.
+    if role != Role::GenericContainer {
+        element = element.role(role);
+    }
 
     if let Some(handle) = &focus {
         element = element.track_focus(handle);

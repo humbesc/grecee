@@ -34,8 +34,8 @@ pub enum ControlState {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StateStyle {
     default: StyleRefinement,
-    hover: StyleRefinement,
-    pressed: StyleRefinement,
+    pub(crate) hover: StyleRefinement,
+    pub(crate) pressed: StyleRefinement,
     disabled: StyleRefinement,
 }
 
@@ -236,19 +236,54 @@ fn lerp_color(a: Hsla, b: Hsla, t: f32) -> Hsla {
     Rgba { r: mix(a.r, b.r), g: mix(a.g, b.g), b: mix(a.b, b.b), a: mix(a.a, b.a) }.into()
 }
 
-/// Like [`apply_state_style`], but hover is not gpui's instant `.hover()`: the
-/// default layer blends into the hover layer by `hover` (`0..=1`, from the
-/// animator), so the style is applied once. Pressed stays native `.active()`.
-pub fn apply_animated_state_style<E>(mut element: E, state: &StateStyle, disabled: bool, hover: f32) -> E
+/// Like [`apply_state_style`], but an animated layer is not gpui's instant
+/// `.hover()` / `.active()`: the default layer blends into the hover layer by
+/// `hover` (`0..=1`, from the animator) and then into the pressed layer by
+/// `press`, so the style is applied once. `None` keeps the native one for that layer.
+pub fn apply_animated_state_style<E>(
+    mut element: E,
+    state: &StateStyle,
+    disabled: bool,
+    hover: Option<f32>,
+    press: Option<f32>,
+) -> E
 where
     E: gpui::InteractiveElement + gpui::Styled + gpui::StatefulInteractiveElement,
 {
-    if disabled || state.hover.is_empty() {
+    if disabled || (hover.is_none() && press.is_none()) {
         return apply_state_style(element, state, disabled);
     }
-    let hovered = state.resolve(true, false, false);
-    element.style().refine(&StateStyle::blend(&state.default, &hovered, hover));
-    if !state.pressed.is_empty() {
+    // Resting layers (0 or 1) are refined as they are; only a moving one is
+    // blended, so a page of resting controls costs what the native path costs.
+    let resting = |t: Option<f32>| t.is_none_or(|t| t <= 0.0 || t >= 1.0);
+    let on = |t: Option<f32>| t.is_some_and(|t| t >= 1.0);
+    if resting(hover) && resting(press) {
+        let style = element.style();
+        style.refine(&state.default);
+        if on(hover) {
+            style.refine(&state.hover);
+        }
+        if on(press) {
+            style.refine(&state.pressed);
+        }
+    } else {
+        let mut layer = match hover {
+            Some(t) => StateStyle::blend(&state.default, &state.resolve(true, false, false), t),
+            None => state.default.clone(),
+        };
+        if let Some(t) = press {
+            layer = StateStyle::blend(&layer, &state.resolve(true, true, false), t);
+        }
+        element.style().refine(&layer);
+    }
+    if hover.is_none() && !state.hover.is_empty() {
+        let hovered = state.hover.clone();
+        element = element.hover(move |mut style| {
+            style.refine(&hovered);
+            style
+        });
+    }
+    if press.is_none() && !state.pressed.is_empty() {
         let pressed = state.pressed.clone();
         element = element.active(move |mut style| {
             style.refine(&pressed);

@@ -6,6 +6,7 @@ use gpui::{AnyElement, App, ClickEvent, Div, IntoElement, Stateful, Window, prel
 
 use super::control::{Control, ControlData};
 use super::frame::FrameData;
+use crate::blocks::motion::Transitions;
 use crate::components::Tooltip;
 use crate::msg::Msg;
 
@@ -16,6 +17,7 @@ pub type Callback<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 pub type ClickCallback = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// Data every Pressable carries.
+#[derive(Clone)]
 pub struct PressData {
     /// The control level.
     pub control: ControlData,
@@ -47,7 +49,8 @@ impl AsMut<FrameData> for PressData {
 
 impl PressData {
     /// A pressable on the given control data.
-    pub fn new(control: ControlData) -> Self {
+    pub fn new(mut control: ControlData) -> Self {
+        control.frame.transitions = Transitions::pressable();
         Self {
             control,
             on_click: None,
@@ -60,8 +63,9 @@ impl PressData {
     /// and the tooltip wrapper. Returns the element; the caller adds children
     /// before with `base`.
     ///
-    /// shortcut: no press-scale and no inert-without-handler rule (Card) yet,
-    /// both come with the motion phase.
+    /// shortcut: press animates the fill only, no press-scale yet (gpui has no
+    /// element transform; `PressScale` resizes), and no inert-without-handler
+    /// rule (Card). Add both when a component needs them.
     pub fn root(&mut self, base: Div, window: &mut Window, cx: &mut App) -> AnyElement {
         self.root_with(base, window, cx, |element, _| element)
     }

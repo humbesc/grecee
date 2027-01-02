@@ -6,7 +6,8 @@
 //!
 //! Layer: `control` (plan 7.3), level `Pressable`. Frosted buttons use the `glass` layer.
 //! States: default, hover, pressed, focus-visible, disabled, selected, toggled.
-//! There is no animated part, so nothing reads the motion preference.
+//! Hover and press fade through the Pressable level. The button is drawn as
+//! an island (`blocks::island`): a fade redraws the button, not its owner.
 //!
 //! Keyboard: Tab and Shift-Tab move focus to and from the button. Enter and
 //! Space activate it, because GPUI turns them into a click on a focused
@@ -30,7 +31,7 @@ pub use super::button_style::{ButtonShape, ButtonVariant};
 use super::button_style::{Flags, Look, clear, layer, resolve_style};
 use crate::Block;
 use crate::blocks::{
-    Border, Control, ControlData, Frame, Layer, PressData, Pressable, Radius, Size, Spacing,
+    island, Border, Control, ControlData, Frame, Layer, PressData, Pressable, Radius, Size, Spacing,
 };
 use crate::components::style::StateStyle;
 use crate::components::{Icon, IconSource, Tooltip};
@@ -64,7 +65,7 @@ fn widest<'a>(labels: impl IntoIterator<Item = &'a SharedString>) -> Option<&'a 
 }
 
 /// A button with a stable identity, accessible role, and theme-driven styling.
-#[derive(IntoElement, Block)]
+#[derive(IntoElement, Block, Clone)]
 #[block(level = Pressable)]
 pub struct Button {
     base: PressData,
@@ -447,8 +448,61 @@ impl Button {
     }
 }
 
+impl Clone for Content {
+    /// The element slots (`leading`, `beside`, `aside`) are not cloned: a button
+    /// that has one never takes the island path (see `Button::islandable`).
+    fn clone(&self) -> Self {
+        Self {
+            leading: None,
+            icon: self.icon.clone(),
+            label: self.label.clone(),
+            beside: None,
+            detail: self.detail.clone(),
+            aside: None,
+            trailing: self.trailing.clone(),
+        }
+    }
+}
+
+impl Button {
+    /// Whether the button can be its own cached view: it reacts to the pointer,
+    /// holds no caller element (those cannot be cloned into the island) and
+    /// keeps its natural size (a `Row` stretches). A still button gains too:
+    /// gpui's own hover style then redraws the island alone.
+    fn islandable(&self) -> bool {
+        self.content.leading.is_none()
+            && self.content.beside.is_none()
+            && self.content.aside.is_none()
+            && self.shape != ButtonShape::Row
+            && !self.base.control.disabled
+    }
+}
+
 impl RenderOnce for Button {
-    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if !self.islandable() {
+            return self.build(window, cx);
+        }
+        // A fade frame re-renders this island, not the view that owns the button.
+        let id = self.base.control.id.clone();
+        let button = std::rc::Rc::new(self);
+        island(&id, std::rc::Rc::new(move |_, _| Inline(button.as_ref().clone()).into_any_element()), window, cx)
+    }
+}
+
+/// A button drawn inline, lazily, so it renders in the island's theme.
+#[derive(IntoElement)]
+struct Inline(Button);
+
+impl RenderOnce for Inline {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.0.build(window, cx)
+    }
+}
+
+impl Button {
+    /// The button element itself.
+    fn build(mut self, window: &mut Window, cx: &mut App) -> AnyElement {
         // Before `fill_content` takes the label out of `self.content`.
         self.base.control.name = self.accessible_name();
         let (root, ring) = {

@@ -3,6 +3,7 @@
 mod card;
 mod container;
 mod info_card;
+mod layout_spring;
 mod nav_bar;
 mod nav_group;
 mod option_card;
@@ -26,4 +27,4 @@ pub use option_card::{OptionCard, OptionCardGroup};
 pub use page_dots::PageDots;
 pub use panel::{PanelSide, SidePanel};
 pub use separator::{Separator, separator};
-pub use tabs::{Tab, TabBar, TabStyle, Tabs};
+pub use tabs::{Tab, TabBar, TabKey, TabStyle, Tabs};

@@ -1,7 +1,6 @@
 //! Motion block `animator`: one keyed entity per component that owns one
 //! clock and one [`Channel`] per intent in use (design 6.4).
 
-use std::time::Instant;
 
 use gpui::{App, Entity, Window};
 
@@ -20,6 +19,9 @@ const INTENTS: [Intent; 8] = [
     Intent::Content,
     Intent::Ambient,
 ];
+
+/// One 60 Hz frame, in seconds.
+const START_STEP: f32 = 1.0 / 60.0;
 
 fn index(intent: Intent) -> usize {
     INTENTS.iter().position(|i| *i == intent).unwrap_or(0)
@@ -53,29 +55,29 @@ impl Animator {
             return None;
         }
         let settings = MotionSettings::from_app(cx);
-        let motions: Vec<_> = transitions
-            .iter()
-            .filter_map(|t| {
-                let motion = transitions.resolve(t.intent, &cx.theme().motion, &settings)?;
-                let clamp = !t.props.iter().any(|p| p.may_overshoot());
-                Some((t.intent, motion, clamp))
-            })
-            .collect();
-        if motions.is_empty() {
+        let theme = &cx.theme().motion;
+        // One pass, no allocation: resting controls pay this on every render.
+        if !transitions.iter().any(|t| transitions.resolve(t.intent, theme, &settings).is_some()) {
             return None;
         }
         let entity = scope.slot(Slot::Motion, window, cx, |_, _| Animator::new());
+        let theme = cx.theme().motion.clone();
         entity.update(cx, |a, _| {
-            for (intent, motion, clamp) in motions {
-                let slot = &mut a.channels[index(intent)];
+            for t in transitions.iter() {
+                let Some(motion) = transitions.resolve(t.intent, &theme, &settings) else { continue };
+                let slot = &mut a.channels[index(t.intent)];
                 match slot {
                     Some(ch) if ch.motion() == motion => {}
                     Some(ch) => {
+                        let clamp = !t.props.iter().any(|p| p.may_overshoot());
                         let mut next = Channel::new(motion, ch.value(), clamp);
                         next.set_target(ch.target());
                         *ch = next;
                     }
-                    None => *slot = Some(Channel::new(motion, rest(intent), clamp)),
+                    None => {
+                        let clamp = !t.props.iter().any(|p| p.may_overshoot());
+                        *slot = Some(Channel::new(motion, rest(t.intent), clamp));
+                    }
                 }
             }
         });
@@ -93,7 +95,10 @@ impl Animator {
     /// frame while one still moves. Returns whether anything moves. Call in render.
     pub fn tick(&mut self, window: &mut Window, cx: &App) -> bool {
         let settings = MotionSettings::from_app(cx);
-        let dt = self.clock.tick(Instant::now());
+        // A fade that starts from rest takes one nominal frame now, so its first
+        // frame already moves (a zero step would cost a whole frame for nothing).
+        let dt = self.clock.tick(cx.background_executor().now());
+        let dt = if dt > 0.0 { dt } else { START_STEP };
         let mut moving = false;
         for ch in self.channels.iter_mut().flatten() {
             ch.advance(dt, &settings);

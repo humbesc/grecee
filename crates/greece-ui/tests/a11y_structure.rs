@@ -27,7 +27,7 @@ impl Render for Host {
                     .tab(Tab::new("b", Msg::literal("Albums")))
                     .tab(Tab::new("c", Msg::literal("Locked")).disabled(true))
                     .selected(1)
-                    .content("Body"),
+                    .content(|_, _, _| "Body".into_any_element()),
             )
             .child(TabBar::new("bar").tab(Tab::new("x", Msg::literal("Only"))))
             .child(PageDots::new("dots", 3, 1))
