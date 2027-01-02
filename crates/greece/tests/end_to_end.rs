@@ -154,10 +154,10 @@ fn draw(visual: &mut VisualTestContext) {
     visual.run_until_parked();
 }
 
-/// Draws until the nav width spring rests. The spring reads the wall clock, so real time must pass.
+/// Draws until the nav width spring rests. The spring reads gpui's clock, so advance it.
 fn settle(visual: &mut VisualTestContext) {
     for _ in 0..150 {
-        std::thread::sleep(std::time::Duration::from_millis(30));
+        visual.advance_clock(std::time::Duration::from_millis(30));
         draw(visual);
     }
 }

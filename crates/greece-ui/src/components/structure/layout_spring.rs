@@ -34,6 +34,8 @@ pub(super) fn width(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<f32> {
+    // gpui's clock: the virtual one in tests, so `advance_clock` moves the spring.
+    let now = cx.background_executor().now();
     let theme = cx.theme().motion.clone();
     let settings = MotionSettings::from_app(cx);
     let mut transitions = Transitions::none();
@@ -63,7 +65,6 @@ pub(super) fn width(
             s.last = None;
             return None;
         }
-        let now = Instant::now();
         let dt = s.last.map_or(FIRST_STEP, |t| (now - t).as_secs_f32().min(MAX_STEP));
         s.last = Some(now);
         let value = s.smooth.follow_in(window, dt).max(0.0);

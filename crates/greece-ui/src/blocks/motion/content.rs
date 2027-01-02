@@ -7,8 +7,6 @@
 //! a theme that is off, or `Content` set to `Off`, a swap lands at once and
 //! only the current panel is built.
 
-use std::time::Instant;
-
 use gpui::prelude::*;
 use gpui::{AnyElement, App, ElementId, SharedString, Window, div, px};
 
@@ -87,6 +85,8 @@ impl ContentSwitch {
             channel: Channel::new(motion, 1.0, true),
             clock: FrameClock::new(),
         });
+        // gpui's clock: the virtual one in tests, so `advance_clock` moves the swap.
+        let now = cx.background_executor().now();
         let (prev, amount) = state.update(cx, |s, _| {
             if s.shown != key {
                 if on {
@@ -103,7 +103,7 @@ impl ContentSwitch {
                 s.prev = None;
             }
             if s.prev.is_some() {
-                let dt = s.clock.tick(Instant::now());
+                let dt = s.clock.tick(now);
                 s.channel.advance(dt, &settings);
                 if s.channel.resting() {
                     s.prev = None;

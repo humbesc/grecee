@@ -62,11 +62,9 @@ fn swap_builds_both_panels_then_one() {
     builds.set(0);
     choose_b(&view, &mut cx);
     assert_eq!(builds.get(), 2, "incoming and outgoing panel during the swap");
-    // ContentSwitch reads the wall clock (`Instant`), so wait in real time, then render
-    // once to let the channel rest.
     // Each frame moves the channel by at most 0.1 s, so draw several frames.
     for _ in 0..20 {
-        std::thread::sleep(Duration::from_millis(100));
+        cx.executor().advance_clock(Duration::from_millis(100));
         draw(&mut cx);
     }
     builds.set(0);

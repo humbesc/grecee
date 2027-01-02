@@ -1,7 +1,6 @@
 //! Motion block `animator`: one keyed entity per component that owns one
 //! clock and one [`Channel`] per intent in use (design 6.4).
 
-use std::time::Instant;
 
 use gpui::{App, Entity, Window};
 
@@ -98,7 +97,7 @@ impl Animator {
         let settings = MotionSettings::from_app(cx);
         // A fade that starts from rest takes one nominal frame now, so its first
         // frame already moves (a zero step would cost a whole frame for nothing).
-        let dt = self.clock.tick(Instant::now());
+        let dt = self.clock.tick(cx.background_executor().now());
         let dt = if dt > 0.0 { dt } else { START_STEP };
         let mut moving = false;
         for ch in self.channels.iter_mut().flatten() {

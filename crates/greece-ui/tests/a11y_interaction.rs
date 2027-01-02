@@ -154,13 +154,15 @@ fn escape_closes_the_long_press_menu_and_it_opens_again() {
         assert_eq!(open_count(&mut vcx), 1, "menu should open");
         vcx.simulate_keystrokes("escape");
         // The menu fades out (design 6.6 Exit rule), so it stays in the tree until the exit
-        // channel rests. Motion reads the wall clock, which `advance_clock` does not move.
+        // channel rests. Motion reads gpui's clock, which `advance_clock` moves.
         let mut left = open_count(&mut vcx);
         for _ in 0..40 {
             if left == 0 {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            vcx.executor().advance_clock(std::time::Duration::from_millis(50));
+            vcx.update(|window, _| window.refresh());
+            vcx.run_until_parked();
             left = open_count(&mut vcx);
         }
         assert_eq!(left, 0, "escape should close");
