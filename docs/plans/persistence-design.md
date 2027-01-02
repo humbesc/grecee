@@ -659,6 +659,12 @@ pub fn remember<T: Serialize>(key: &UiKey, value: &T, cx: &mut App);       // no
 pub struct UiScope;   // guard: UiScope::enter(name) sets the thread-local, drop restores the previous one
 ```
 
+**Status (P4a/P4c):** `UiMemory::forget` is implemented. `UiStateHandle::forget` removes the
+fact from the map and notifies only when the key existed, so the next save drops it from
+`ui.json`. The free function `greece::ui::forget(&key, cx)` calls it and is a no-op when no memory
+is installed. Nothing else calls it yet: there is no `persistence::forget_ui` (the name used in
+8.4 for the theme key); apps call `greece::ui::forget` with the key.
+
 `recall` takes `&App` (M6b): the handle holds the `Entity<UiState>` and reads it with `cx`, so no
 `Rc<RefCell<..>>` outside the entity is needed. The trait is `'static` and not `Send`: it is only used
 on the main thread.
@@ -900,6 +906,11 @@ App::new("com.acme.inbox").storage("db", SqliteStorage::open()?)
 | Change | Who is affected |
 |---|---|
 | `StoreDef` gains `persist: Option<PersistDef>` (`CORE/store.rs:17-26`); all its fields are `pub` | Any struct-literal `StoreDef` (tests in `CORE/tests/store_system.rs`, and any app). Add `StoreDef::new(..)`/builder, keep fields, add the field with `None` in every literal. |
+
+**Status:** landed in P1a (`5faf216`). `StoreDef.persist` is `Option<PersistDef>`; the derived
+`Store::store_def()` sets it to `None`, and `App::persisted::<S>()` sets `PersistDef::of::<S>(..)`.
+`init_stores` runs `load` then `watch` right after the store factory. No `StoreDef::new(..)` was
+added: literals were updated with `persist: None`.
 | `ScreenReg` gains `name` (`CORE/screen.rs:82-98`, all fields `pub`) | Struct-literal `ScreenReg`s break. `ScreenReg::new(..)` keeps its signature and defaults the name from the route; `.name(..)` overrides. Unique names asserted at startup. |
 | `Io` created before stores; new `Io::spawn_silent` and a `spawn_blocking` helper | Bootstrap only. |
 | `App` gains fields (storage map, state dir, secrets) in the struct `bootstrap.rs:25-30` destructures | Internal. `App` builders: `persisted`, `storage`, `state_dir`, `secrets`. |
@@ -948,6 +959,26 @@ Rules that fix the review's overlaps:
 | **P4c UiState** | P1 and P4a | new `CORE/persistence/ui_state.rs`, `CORE/persistence/theme_sync.rs`, `CORE/persistence/window_sync.rs` | `UiState` store and handle, theme observers and restore order (8.4), window bounds (D18) | `ui.json` round trip; `ui.json` damaged gives `ui.json.bad`; saved theme beats `App::theme`; `set_theme` called directly is saved; restore not written back; bounds off-screen fall back to centered |
 | **P5 Shell facts + ids** | P1 and P4a | `CORE/shell/kit/modules/{resize,sides/mod,nav,content}.rs`, `CORE/screen.rs`, `CORE/app/screen_host.rs`, `greece-macros/src/screen.rs`, `CORE/routing.rs` (name only, if needed) | Region size, open, hidden_by_drag, nav folded labels, per-screen content scroll id, `ScreenReg.name` (unique check is P1's bootstrap), `UiScope::enter` around each screen render, `module_path!()` in names | `CORE/shell/tests.rs`: restored size is clamped; saved open state wins over the default; switching screens gives separate scroll offsets; a transition renders each screen with its own scope; `ShellId` with `/` is escaped |
 | **P6 Gallery and docs** | P3 merged (can start against the facade) | `greece-gallery/src/**`, `docs/plans/persistence-design.md` status notes, `docs/plans/blocks-and-motion-design.md` (rule 3, line 662) | demo of a persisted store, clear-state button, demos isolated from `ui.json` | gallery build |
+
+**Status (commit ids from `git log unestable-dev`):**
+
+| Phase | State | Commits |
+|---|---|---|
+| P0 Freeze | done | `0fc75da` (owner's draft, as written) |
+| P1 Engine | landed | `5faf216` (P1a: `Persist` freeze, `valid_key`, secret types, module split, `PersistDef` as fn pointers, gpui-clock debounce), `73349e9` (P1b: shared spawn, `last_error`, unavailable-storage warning, engine tests); merges `b442f43`, `b3b98cf` |
+| P2 Derive | landed | `a688c92` (hygiene, spans, Display of migrate errors, trybuild), `c9da470` (key const assert, secret codegen, trybuild cases, derive tests) |
+| P3 Secrets + facade | landed | `b0218e8` (`KeyringSecrets`, `SecretChannel`, `App::secrets`, facade re-exports, 7.2 rewritten); merge `682d3a1` |
+| P4a UI seam | landed | `2b33547` (`UiScope`, `ActiveScreen`, scoped keys, `FakeMemory`) |
+| P4b Components | landed | `276b8aa` (scroll offset and tab choice through `UiMemory`, appearance serde, `from_globals`); merge `0bfd391` |
+| P4c UiState | landed | `b35485d` (window bounds sync, `ui_state` tests), `d8d93cc` (theme sync: restore, then observe); merges `d1aea21`, `6cc2329` |
+| P5 Shell facts + ids | landed | `3d485c1` (screen names, screen scope, shell facts), `37b2a31` (`ScreenScope` moved to `screen.rs`, shell fact tests); merge `06a7a1e` |
+| P6 Gallery and docs | this change | gallery `PersistedStore` demo (`GalleryPrefs`, key `gallery-prefs`) with a "Clear saved state" button; these notes |
+
+Known gaps after P6: the nav folded state is not fed to the bar yet (request `nav` in
+`/tmp/greece-reports/requests.md`); demos are **not** isolated from `ui.json` (the gallery
+writes its tab and scroll facts to the default state directory like any app; a per-demo
+`UiMemory` would need a core hook); the unique `ScreenReg.name` assert is not in bootstrap yet;
+tests for these phases run at the promotion gate, not per change.
 
 Ordering: P0 -> (P1, P2, P4a, P3 step 1) in parallel -> (P3 rest, P4c, P5) after P1 and P4a -> P4b
 after P4a and the blocks refactor -> P6 after P3. Longest chain: P0 -> P1 -> P4c/P5 -> P6.
