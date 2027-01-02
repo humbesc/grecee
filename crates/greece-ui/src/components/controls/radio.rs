@@ -32,7 +32,7 @@ use gpui::{
 
 use super::toggle::Toggle;
 use crate::Block;
-use crate::blocks::behavior::TabStop as RovingStop;
+use crate::blocks::behavior::RovingStop;
 use crate::blocks::levels::TabStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;

@@ -29,7 +29,7 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{App, ClickEvent, FocusHandle, Hsla, Role, StyleRefinement, Window, div, px, transparent_black};
 
-use crate::blocks::behavior::TabStop;
+use crate::blocks::behavior::RovingStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
 
@@ -289,7 +289,7 @@ impl RenderOnce for NavBar {
             (0..len)
                 .filter_map(|p| state.read(cx).handle(p).cloned())
                 .enumerate()
-                .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == TabStop::Own))
+                .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == RovingStop::Own))
                 .collect(),
         );
         let mut next = 0;

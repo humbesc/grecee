@@ -4,15 +4,12 @@
 //! `aria_selected`. Things that are only sometimes chosen (Tab, Table row)
 //! embed [`ChosenMark`] instead and stay `Pressable` or `Row`.
 
-use gpui::prelude::*;
-use gpui::{AnyElement, App, Div, Role, Stateful, StatefulInteractiveElement, Toggled, Window};
+use gpui::{AnyElement, App, Div, Role, StatefulInteractiveElement, Toggled, Window};
 
 use super::control::ControlData;
 use super::frame::FrameData;
 use super::pressable::{Callback, PressData, Pressable};
 use crate::blocks::motion::Transitions;
-use crate::components::Tooltip;
-use crate::msg::Msg;
 
 /// The one chosen state (D3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
