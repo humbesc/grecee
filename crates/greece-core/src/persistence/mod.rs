@@ -198,10 +198,17 @@ impl FileStorage {
         }
     }
 
+    /// A storage with no directory: every operation fails with `Unavailable`.
+    pub fn unavailable() -> Self {
+        Self { dir: None }
+    }
+
     pub fn for_bundle(bundle_id: &str) -> Self {
-        Self {
-            dir: dirs::data_dir().map(|dir| Arc::new(dir.join(bundle_id))),
+        let dir = dirs::data_dir().map(|dir| Arc::new(dir.join(bundle_id)));
+        if dir.is_none() {
+            log::warn!("greece: no application data directory; persistence is off");
         }
+        Self { dir }
     }
 
     fn path(&self, key: &StoreKey) -> Result<PathBuf, StorageError> {
@@ -474,9 +481,12 @@ fn write_in_background<S: Persist>(cx: &mut App) {
             })
         },
         cx,
-        move |result, _cx| {
+        move |result, cx| {
             if let Err(error) = result {
                 log::error!("greece: failed to save store `{}`: {error:?}", S::KEY);
+                if let Some(persistence) = cx.try_global::<Persistence>() {
+                    persistence.set_last_error(Some(format!("{}: {error}", S::KEY)));
+                }
             }
         },
     )
@@ -538,6 +548,7 @@ pub(crate) struct Persistence {
     read_only: Arc<Mutex<HashSet<String>>>,
     writers: Arc<Mutex<HashMap<String, Arc<Writer>>>>,
     baselines: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    last_error: Arc<Mutex<Option<String>>>,
 }
 
 impl Global for Persistence {}
@@ -602,6 +613,7 @@ impl Persistence {
             read_only: self.read_only.clone(),
             writers: self.writers.clone(),
             baselines: self.baselines.clone(),
+            last_error: self.last_error.clone(),
         }
     }
 
@@ -617,6 +629,13 @@ impl Persistence {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(switcher);
     }
+    fn set_last_error(&self, error: Option<String>) {
+        *self
+            .last_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = error;
+    }
+
     fn storage(&self, name: &str) -> Arc<dyn Storage> {
         self.storages
             .get(name)
@@ -715,6 +734,7 @@ pub fn init(
         read_only: Arc::new(Mutex::new(HashSet::new())),
         writers: Arc::new(Mutex::new(HashMap::new())),
         baselines: Arc::new(Mutex::new(HashMap::new())),
+        last_error: Arc::new(Mutex::new(None)),
     });
 }
 
@@ -927,6 +947,17 @@ pub fn reset<S: Persist>(cx: &mut App) -> Result<(), StorageError> {
     Ok(())
 }
 
+/// The most recent background or flush write error, if any.
+pub fn last_error(cx: &App) -> Option<String> {
+    cx.try_global::<Persistence>().and_then(|persistence| {
+        persistence
+            .last_error
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    })
+}
+
 pub fn save_all(cx: &mut App) {
     let savers = cx
         .try_global::<Persistence>()
@@ -942,6 +973,9 @@ pub fn save_all(cx: &mut App) {
         if let Err(error) = saver(cx) {
             if !matches!(error, StorageError::NoUser | StorageError::NewerFile) {
                 log::error!("greece: failed to save persistent state: {:?}", error);
+                if let Some(persistence) = cx.try_global::<Persistence>() {
+                    persistence.set_last_error(Some(error.to_string()));
+                }
             }
         }
     }
