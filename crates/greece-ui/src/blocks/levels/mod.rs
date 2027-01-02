@@ -7,6 +7,7 @@ mod chosen;
 mod row;
 mod field_box;
 mod overlay;
+mod island;
 
 #[allow(unused_imports)]
 pub use frame::*;
@@ -24,3 +25,5 @@ pub use row::*;
 pub use field_box::*;
 #[allow(unused_imports)]
 pub use overlay::*;
+#[allow(unused_imports)]
+pub use island::*;

@@ -17,6 +17,7 @@ pub type Callback<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
 pub type ClickCallback = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// Data every Pressable carries.
+#[derive(Clone)]
 pub struct PressData {
     /// The control level.
     pub control: ControlData,
