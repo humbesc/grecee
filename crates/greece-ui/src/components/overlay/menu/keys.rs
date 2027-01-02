@@ -67,7 +67,9 @@ impl KeyCtx {
                     self.pick(ix, window, cx);
                 }
             }
-            "left" | "right" | "escape" if open_sub.is_some() => {
+            "escape" | "left" | "right"
+                if open_sub.is_some() && (key == "escape" || side.is_some()) =>
+            {
                 self.state.update(cx, |s, cx| {
                     s.open_sub = None;
                     cx.notify();

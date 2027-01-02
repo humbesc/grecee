@@ -96,6 +96,7 @@ impl Switch {
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let position = state_amount(self.toggle.id(), self.on, window, cx).clamp(0.0, 1.0);
+        let thumb_selector = format!("{}-thumb", self.toggle.id());
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let track_height = px(metrics.control_height_sm);
@@ -130,6 +131,7 @@ impl RenderOnce for Switch {
                 let thumb_offset = px(metrics.border_width);
                 track.child(
                     div()
+                        .debug_selector(move || thumb_selector)
                         .size(thumb_size)
                         .mt(px(metrics.spacing_0))
                         .ml(px(thumb_left(
