@@ -35,8 +35,16 @@ fn host(app: &mut TestAppContext, reduce: bool) -> (Entity<Host>, VisualTestCont
     let b = builds.clone();
     let (view, mut cx) = app.add_window_view(move |_, _| Host { selected: 0, builds: b });
     cx.update(|_, cx| set_reduce_motion(cx, reduce));
-    cx.run_until_parked();
+    draw(&mut cx);
     (view, cx, builds)
+}
+
+/// Draws one frame; `run_until_parked` alone renders nothing in a test window.
+fn draw(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
 }
 
 fn choose_b(view: &Entity<Host>, cx: &mut VisualTestContext) {
@@ -44,7 +52,7 @@ fn choose_b(view: &Entity<Host>, cx: &mut VisualTestContext) {
         h.selected = 1;
         cx.notify();
     });
-    cx.run_until_parked();
+    draw(cx);
 }
 
 #[test]
@@ -56,12 +64,13 @@ fn swap_builds_both_panels_then_one() {
     assert_eq!(builds.get(), 2, "incoming and outgoing panel during the swap");
     // ContentSwitch reads the wall clock (`Instant`), so wait in real time, then render
     // once to let the channel rest.
-    std::thread::sleep(Duration::from_millis(1500));
-    view.update(&mut cx, |_, cx| cx.notify());
-    cx.run_until_parked();
+    // Each frame moves the channel by at most 0.1 s, so draw several frames.
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(100));
+        draw(&mut cx);
+    }
     builds.set(0);
-    view.update(&mut cx, |_, cx| cx.notify());
-    cx.run_until_parked();
+    draw(&mut cx);
     assert_eq!(builds.get(), 1, "one panel once the swap rests");
 }
 

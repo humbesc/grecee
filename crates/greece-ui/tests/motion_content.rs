@@ -128,7 +128,8 @@ fn swap_builds(reduce: bool) -> (u32, u32) {
     let during = built.get();
     // Let the channel finish (each frame needs a draw).
     for _ in 0..40 {
-        vcx.executor().advance_clock(Duration::from_millis(50));
+        // ContentSwitch reads the wall clock (`Instant`), which advance_clock does not move.
+        std::thread::sleep(Duration::from_millis(50));
         vcx.update(|window, _| window.refresh());
         draw(&mut vcx);
     }
