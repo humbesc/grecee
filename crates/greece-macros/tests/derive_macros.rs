@@ -177,6 +177,7 @@ pub mod screen {
     use crate::shell::ShellId;
 
     pub struct ScreenReg {
+        pub name: &'static str,
         pub key: RouteKey,
         pub shell: ShellId,
         pub factory: Box<dyn Fn(&mut App) -> AnyView>,
@@ -197,6 +198,7 @@ pub mod store {
         pub deps: Vec<TypeId>,
         pub factory: Box<dyn Fn(&mut App)>,
         pub on_session_end: Option<Box<dyn Fn(&mut App)>>,
+        pub persist: Option<()>,
     }
 
     pub trait Store: Sized + 'static {
@@ -226,6 +228,7 @@ pub mod store {
                 } else {
                     None
                 },
+                persist: None,
             }
         }
     }

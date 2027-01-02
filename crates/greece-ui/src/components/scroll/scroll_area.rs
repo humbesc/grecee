@@ -4,6 +4,12 @@
 //! input rules (wheel notch, keyboard) around one [`ScrollHandle`]. Layer:
 //! `page` or `surface`, whichever it is placed on. It paints nothing itself.
 //!
+//! Saved offset: an area with a fixed name as id and no caller handle
+//! ([`ScrollArea::handle`]) saves its offset through `UiMemory` when the user
+//! scrolls (wheel, keys, scrollbar) and restores it next run, waiting for
+//! content that arrives late. A clamp, a restore or a code move never writes.
+//! With a caller handle or an id that is not a fixed name, nothing is saved.
+//!
 //! Give the area a size with the usual style methods (`h(px(..))`, `size_full()`).
 //!
 //! ```ignore
@@ -20,13 +26,14 @@
 //! page moves glide through [`SmoothScroll`] when one is given, and jump
 //! otherwise, and always jump when motion is reduced.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Axis, Div, ElementId, FocusHandle, KeyDownEvent, Pixels, Point, Refineable,
-    Role, ScrollEvent, ScrollHandle, StyleRefinement, Window, div, px,
+    AnyElement, App, Axis, Div, ElementId, FocusHandle, KeyDownEvent, MouseButton, Pixels, Point,
+    Refineable, Role, ScrollEvent, ScrollHandle, StyleRefinement, Window, div, px,
 };
 
 use super::notch::WheelNotch;
@@ -41,6 +48,7 @@ use crate::blocks::visual::Layer;
 use crate::interactive::{Interaction, interactive};
 use crate::msg::Msg;
 use crate::theme::ThemeContextExt as _;
+use crate::ui_memory::{UiKey, recall, remember};
 
 /// A region that scrolls its children.
 #[derive(IntoElement)]
@@ -237,13 +245,7 @@ fn takes_wheel(
     horizontal: bool,
 ) -> bool {
     let zero = Pixels::ZERO;
-    let sideways = if vertical {
-        dx
-    } else if dx != zero {
-        dx
-    } else {
-        dy
-    };
+    let sideways = if vertical || dx != zero { dx } else { dy };
     (vertical && dy != zero && max.y > zero) || (horizontal && sideways != zero && max.x > zero)
 }
 
@@ -324,6 +326,111 @@ fn content_box(vertical: bool, horizontal: bool, pad_for_bar: bool, hit: f32) ->
     content
 }
 
+/// How long the content size must hold still before a saved offset that does
+/// not fit is given up (applied clamped, and not written).
+const RESTORE_PATIENCE: Duration = Duration::from_secs(1);
+
+/// What an area that saves its offset keeps between frames.
+struct ScrollMemory {
+    key: UiKey,
+    /// Distances scrolled from the start, recalled and not applied yet.
+    pending: Option<Point<f32>>,
+    /// The offset at the end of the last frame.
+    seen: Point<Pixels>,
+    /// Set by wheel, key and press handlers; cleared by the first frame with no move.
+    user: Rc<Cell<bool>>,
+    /// The content's largest offset and since when it has not changed.
+    steady: Option<(Point<Pixels>, Instant)>,
+}
+
+/// A saved offset is two finite, non-negative distances.
+fn valid_offset(saved: [f32; 2]) -> Option<Point<f32>> {
+    saved
+        .iter()
+        .all(|d| d.is_finite() && *d >= 0.0)
+        .then(|| gpui::point(saved[0], saved[1]))
+}
+
+/// The memory of an area that saves, or `None` when it must not: the caller
+/// owns the handle, or the id is not a fixed name.
+fn scroll_memory(
+    id: &ElementId,
+    own_handle: bool,
+    handle: &ScrollHandle,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Rc<RefCell<ScrollMemory>>> {
+    let ElementId::Name(name) = id else { return None };
+    if !own_handle {
+        return None;
+    }
+    let slot = Scope::new(id).slot(Slot::Part("memory"), window, cx, |_, cx| {
+        let key = UiKey::scoped("scroll", name);
+        Rc::new(RefCell::new(ScrollMemory {
+            pending: recall::<[f32; 2]>(&key, cx).and_then(valid_offset),
+            key,
+            seen: handle.offset(),
+            user: Rc::new(Cell::new(false)),
+            steady: None,
+        }))
+    });
+    Some(slot.read(cx).clone())
+}
+
+/// Once per frame: write a move the user made, then try to apply the saved
+/// offset. Nothing else writes.
+fn sync_memory(
+    memory: &RefCell<ScrollMemory>,
+    handle: &ScrollHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mut m = memory.borrow_mut();
+    let now = handle.offset();
+    if now == m.seen {
+        m.user.set(false);
+    } else {
+        m.seen = now;
+        if m.user.get() || cx.has_active_drag() {
+            m.pending = None;
+            remember(&m.key, &[-now.x.as_f32(), -now.y.as_f32()], cx);
+        }
+    }
+    if let Some(target) = m.pending {
+        restore(&mut m, target, handle, window);
+    }
+}
+
+/// Moves to `target` when the content is long enough, else waits for it.
+fn restore(m: &mut ScrollMemory, target: Point<f32>, handle: &ScrollHandle, window: &mut Window) {
+    let max = handle.max_offset();
+    let fits = max.x.as_f32() >= target.x && max.y.as_f32() >= target.y;
+    let steady = m.steady.filter(|(was, _)| *was == max);
+    let given_up = steady.is_some_and(|(_, since)| since.elapsed() >= RESTORE_PATIENCE);
+    if fits || given_up {
+        jump(
+            handle,
+            gpui::point(target.x.min(max.x.as_f32()), target.y.min(max.y.as_f32())),
+        );
+        m.seen = handle.offset();
+        m.pending = None;
+        m.steady = None;
+    } else {
+        m.steady = Some(steady.unwrap_or((max, Instant::now())));
+        window.request_animation_frame();
+    }
+}
+
+/// Marks wheel and key events as the user's. Called before and after the handlers
+/// that stop them, so it runs whichever order GPUI dispatches in.
+fn watch_user<E: gpui::InteractiveElement>(element: E, user: &Option<Rc<Cell<bool>>>) -> E {
+    let Some(user) = user else { return element };
+    let (wheel, key) = (user.clone(), user.clone());
+    element
+        .on_scroll(move |_: &ScrollEvent, _, _| wheel.set(true))
+        .on_key_down(move |_: &KeyDownEvent, _, _| key.set(true))
+}
+
 impl RenderOnce for ScrollArea {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let Self {
@@ -341,9 +448,12 @@ impl RenderOnce for ScrollArea {
             style,
             children,
         } = self;
-        let handle = handle.unwrap_or_else(|| {
-            keyed_handle(&id, window, cx)
-        });
+        let own_handle = handle.is_none();
+        let handle = handle.unwrap_or_else(|| keyed_handle(&id, window, cx));
+        let memory = scroll_memory(&id, own_handle, &handle, window, cx);
+        if let Some(memory) = &memory {
+            sync_memory(memory, &handle, window, cx);
+        }
         let scope = Scope::new(&id);
         let v_state =
             scope.slot(Slot::Part("v-state"), window, cx, |_, _| ScrollbarState::new());
@@ -372,6 +482,8 @@ impl RenderOnce for ScrollArea {
             .read(cx)
             .clone();
         last_offset.set(handle.offset());
+        let user = memory.as_ref().map(|m| m.borrow().user.clone());
+        viewport = watch_user(viewport, &user);
         viewport = viewport.on_scroll(consume_wheel(
             handle.clone(),
             last_offset,
@@ -386,10 +498,13 @@ impl RenderOnce for ScrollArea {
                 horizontal,
             ));
         }
+        viewport = watch_user(viewport, &user);
 
         let mut content = content_box(vertical, horizontal, pad_for_bar, hit);
         if let Some(notch) = notch {
+            content = watch_user(content, &user);
             content = content.on_scroll(wheel_handler(notch, handle.clone(), vertical, horizontal));
+            content = watch_user(content, &user);
         }
 
         let hover_v = v_state.clone();
@@ -405,7 +520,10 @@ impl RenderOnce for ScrollArea {
             hover_v.update(cx, |s, cx| s.set_hovered(hovered, cx));
             hover_h.update(cx, |s, cx| s.set_hovered(hovered, cx));
         }));
-        let root = control.wire(base, window, cx);
+        let mut root = control.wire(base, window, cx);
+        if let Some(user) = user {
+            root = root.on_mouse_down(MouseButton::Left, move |_, _, _| user.set(true));
+        }
         let root = root.child(viewport.child(content.children(children)));
         let both = vertical && horizontal;
         let bars = [

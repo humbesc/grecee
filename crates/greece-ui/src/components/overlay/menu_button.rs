@@ -18,7 +18,8 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, Window};
 use greece_macros::Block;
 
-use super::{Dropdown, Placement};
+use super::Dropdown;
+use crate::blocks::behavior::Placement;
 use crate::blocks::Control as _;
 use crate::msg::Msg;
 

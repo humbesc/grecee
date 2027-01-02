@@ -3,7 +3,7 @@
 use crate::app::TitleBarContent;
 use crate::bar::BarContent;
 use crate::layout::LayoutContext;
-use crate::motion::{MotionSettings, request_frame_if_needed};
+use crate::motion::{MotionContextExt as _, request_frame_if_needed};
 use crate::room::{AppWidth, Breakpoints, Room};
 use crate::shell::{
     Footing, RegionOverrides, Shell, ShellCapabilities, ShellChrome, ShellContent, ShellFooting,
@@ -49,7 +49,8 @@ pub struct ShellHost<L: ShellLayout = SpecLayout> {
 
 impl<L: ShellLayout> ShellHost<L> {
     /// Creates a host for `modules`, arranged by `layout`.
-    pub fn from_parts(id: ShellId, modules: Modules, layout: L) -> Self {
+    pub fn from_parts(id: ShellId, mut modules: Modules, layout: L) -> Self {
+        modules.resize.set_shell(id.clone());
         Self {
             id,
             layout,
@@ -136,7 +137,7 @@ impl<L: ShellLayout> Render for ShellHost<L> {
         self.last_tick = Some(now);
         let env = Env {
             dt,
-            motion: MotionSettings::from_app(cx),
+            motion: cx.motion_settings(),
             ..self.env(viewport, self.room)
         };
         self.modules.advance(&env, cx);

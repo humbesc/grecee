@@ -6,6 +6,7 @@
 //! and a note naming the keys that work. The library strings live in
 //! `select.ftl`, which the shared i18n does not embed yet (see the report).
 
+use crate::state::keyed_state;
 use greece::blocks::Control as _;
 use greece::gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
 use greece::{Dropdown, MenuButton, Msg, OptionCard, OptionCardGroup, Room, ThemeContextExt as _};
@@ -49,7 +50,7 @@ fn held(
     key: &'static str,
     start: Option<usize>,
 ) -> (Entity<Option<usize>>, Option<usize>) {
-    let state = window.use_keyed_state(key, cx, move |_, _| start);
+    let state = keyed_state(window, key, cx, move |_, _| start);
     let value = *state.read(cx);
     (state, value)
 }

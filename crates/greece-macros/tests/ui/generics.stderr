@@ -1,0 +1,5 @@
+error: #[derive(Persist)] does not support generic structs
+ --> tests/ui/generics.rs:4:9
+  |
+4 | struct S<T> { #[persist] v: T }
+  |         ^^^

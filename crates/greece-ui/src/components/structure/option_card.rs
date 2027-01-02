@@ -30,7 +30,7 @@ use gpui::{
 };
 
 use crate::Block;
-use crate::blocks::behavior::TabStop as RovingStop;
+use crate::blocks::behavior::RovingStop;
 use crate::blocks::levels::TabStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
@@ -40,9 +40,6 @@ use crate::theme::{Theme, ThemeContextExt as _};
 
 /// The mark shown on the selected card: a glyph, so it takes the text color.
 const CHECK_MARK: &str = "\u{2713}";
-
-/// Callback run when the card is picked.
-type OnSelect = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// A controlled, selectable card.
 #[derive(IntoElement, Block)]

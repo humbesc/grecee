@@ -1,0 +1,5 @@
+error: #[derive(Persist)] requires at least one #[persist] field
+ --> tests/ui/no_marked_field.rs:4:8
+  |
+4 | struct S { v: u8 }
+  |        ^

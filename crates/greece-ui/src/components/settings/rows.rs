@@ -89,7 +89,7 @@ impl Rows {
         let change = change.clone();
         ThemeChoice::ALL
             .iter()
-            .fold(TabBar::new(child(&id, "theme-tabs")), |bar, t| {
+            .fold(TabBar::new(child(id, "theme-tabs")), |bar, t| {
                 bar.tab(Tab::new(t.key(), t.key()))
             })
             .aria_label("greece-settings-theme")
@@ -122,7 +122,7 @@ impl Rows {
         };
         let slide = {
             let change = change.clone();
-            Slider::new(child(&id, "scale"), v.scale)
+            Slider::new(child(id, "scale"), v.scale)
                 .label("greece-settings-scale")
                 .range(MIN_SCALE, MAX_SCALE)
                 .step(SCALE_STEP)
@@ -143,7 +143,7 @@ impl Rows {
             .items_center()
             .gap(px(spacing))
             .child(
-                Button::bare(child(&id, "scale-down"))
+                Button::bare(child(id, "scale-down"))
                     .label(Msg::literal("\u{2212}"))
                     .aria_label(Msg::key("greece-settings-scale-down").resolve())
                     .disabled(v.scale <= MIN_SCALE)
@@ -151,7 +151,7 @@ impl Rows {
             )
             .child(div().flex_1().child(slide))
             .child(
-                Button::bare(child(&id, "scale-up"))
+                Button::bare(child(id, "scale-up"))
                     .label(Msg::literal("+"))
                     .aria_label(Msg::key("greece-settings-scale-up").resolve())
                     .disabled(v.scale >= MAX_SCALE)
@@ -213,7 +213,7 @@ impl Rows {
         let control = {
         let at = sizes.iter().position(|s| *s == v.row_size).unwrap_or(1);
         let change = change.clone();
-        TabBar::new(child(&id, "row-size-tabs"))
+        TabBar::new(child(id, "row-size-tabs"))
             .tab(Tab::new("compact", "greece-settings-row-compact"))
             .tab(Tab::new("regular", "greece-settings-row-regular"))
             .tab(Tab::new("spacious", "greece-settings-row-spacious"))
@@ -235,7 +235,7 @@ impl Rows {
         let change = &self.change;
         let control = {
         let change = change.clone();
-        Slider::new(child(&id, "opacity"), v.opacity)
+        Slider::new(child(id, "opacity"), v.opacity)
             .label("greece-settings-opacity")
             .range(MIN_OPACITY, 1.0)
             .step(0.05)
@@ -259,7 +259,7 @@ impl Rows {
         let change = &self.change;
         let control = {
         let change = change.clone();
-        Switch::new(child(&id, "blur"), v.blur)
+        Switch::new(child(id, "blur"), v.blur)
             .label("greece-settings-blur")
             .on_change(move |on, w, cx| {
                 if let Some(change) = &change {
@@ -277,7 +277,7 @@ impl Rows {
         let change = &self.change;
         let control = {
         let change = change.clone();
-        Switch::new(child(&id, "reduce-motion"), v.reduce_motion)
+        Switch::new(child(id, "reduce-motion"), v.reduce_motion)
             .label("greece-settings-reduce-motion")
             .on_change(move |on, w, cx| {
                 if let Some(change) = &change {
@@ -297,7 +297,7 @@ impl Rows {
         let control = {
         let at = paces.iter().position(|p| *p == v.motion_pace).unwrap_or(1);
         let change = change.clone();
-        TabBar::new(child(&id, "pace-tabs"))
+        TabBar::new(child(id, "pace-tabs"))
             .tab(Tab::new("slow", "greece-settings-motion-pace-slow"))
             .tab(Tab::new("default", "greece-settings-motion-pace-default"))
             .tab(Tab::new("fast", "greece-settings-motion-pace-fast"))

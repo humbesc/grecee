@@ -51,6 +51,7 @@ use gpui::{
 use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 /// Global marker preventing a second bootstrap in the same GPUI app.
 struct AppBootstrapped;
 
@@ -89,6 +90,9 @@ pub struct App {
     theme: Option<Box<dyn FnOnce(&mut GpuiApp)>>,
     ftl_dir: Option<PathBuf>,
     nav_bar: bool,
+    storages: HashMap<String, Arc<dyn crate::persistence::Storage>>,
+    state_dir: Option<PathBuf>,
+    secrets: Option<Arc<dyn crate::persistence::SecretStore>>,
 }
 
 impl App {
@@ -108,6 +112,9 @@ impl App {
             theme: None,
             ftl_dir: None,
             nav_bar: true,
+            storages: HashMap::new(),
+            state_dir: None,
+            secrets: None,
         }
     }
 
@@ -311,6 +318,39 @@ impl App {
     /// Registers a store.
     pub fn store<S: Store>(mut self) -> Self {
         self.stores.push(S::store_def());
+        self
+    }
+
+    /// Registers a store that is loaded and saved by the persistence engine.
+    pub fn persisted<S>(mut self) -> Self
+    where
+        S: Store + crate::persistence::Persist,
+    {
+        let mut def = S::store_def();
+        def.persist = Some(crate::persistence::PersistDef::of::<S>(S::STORAGE));
+        self.stores.push(def);
+        self
+    }
+
+    /// Registers a named persistence storage backend.
+    pub fn storage(
+        mut self,
+        name: impl Into<String>,
+        storage: impl crate::persistence::Storage,
+    ) -> Self {
+        self.storages.insert(name.into(), Arc::new(storage));
+        self
+    }
+
+    /// Replaces the secret store (default: the OS keyring when the `keyring` feature is on).
+    pub fn secrets(mut self, store: impl crate::persistence::SecretStore) -> Self {
+        self.secrets = Some(Arc::new(store));
+        self
+    }
+
+    /// Overrides the default file persistence directory.
+    pub fn state_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.state_dir = Some(dir.into());
         self
     }
 

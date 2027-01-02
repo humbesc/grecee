@@ -5,6 +5,7 @@
 //! narrow width, a live readout of what the caller holds, and a note naming
 //! the keys that work.
 
+use crate::state::keyed_state;
 use greece::gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
@@ -38,10 +39,10 @@ pub fn entries() -> Vec<Entry> {
 /// The last picked row of a demo, held across frames for the live readouts.
 type Picked = Entity<SharedString>;
 
-/// Gets the held pick for `key`. Call it in render only: `use_keyed_state`
+/// Gets the held pick for `key`. Call it in render only: keyed state
 /// panics inside an event handler, so handlers get the entity instead.
 fn held(window: &mut Window, cx: &mut App, key: &'static str) -> Picked {
-    window.use_keyed_state(key, cx, |_, _| SharedString::default())
+    keyed_state(window, key, cx, |_, _| SharedString::default())
 }
 
 fn readout(cx: &App, label: &'static str, value: &SharedString) -> AnyElement {
@@ -101,12 +102,10 @@ fn menu(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-overlays-state-long",
-            Menu::new("menu-long")
-                .close_on_outside_click(false)
-                .item(
-                    row("long", "gallery-overlays-menu-long", key)
-                        .shortcut(Msg::literal("Ctrl+Shift+Alt+L")),
-                ),
+            Menu::new("menu-long").close_on_outside_click(false).item(
+                row("long", "gallery-overlays-menu-long", key)
+                    .shortcut(Msg::literal("Ctrl+Shift+Alt+L")),
+            ),
         )
         .state(
             "gallery-overlays-state-short",
@@ -126,8 +125,7 @@ fn menu(window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn popover(window: &mut Window, cx: &mut App) -> AnyElement {
-    let group = window
-        .use_keyed_state("popovers-group", cx, |_, _| Popovers::new())
+    let group = keyed_state(window, "popovers-group", cx, |_, _| Popovers::new())
         .read(cx)
         .clone();
     let mut row = StateRow::new();

@@ -6,6 +6,7 @@
 //! single-select table, and an empty table. The table is not translucent, so
 //! there is no surface stage.
 
+use crate::state::keyed_state;
 use std::rc::Rc;
 
 use greece::gpui::{
@@ -60,7 +61,9 @@ impl Songs {
 
 fn title(n: usize) -> SharedString {
     if n % 7 == 6 {
-        Msg::key("gallery-data-long-title").arg("n", n as i64).resolve()
+        Msg::key("gallery-data-long-title")
+            .arg("n", n as i64)
+            .resolve()
     } else {
         format!("Song {n}").into()
     }
@@ -100,7 +103,7 @@ fn held<T: Clone + 'static>(
     key: &'static str,
     start: T,
 ) -> (Entity<T>, T) {
-    let state = window.use_keyed_state(key, cx, move |_, _| start);
+    let state = keyed_state(window, key, cx, move |_, _| start);
     let value = state.read(cx).clone();
     (state, value)
 }
@@ -129,20 +132,16 @@ fn columns(table: Table) -> Table {
 }
 
 fn table(window: &mut Window, cx: &mut App) -> AnyElement {
-    let state = window
-        .use_keyed_state("demo-table-state", cx, |_, cx| TableState::new(cx))
+    let state = keyed_state(window, "demo-table-state", cx, |_, cx| TableState::new(cx))
         .read(cx)
         .clone();
-    let narrow = window
-        .use_keyed_state("demo-table-narrow", cx, |_, cx| TableState::new(cx))
+    let narrow = keyed_state(window, "demo-table-narrow", cx, |_, cx| TableState::new(cx))
         .read(cx)
         .clone();
-    let single = window
-        .use_keyed_state("demo-table-single", cx, |_, cx| TableState::new(cx))
+    let single = keyed_state(window, "demo-table-single", cx, |_, cx| TableState::new(cx))
         .read(cx)
         .clone();
-    let empty = window
-        .use_keyed_state("demo-table-empty", cx, |_, cx| TableState::new(cx))
+    let empty = keyed_state(window, "demo-table-empty", cx, |_, cx| TableState::new(cx))
         .read(cx)
         .clone();
     let (sort_live, sort) = held(window, cx, "demo-table-sort", None::<SortState>);

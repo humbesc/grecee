@@ -67,7 +67,7 @@ fn place_at(
     if !bounds.contains(&position) || bounds.size.height <= px(0.0) {
         return None;
     }
-    let fraction = f32::from((position.y - bounds.origin.y) / bounds.size.height);
+    let fraction = (position.y - bounds.origin.y) / bounds.size.height;
     Some(drop_place(fraction, allow_into))
 }
 
@@ -231,6 +231,7 @@ impl<T: 'static> RenderOnce for Draggable<T> {
     }
 }
 
+type Accepts<T> = Rc<dyn Fn(&T) -> bool>;
 type DropFn<T> = Rc<dyn Fn(&T, DropPlace, &mut Window, &mut App)>;
 
 /// A region that accepts [`Draggable`]s of payload type `T` and shows a
@@ -239,7 +240,7 @@ type DropFn<T> = Rc<dyn Fn(&T, DropPlace, &mut Window, &mut App)>;
 pub struct DropTarget<T: 'static> {
     id: ElementId,
     allow_into: bool,
-    accepts: Option<Rc<dyn Fn(&T) -> bool>>,
+    accepts: Option<Accepts<T>>,
     on_drop: Option<DropFn<T>>,
     child: Option<AnyElement>,
 }

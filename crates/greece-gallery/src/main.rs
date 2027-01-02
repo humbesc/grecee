@@ -13,6 +13,7 @@ mod demos;
 mod frame;
 mod overview;
 mod route;
+mod state;
 
 use greece::ui::i18n::{EN_US_FTL, PSEUDO_LOCALE, pseudo_locale_source, register_ftl};
 use greece::{App, Theme};
@@ -60,6 +61,7 @@ fn main() {
     let app = App::new("dev.greece.gallery")
         .title("Greece gallery")
         .theme(|cx| Theme::dark().register(cx))
+        .persisted::<demos::settings::GalleryPrefs>()
         .initial(route::Route::Overview);
     route::register(app).run_with(gpui_platform::application().with_assets(assets::GalleryAssets));
 }

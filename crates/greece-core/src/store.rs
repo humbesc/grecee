@@ -23,6 +23,8 @@ pub struct StoreDef {
     pub factory: Box<dyn Fn(&mut App)>,
     /// Optional hook run when the application session ends.
     pub on_session_end: Option<Box<dyn Fn(&mut App)>>,
+    /// Optional persistence wiring installed by `App::persisted`.
+    pub persist: Option<crate::persistence::PersistDef>,
 }
 
 /// Generic global holding the registered entity for `S`.
@@ -83,6 +85,7 @@ pub trait Store: Sized + 'static {
             } else {
                 None
             },
+            persist: None,
         }
     }
 }
@@ -314,6 +317,14 @@ pub fn init_stores(cx: &mut App, stores: Vec<StoreDef>) -> SessionEndHooks {
     for index in order {
         if let Some(store) = slots[index].take() {
             (store.factory)(cx);
+            if let Some(persist) = store.persist {
+                persist.load(cx);
+                persist.watch(cx);
+                if let Some(persistence) = cx.try_global::<crate::persistence::Persistence>() {
+                    persistence.register_saver(persist.save);
+                    persistence.register_user_switcher(persist.switch_user);
+                }
+            }
             if let Some(hook) = store.on_session_end {
                 hooks.push(hook);
             }
@@ -398,6 +409,7 @@ mod tests {
             deps,
             factory: Box::new(|_| {}),
             on_session_end: None,
+            persist: None,
         }
     }
 

@@ -33,7 +33,7 @@ use gpui::{
     AnyElement, App, ElementId, FocusHandle, MouseButton, Role, SharedString, Window, div, px,
 };
 
-use crate::blocks::behavior::Callback;
+use crate::blocks::behavior::{Callback, DismissSource};
 use crate::blocks::visual::Layer;
 use crate::blocks::levels::{FocusClaim, Host, OverlayData};
 use crate::msg::Msg;
@@ -71,8 +71,6 @@ impl ModalSize {
         }
     }
 }
-
-pub use crate::blocks::behavior::DismissSource;
 
 /// Which sources may dismiss a modal. Both are allowed by default.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

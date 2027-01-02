@@ -1,0 +1,5 @@
+error: #[derive(Persist)] can only be applied to a struct
+ --> tests/ui/enum.rs:4:6
+  |
+4 | enum E { A }
+  |      ^

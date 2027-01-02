@@ -4,10 +4,12 @@
 //! are resizable, optionally configures their bounds, stores user-selected
 //! sizes, and asks the resizer for resolved geometry and drag handles.
 
-use super::region::Region;
+use super::region::{Region, RegionEdge};
+use greece_ui::blocks::{GripAxis, GripEdge, LinePos, ResizeGrip};
+use greece_ui::{Msg, ThemeContextExt as _};
 use gpui::{
-    App, AppContext, DragMoveEvent, Empty, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Pixels, Point, StatefulInteractiveElement, Styled, Window, div, px,
+    App, AppContext, DragMoveEvent, Empty, InteractiveElement, IntoElement, MouseButton, Pixels,
+    Point, RenderOnce, StatefulInteractiveElement, Styled, Window, px,
 };
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -413,65 +415,14 @@ impl RegionResizer {
             return None;
         }
 
-        let origin = self.drag_origin.clone();
-        let mouse_down_origin = origin.clone();
-        let drag_origin = origin;
-        let name = region.name();
-        let cursor = edge.resize_cursor();
-
-        let mut handle = div()
-            .id(format!("greece-region-resize-{name}"))
-            .debug_selector(move || format!("greece-region-resize-{name}"))
-            .absolute()
-            .cursor(cursor)
-            .occlude()
-            .on_mouse_down(MouseButton::Left, move |event, _, _| {
-                mouse_down_origin.set(event.position);
-            })
-            .on_drag_move(move |event: &DragMoveEvent<RegionResizeDrag>, window, cx| {
-                let drag = event.drag(cx);
-                if drag.region != region {
-                    return;
-                }
-                let origin = drag.origin.get();
-                let pointer = event.event.position;
-                let delta = pointer.x - origin.x;
-                let Some(size) = region.resized_size_for_drag(drag.start_size, delta) else {
-                    return;
-                };
-                on_resize(size, window, cx);
-            })
-            .on_drag(
-                RegionResizeDrag {
-                    region,
-                    start_size,
-                    origin: drag_origin,
-                },
-                |_, _, _, cx| cx.new(|_| Empty),
-            );
-
-        if let Some(style) = style {
-            let (line, line_width) = (style.line, style.line_width);
-            handle = handle
-                .flex()
-                .flex_row()
-                .justify_center()
-                .child(div().w(line_width).h_full().bg(line));
-        }
-        handle = handle.top_0().bottom_0().w(Self::HANDLE_SIZE);
-
-        // At zero size the outer edge is the only visible/reachable anchor.
-        if region.is_horizontal() {
-            // The trailing region's outer edge is its right side.
-            let outer_is_left = !region.is_trailing();
-            handle = if outer_is_left == (start_size <= px(0.0)) {
-                handle.left_0()
-            } else {
-                handle.right_0()
-            };
-        }
-
-        Some(handle)
+        Some(RegionHandle {
+            region,
+            edge,
+            start_size,
+            style,
+            origin: self.drag_origin.clone(),
+            on_resize: Rc::new(on_resize),
+        })
     }
 
     /// Alias for [`RegionResizer::resize_handle`].
@@ -490,6 +441,63 @@ impl RegionResizer {
 /// components (such as `SidePanel`) share the look; re-exported here at its
 /// old path.
 pub use greece_ui::surface::ResizeHandleStyle;
+
+/// The drag handle of one region. It draws through [`ResizeGrip`], so it
+/// needs the theme and is built at render time.
+#[derive(IntoElement)]
+struct RegionHandle {
+    region: Region,
+    edge: RegionEdge,
+    start_size: Pixels,
+    style: Option<ResizeHandleStyle>,
+    origin: Rc<Cell<Point<Pixels>>>,
+    on_resize: Rc<dyn Fn(Pixels, &mut Window, &mut App)>,
+}
+
+impl RenderOnce for RegionHandle {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { region, edge, start_size, style, origin, on_resize } = self;
+        let name = region.name();
+        // No style: an invisible hit area, as before the grip existed.
+        let style = style.unwrap_or(ResizeHandleStyle { line: gpui::transparent_black(), line_width: px(0.0) });
+        // At zero size the outer edge is the only visible/reachable anchor.
+        // The trailing region's outer edge is its right side.
+        let outer_is_left = !region.is_trailing();
+        let grip_edge = if outer_is_left == (start_size <= px(0.0)) {
+            GripEdge::Start
+        } else {
+            GripEdge::End
+        };
+        let mouse_down_origin = origin.clone();
+        ResizeGrip::new(format!("greece-region-resize-{name}"), Msg::from("greece-panel-resize"))
+            .axis(GripAxis::Horizontal)
+            .edge(grip_edge)
+            .hit(RegionResizer::HANDLE_SIZE)
+            .line(LinePos::Center)
+            .style(style)
+            .tab_stop(false)
+            .element(cx.theme())
+            .debug_selector(move || format!("greece-region-resize-{name}"))
+            .cursor(edge.resize_cursor())
+            .on_mouse_down(MouseButton::Left, move |event, _, _| {
+                mouse_down_origin.set(event.position);
+            })
+            .on_drag_move(move |event: &DragMoveEvent<RegionResizeDrag>, window, cx| {
+                let drag = event.drag(cx);
+                if drag.region != region {
+                    return;
+                }
+                let delta = event.event.position.x - drag.origin.get().x;
+                let Some(size) = region.resized_size_for_drag(drag.start_size, delta) else {
+                    return;
+                };
+                on_resize(size, window, cx);
+            })
+            .on_drag(RegionResizeDrag { region, start_size, origin }, |_, _, _, cx| {
+                cx.new(|_| Empty)
+            })
+    }
+}
 
 struct RegionResizeDrag {
     region: Region,

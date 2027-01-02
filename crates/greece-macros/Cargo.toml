@@ -16,3 +16,4 @@ syn = { version = "2.0", features = ["full"] }
 
 [dev-dependencies]
 proptest.workspace = true
+trybuild = "1"

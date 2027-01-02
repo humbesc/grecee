@@ -33,7 +33,8 @@ use gpui::{
 };
 use greece_macros::Block;
 
-use super::{Menu, MenuItem, Placement};
+use super::{Menu, MenuItem};
+use crate::blocks::behavior::Placement;
 use crate::blocks::{
     ControlData, DisclosureHandle, FieldData, FieldVariant, FocusClaim, Layer, Overlay, OverlayData, Scope, Slot,
 };

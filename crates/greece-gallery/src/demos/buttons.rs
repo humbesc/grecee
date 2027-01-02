@@ -4,6 +4,7 @@
 //! 14.8: disabled, selected, toggled, expanded, long and short text, a frosted
 //! stage, a live readout for the controlled ones, and a note on the keys.
 
+use crate::state::keyed_state;
 use greece::gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 use greece::ui::blocks::Size;
 use greece::{
@@ -34,7 +35,7 @@ pub fn entries() -> Vec<Entry> {
 
 /// A keyed boolean that lives as long as the window.
 fn flag(window: &mut Window, cx: &mut App, key: &'static str) -> greece::gpui::Entity<bool> {
-    window.use_keyed_state(key, cx, |_, _| false)
+    keyed_state(window, key, cx, |_, _| false)
 }
 
 fn flip(state: &greece::gpui::Entity<bool>, cx: &mut App) {

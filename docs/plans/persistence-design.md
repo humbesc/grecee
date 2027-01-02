@@ -126,7 +126,7 @@ Struct attribute `#[persist(...)]`:
 |---|---|---|
 | `key = "cart"` | yes | File stem (`cart.json`, D10) and keyring namespace. Rule (B6): `[a-z0-9_]+` plus single `-`; **`--` is banned** (it is the part separator); lowercase only (case-insensitive file systems); length 1-48; Windows reserved names (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`) are rejected. All checked at compile time by the derive. The `ui` key is reserved for the framework. Unique per storage; a duplicate panics at startup (like the duplicate node assert at `CORE/store.rs:112-115`). |
 | `version = N` | no, default 1 | Schema version (D5). |
-| `migrate = "path"` | no | `fn(from: u32, data: serde_json::Value) -> Result<serde_json::Value, MigrateError>`. Called when the stored version is lower than `version`. |
+| `migrate = "path"` | no | `fn(from: u32, data: serde_json::Value) -> Result<serde_json::Value, E>` with `E: Display`; the derive maps `E` to `PersistError::Migration`. Called when the stored version is lower than `version`. |
 | `scope = "app"` (default) `\| "user"` | no | See section 6 (D6). `"user"` adds a runtime part to the file name. **`"screen"` is dropped in v1 (D19)**: per-screen UI state lives in `ui.json` (6.5). The derive rejects `scope = "screen"` with a message that says so. |
 | `crate = "path"` | no, default `::greece_core` | Path of the core crate for generated code (2.2). |
 | `storage = "name"` | no, default `"default"` | Name of a `Storage` registered with `App::storage(name, impl Storage)` (D3). A name that is not registered **fails at startup** with a panic that names the store (m9); there is no silent fallback. |
@@ -164,12 +164,13 @@ impl ::greece_core::persistence::Persist for Cart {
     const VERSION: u32 = 2;
     const SCOPE: Scope = Scope::App;
     const STORAGE: &'static str = "default";
-    fn snapshot(&self) -> serde_json::Value;                    // persisted fields -> JSON
-    fn restore(&mut self, data: serde_json::Value) -> Result<(), PersistError>;  // all-or-nothing
-    fn migrate(from: u32, data: Value) -> Result<Value, MigrateError>;           // calls the user fn, or Err(NoMigration)
-    fn secrets() -> &'static [SecretField];                     // names of `secret` fields
-    fn take_secrets(&self) -> Vec<(&'static str, Option<String>)>;
-    fn put_secret(&mut self, name: &str, v: Option<String>);
+    fn snapshot(&self) -> Result<Value, PersistError>;          // persisted fields -> JSON; a serialize failure is an Err, never a partial file
+    fn restore(&mut self, data: Value) -> Result<(), PersistError>;  // all-or-nothing
+    fn migrate(from: u32, data: Value) -> Result<Value, PersistError>; // provided: identity; the derive calls the user fn
+    // Provided methods (default: no secrets). Frozen signatures; later additions are provided methods only.
+    fn secrets() -> &'static [SecretField] { &[] }             // names of `secret` fields
+    fn take_secrets(&self) -> Vec<(&'static str, Option<String>)> { Vec::new() }
+    fn put_secret(&mut self, name: &str, v: Option<String>) {}
 }
 ```
 
@@ -569,25 +570,26 @@ for user scope, 7.4). Default impl `KeyringSecrets`. Replaceable for tests with 
 
 #### 7.2 Crate choice per OS (M5)
 
-Crate `keyring` (v3 line; the maintained cross-platform crate). **The backend features are not
-optional per target**, because `keyring` 3.x with no backend feature falls back to a mock store that
-silently keeps nothing, and every secret would be lost on restart:
+Crate `keyring` **4.2** (pinned in P3 step 1; the "v3" feature names of design v1 are gone), with
+`default-features = false, features = ["v1"]`. `v1` picks the store per OS: Keychain on macOS,
+Credential Manager on Windows, Secret Service (GNOME Keyring, KWallet) over D-Bus on Linux
+(pure Rust, `crypto-rust`; no libdbus, no openssl, no second async runtime: it reuses the `zbus` 5
+already in the lock).
 
-| OS | Backend | Features (verified in P3 step 1 against the crate docs; names are from memory) |
-|---|---|---|
-| macOS | Keychain | `apple-native` |
-| Windows | Credential Manager | `windows-native` |
-| Linux | Secret Service (GNOME Keyring, KWallet) over D-Bus | `sync-secret-service` **plus** a crypto feature (`crypto-rust` or `crypto-openssl`), which the Linux backend requires |
+**Never enable `cli`** (it turns on a sample store) **or `keyutils`** (kernel keyring, lost at
+reboot). There is no silent mock any more: without a store, `Entry::new` returns `NoDefaultStore`,
+which `KeyringSecrets` maps to `SecretError::Unavailable` (7.3), never to "nothing stored". Errors
+`NoDefaultStore`, `NoStorageAccess` and `PlatformFailure` map to `Unavailable`; `NoEntry` is `Ok(None)`
+on `get` and `Ok(())` on `delete`; the rest is `SecretError::Other`.
 
-These are set in `[target.'cfg(..)'.dependencies]` of `greece-core/Cargo.toml`, so each target gets
-exactly its backend. A **build-time check** (a `const` assertion or a unit test in P3 that stores
-and reads back a value through `KeyringSecrets` when `GREECE_KEYRING_TEST=1`, and a `cfg` test that
-fails if the mock backend is the active one) guards against the silent mock. P3 step 1 is to pin
-the feature names and versions; the rest of P3 waits for that.
+```toml
+keyring = { version = "4.2", default-features = false, features = ["v1"], optional = true }
+[features]
+default = ["keyring"]   # an embedder turns it off and calls App::secrets(..)
+keyring = ["dep:keyring"]
+```
 
-Not in the lock today, so it is a new dependency and must be reviewed (build time, `dbus` system
-library on Linux CI). It is a **default feature** of core (`keyring` feature, on) so an embedder can
-turn it off and supply a `SecretStore`.
+Not done in P3: a real-keyring round trip (`GREECE_KEYRING_TEST=1`) needs a desktop session.
 
 #### 7.3 When there is no keyring (D16)
 
@@ -656,6 +658,12 @@ pub fn remember<T: Serialize>(key: &UiKey, value: &T, cx: &mut App);       // no
 
 pub struct UiScope;   // guard: UiScope::enter(name) sets the thread-local, drop restores the previous one
 ```
+
+**Status (P4a/P4c):** `UiMemory::forget` is implemented. `UiStateHandle::forget` removes the
+fact from the map and notifies only when the key existed, so the next save drops it from
+`ui.json`. The free function `greece::ui::forget(&key, cx)` calls it and is a no-op when no memory
+is installed. Nothing else calls it yet: there is no `persistence::forget_ui` (the name used in
+8.4 for the theme key); apps call `greece::ui::forget` with the key.
 
 `recall` takes `&App` (M6b): the handle holds the `Entity<UiState>` and reads it with `cx`, so no
 `Rc<RefCell<..>>` outside the entity is needed. The trait is `'static` and not `Send`: it is only used
@@ -898,6 +906,11 @@ App::new("com.acme.inbox").storage("db", SqliteStorage::open()?)
 | Change | Who is affected |
 |---|---|
 | `StoreDef` gains `persist: Option<PersistDef>` (`CORE/store.rs:17-26`); all its fields are `pub` | Any struct-literal `StoreDef` (tests in `CORE/tests/store_system.rs`, and any app). Add `StoreDef::new(..)`/builder, keep fields, add the field with `None` in every literal. |
+
+**Status:** landed in P1a (`5faf216`). `StoreDef.persist` is `Option<PersistDef>`; the derived
+`Store::store_def()` sets it to `None`, and `App::persisted::<S>()` sets `PersistDef::of::<S>(..)`.
+`init_stores` runs `load` then `watch` right after the store factory. No `StoreDef::new(..)` was
+added: literals were updated with `persist: None`.
 | `ScreenReg` gains `name` (`CORE/screen.rs:82-98`, all fields `pub`) | Struct-literal `ScreenReg`s break. `ScreenReg::new(..)` keeps its signature and defaults the name from the route; `.name(..)` overrides. Unique names asserted at startup. |
 | `Io` created before stores; new `Io::spawn_silent` and a `spawn_blocking` helper | Bootstrap only. |
 | `App` gains fields (storage map, state dir, secrets) in the struct `bootstrap.rs:25-30` destructures | Internal. `App` builders: `persisted`, `storage`, `state_dir`, `secrets`. |
@@ -946,6 +959,26 @@ Rules that fix the review's overlaps:
 | **P4c UiState** | P1 and P4a | new `CORE/persistence/ui_state.rs`, `CORE/persistence/theme_sync.rs`, `CORE/persistence/window_sync.rs` | `UiState` store and handle, theme observers and restore order (8.4), window bounds (D18) | `ui.json` round trip; `ui.json` damaged gives `ui.json.bad`; saved theme beats `App::theme`; `set_theme` called directly is saved; restore not written back; bounds off-screen fall back to centered |
 | **P5 Shell facts + ids** | P1 and P4a | `CORE/shell/kit/modules/{resize,sides/mod,nav,content}.rs`, `CORE/screen.rs`, `CORE/app/screen_host.rs`, `greece-macros/src/screen.rs`, `CORE/routing.rs` (name only, if needed) | Region size, open, hidden_by_drag, nav folded labels, per-screen content scroll id, `ScreenReg.name` (unique check is P1's bootstrap), `UiScope::enter` around each screen render, `module_path!()` in names | `CORE/shell/tests.rs`: restored size is clamped; saved open state wins over the default; switching screens gives separate scroll offsets; a transition renders each screen with its own scope; `ShellId` with `/` is escaped |
 | **P6 Gallery and docs** | P3 merged (can start against the facade) | `greece-gallery/src/**`, `docs/plans/persistence-design.md` status notes, `docs/plans/blocks-and-motion-design.md` (rule 3, line 662) | demo of a persisted store, clear-state button, demos isolated from `ui.json` | gallery build |
+
+**Status (commit ids from `git log unestable-dev`):**
+
+| Phase | State | Commits |
+|---|---|---|
+| P0 Freeze | done | `0fc75da` (owner's draft, as written) |
+| P1 Engine | landed | `5faf216` (P1a: `Persist` freeze, `valid_key`, secret types, module split, `PersistDef` as fn pointers, gpui-clock debounce), `73349e9` (P1b: shared spawn, `last_error`, unavailable-storage warning, engine tests); merges `b442f43`, `b3b98cf` |
+| P2 Derive | landed | `a688c92` (hygiene, spans, Display of migrate errors, trybuild), `c9da470` (key const assert, secret codegen, trybuild cases, derive tests) |
+| P3 Secrets + facade | landed | `b0218e8` (`KeyringSecrets`, `SecretChannel`, `App::secrets`, facade re-exports, 7.2 rewritten); merge `682d3a1` |
+| P4a UI seam | landed | `2b33547` (`UiScope`, `ActiveScreen`, scoped keys, `FakeMemory`) |
+| P4b Components | landed | `276b8aa` (scroll offset and tab choice through `UiMemory`, appearance serde, `from_globals`); merge `0bfd391` |
+| P4c UiState | landed | `b35485d` (window bounds sync, `ui_state` tests), `d8d93cc` (theme sync: restore, then observe); merges `d1aea21`, `6cc2329` |
+| P5 Shell facts + ids | landed | `3d485c1` (screen names, screen scope, shell facts), `37b2a31` (`ScreenScope` moved to `screen.rs`, shell fact tests); merge `06a7a1e` |
+| P6 Gallery and docs | this change | gallery `PersistedStore` demo (`GalleryPrefs`, key `gallery-prefs`) with a "Clear saved state" button; these notes |
+
+Known gaps after P6: the nav folded state is not fed to the bar yet (request `nav` in
+`/tmp/greece-reports/requests.md`); demos are **not** isolated from `ui.json` (the gallery
+writes its tab and scroll facts to the default state directory like any app; a per-demo
+`UiMemory` would need a core hook); the unique `ScreenReg.name` assert is not in bootstrap yet;
+tests for these phases run at the promotion gate, not per change.
 
 Ordering: P0 -> (P1, P2, P4a, P3 step 1) in parallel -> (P3 rest, P4c, P5) after P1 and P4a -> P4b
 after P4a and the blocks refactor -> P6 after P3. Longest chain: P0 -> P1 -> P4c/P5 -> P6.

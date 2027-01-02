@@ -24,7 +24,7 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, FocusHandle, KeyDownEvent, Role, StyleRefinement, Window, div, px};
 
 use super::child_id;
-use crate::blocks::behavior::TabStop;
+use crate::blocks::behavior::RovingStop;
 use crate::blocks::prelude::*;
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
@@ -40,7 +40,7 @@ pub struct PageDots {
     count: usize,
     current: usize,
     max_visible: usize,
-    on_select: Option<Rc<dyn Fn(usize, &mut Window, &mut App)>>,
+    on_select: Option<Callback<usize>>,
 }
 
 impl PageDots {
@@ -106,7 +106,7 @@ impl RenderOnce for PageDots {
                 .enumerate()
                 .map(|(slot, h)| {
                     let own =
-                        roving.tab_stop(slot, Some(current_slot), &slot_enabled) == TabStop::Own;
+                        roving.tab_stop(slot, Some(current_slot), &slot_enabled) == RovingStop::Own;
                     h.clone().tab_stop(own)
                 })
                 .collect(),

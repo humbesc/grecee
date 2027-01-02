@@ -13,7 +13,7 @@ use super::{Axis, Edge, KeyIntent, Stepper, TextDir};
 
 /// Whether an item takes Tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TabStop {
+pub enum RovingStop {
     /// A normal tab stop.
     Own,
     /// A `Roving` block decides; ask `Roving::tab_stop`.
@@ -87,14 +87,14 @@ impl Roving {
     /// Whether item `index` takes Tab: `Own` for the one stop (the chosen item
     /// if enabled, else the first enabled), `Skip` for the rest. In
     /// `ActiveDescendant` mode the container is the stop, so every item skips.
-    pub fn tab_stop(&self, index: usize, chosen: Option<usize>, enabled: &[bool]) -> TabStop {
+    pub fn tab_stop(&self, index: usize, chosen: Option<usize>, enabled: &[bool]) -> RovingStop {
         if self.mode == RovingMode::ActiveDescendant {
-            return TabStop::Skip;
+            return RovingStop::Skip;
         }
         if self.stepper(enabled).tab_stop(chosen) == Some(index) {
-            TabStop::Own
+            RovingStop::Own
         } else {
-            TabStop::Skip
+            RovingStop::Skip
         }
     }
 
@@ -163,20 +163,20 @@ mod tests {
         let en = [false, true, true, true];
         let stops = |chosen| {
             (0..4)
-                .map(|i| r.tab_stop(i, chosen, &en) == TabStop::Own)
+                .map(|i| r.tab_stop(i, chosen, &en) == RovingStop::Own)
                 .collect::<Vec<_>>()
         };
         assert_eq!(stops(Some(2)), [false, false, true, false]);
         assert_eq!(stops(None), [false, true, false, false]);
         // A disabled chosen item falls back to the first enabled.
         assert_eq!(stops(Some(0)), [false, true, false, false]);
-        assert_eq!(r.tab_stop(0, None, &[false]), TabStop::Skip);
+        assert_eq!(r.tab_stop(0, None, &[false]), RovingStop::Skip);
     }
 
     #[test]
     fn active_descendant_items_never_take_tab() {
         let r = roving(Axis::Vertical, RovingMode::ActiveDescendant, Edge::Wrap);
-        assert_eq!(r.tab_stop(0, Some(0), &[true, true]), TabStop::Skip);
+        assert_eq!(r.tab_stop(0, Some(0), &[true, true]), RovingStop::Skip);
     }
 
     #[test]

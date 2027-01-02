@@ -4,6 +4,7 @@
 //! and a short text, the toast on a busy stage (it is translucent), a live
 //! readout for the one callback (dismiss) and a note naming the keys.
 
+use crate::state::keyed_state;
 use greece::gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
@@ -52,7 +53,7 @@ fn cell(content: impl IntoElement) -> impl IntoElement {
 }
 
 fn counter(window: &mut Window, cx: &mut App, key: &'static str) -> (Entity<u32>, u32) {
-    let state = window.use_keyed_state(key, cx, |_, _| 0u32);
+    let state = keyed_state(window, key, cx, |_, _| 0u32);
     let value = *state.read(cx);
     (state, value)
 }

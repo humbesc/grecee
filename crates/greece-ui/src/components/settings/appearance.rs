@@ -16,7 +16,7 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, Role, Window, WindowAppearance, div, px};
 
 use super::rows::{Change, Rows};
-use crate::motion::{MotionPace, ReduceMotion, set_motion_pace, set_reduce_motion};
+use crate::motion::{MotionContextExt as _, MotionPace, ReduceMotion, set_motion_pace, set_reduce_motion};
 use crate::msg::Msg;
 use crate::theme::{
     MAX_SCALE, MIN_SCALE, Rounding, RowSize, Theme, ThemeContextExt as _, ThemeOverrides, set_theme,
@@ -26,7 +26,7 @@ use crate::theme::{
 pub(super) const MIN_OPACITY: f32 = 0.2;
 
 /// Which palette to use.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ThemeChoice {
     /// The light palette.
     #[default]
@@ -49,9 +49,11 @@ impl ThemeChoice {
     }
 }
 
-/// The user's appearance choices. It has no persistence: the application
-/// stores and restores it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The user's appearance choices. It is serializable; the host saves it with
+/// [`AppearanceSettings::from_globals`] and restores it with [`AppearanceSettings::apply`].
+/// A missing field in saved data takes its default.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct AppearanceSettings {
     /// The palette.
     pub theme: ThemeChoice,
@@ -68,6 +70,7 @@ pub struct AppearanceSettings {
     /// Instant animations.
     pub reduce_motion: bool,
     /// Animation speed.
+    #[serde(with = "pace_serde")]
     pub motion_pace: MotionPace,
 }
 
@@ -130,12 +133,38 @@ impl AppearanceSettings {
         theme
     }
 
+    /// The inverse of [`apply`](Self::apply): reads the active theme, its
+    /// metrics and the motion settings. Returns `None` when the active theme is
+    /// not what a [`ThemeChoice`] builds (a custom palette), so it is not saved.
+    pub fn from_globals(cx: &App) -> Option<Self> {
+        let theme = cx.theme();
+        let motion = cx.motion_settings();
+        let asked = cx.try_global::<AppliedChoice>().map(|c| c.0);
+        let resolved = if theme.is_dark { ThemeChoice::Dark } else { ThemeChoice::Light };
+        let mut settings = Self {
+            theme: resolved,
+            scale: theme.metrics.scale,
+            rounding: theme.metrics.rounding,
+            row_size: theme.metrics.row_size,
+            opacity: theme.opacity,
+            blur: theme.blur,
+            reduce_motion: motion.reduce_motion.is_active(),
+            motion_pace: motion.pace,
+        };
+        let appearance = cx.window_appearance();
+        [asked, Some(resolved)].into_iter().flatten().find_map(|choice| {
+            settings.theme = choice;
+            (settings.theme_for(theme, appearance) == *theme).then_some(settings)
+        })
+    }
+
     /// Installs the theme with the cross-fade and sets the motion preferences.
     /// Calling it again with the same value changes nothing visible.
     pub fn apply(&self, cx: &mut App) {
         let me = self.clamped();
         let theme = me.theme_for(cx.theme(), cx.window_appearance());
         set_theme(theme, cx);
+        cx.set_global(AppliedChoice(me.theme));
         set_motion_pace(cx, me.motion_pace);
         set_reduce_motion(
             cx,
@@ -147,6 +176,37 @@ impl AppearanceSettings {
         );
     }
 }
+
+/// `MotionPace` lives in `motion`, which has no serde; it is stored by name.
+mod pace_serde {
+    use super::MotionPace;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(pace: &MotionPace, s: S) -> Result<S::Ok, S::Error> {
+        match pace {
+            MotionPace::Slow => "Slow",
+            MotionPace::Default => "Default",
+            MotionPace::Fast => "Fast",
+        }
+        .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<MotionPace, D::Error> {
+        match String::deserialize(d)?.as_str() {
+            "Slow" => Ok(MotionPace::Slow),
+            "Default" => Ok(MotionPace::Default),
+            "Fast" => Ok(MotionPace::Fast),
+            other => Err(serde::de::Error::custom(format!("unknown motion pace {other}"))),
+        }
+    }
+}
+
+/// The palette choice `apply` last installed. It tells `System` from the
+/// `Light` or `Dark` it resolved to, which the theme alone cannot.
+#[derive(Clone, Copy)]
+struct AppliedChoice(ThemeChoice);
+
+impl gpui::Global for AppliedChoice {}
 
 /// A labeled editor for [`AppearanceSettings`].
 #[derive(IntoElement)]

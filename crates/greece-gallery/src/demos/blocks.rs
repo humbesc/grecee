@@ -4,6 +4,7 @@
 //! Keyboard: every control is a normal tab stop; Left/Right move inside the
 //! radio group and the tab strip.
 
+use crate::state::keyed_state;
 use std::time::Instant;
 
 use greece::gpui::{
@@ -32,9 +33,7 @@ pub fn entries() -> Vec<Entry> {
         status: Status::Done,
         agent: 0,
         demo: |window, cx| {
-            window
-                .use_keyed_state("blocks-page", cx, |_, _| Page::new())
-                .into_any_element()
+            keyed_state(window, "blocks-page", cx, |_, _| Page::new()).into_any_element()
         },
     }]
 }
@@ -91,7 +90,12 @@ impl Render for Page {
         let dt = self.clock.tick(Instant::now());
         let target = if self.wide { WIDE } else { NARROW };
         self.width.set_target(target);
-        if cx.theme().motion.enabled && matches!(cx.theme().motion.layout, greece::ui::theme::Motion::Spring(_)) {
+        if cx.theme().motion.enabled
+            && matches!(
+                cx.theme().motion.layout,
+                greece::ui::theme::Motion::Spring(_)
+            )
+        {
             self.width.follow_in(window, dt);
         } else {
             self.width.spring.value = target;
@@ -101,7 +105,9 @@ impl Render for Page {
             let this = this.clone();
             RadioGroup::new("blocks-mode", Some(self.mode))
                 .label(lit("Motion theme"))
-                .option(lit("standard")).option(lit("sober")).option(lit("off"))
+                .option(lit("standard"))
+                .option(lit("sober"))
+                .option(lit("off"))
                 .on_change(move |i, _, cx| {
                     this.update(cx, |p, cx| {
                         p.mode = i;
@@ -114,19 +120,37 @@ impl Render for Page {
         };
 
         let levels = StateRow::new()
-            .state(lit("Frame"), Card::new("blocks-frame").title(lit("Card")).description(lit("Frame: paint only")))
+            .state(
+                lit("Frame"),
+                Card::new("blocks-frame")
+                    .title(lit("Card"))
+                    .description(lit("Frame: paint only")),
+            )
             .state(lit("Control"), {
                 let this = this.clone();
                 Checkbox::new("blocks-check", self.checked)
                     .label(lit("Checkbox"))
-                    .on_change(move |v, _, cx| this.update(cx, |p, cx| { p.checked = v; cx.notify(); }))
+                    .on_change(move |v, _, cx| {
+                        this.update(cx, |p, cx| {
+                            p.checked = v;
+                            cx.notify();
+                        })
+                    })
             })
-            .state(lit("Pressable"), Button::new("blocks-button", lit("Button")).variant(ButtonVariant::Primary))
+            .state(
+                lit("Pressable"),
+                Button::new("blocks-button", lit("Button")).variant(ButtonVariant::Primary),
+            )
             .state(lit("Chosen"), {
                 let this = this.clone();
                 OptionCard::new("blocks-option", lit("Option"), self.option)
                     .description(lit("Chosen: mark + ring"))
-                    .on_select(move |_, cx| this.update(cx, |p, cx| { p.option = !p.option; cx.notify(); }))
+                    .on_select(move |_, cx| {
+                        this.update(cx, |p, cx| {
+                            p.option = !p.option;
+                            cx.notify();
+                        })
+                    })
             })
             .state(lit("Row"), {
                 let this = this.clone();
@@ -134,13 +158,23 @@ impl Render for Page {
                     .tab(Tab::new("a", lit("One")))
                     .tab(Tab::new("b", lit("Two")))
                     .selected(self.tab)
-                    .on_change(move |i, _, cx| this.update(cx, |p, cx| { p.tab = i; cx.notify(); }))
+                    .on_change(move |i, _, cx| {
+                        this.update(cx, |p, cx| {
+                            p.tab = i;
+                            cx.notify();
+                        })
+                    })
             })
             .state(lit("FieldBox"), {
                 let this = this.clone();
                 TextInput::new("blocks-field", self.text.clone())
                     .label(lit("Name"))
-                    .on_change(move |v, _, cx| this.update(cx, |p, cx| { p.text = v; cx.notify(); }))
+                    .on_change(move |v, _, cx| {
+                        this.update(cx, |p, cx| {
+                            p.text = v;
+                            cx.notify();
+                        })
+                    })
             })
             .state(
                 lit("Overlay"),
@@ -149,35 +183,74 @@ impl Render for Page {
             );
 
         let intents = StateRow::new()
-            .state(lit("Hover"), Button::new("blocks-hover", lit("Move over me")).variant(ButtonVariant::Secondary))
-            .state(lit("Press"), Button::new("blocks-press", lit("Press and hold")).variant(ButtonVariant::Primary))
+            .state(
+                lit("Hover"),
+                Button::new("blocks-hover", lit("Move over me")).variant(ButtonVariant::Secondary),
+            )
+            .state(
+                lit("Press"),
+                Button::new("blocks-press", lit("Press and hold")).variant(ButtonVariant::Primary),
+            )
             .state(lit("State"), {
                 let this = this.clone();
                 Switch::new("blocks-switch", self.on)
                     .label(lit("Switch thumb"))
-                    .on_change(move |v, _, cx| this.update(cx, |p, cx| { p.on = v; cx.notify(); }))
+                    .on_change(move |v, _, cx| {
+                        this.update(cx, |p, cx| {
+                            p.on = v;
+                            cx.notify();
+                        })
+                    })
             })
-            .state(lit("Enter / exit"), Tooltip::with_id("blocks-tip2", lit("Fades in, fades out"))
-                .child(Button::new("blocks-tip2-trigger", lit("Hover, then leave"))))
+            .state(
+                lit("Enter / exit"),
+                Tooltip::with_id("blocks-tip2", lit("Fades in, fades out"))
+                    .child(Button::new("blocks-tip2-trigger", lit("Hover, then leave"))),
+            )
             .state(lit("Content swap"), {
                 let this = this.clone();
                 Tabs::new("blocks-swap")
                     .tab(Tab::new("x", lit("First")))
                     .tab(Tab::new("y", lit("Second")))
                     .selected(self.tab)
-                    .on_change(move |i, _, cx| this.update(cx, |p, cx| { p.tab = i; cx.notify(); }))
-                    .content(|key, _, _| div().child(Msg::literal(format!("Panel {key:?}")).resolve()).into_any_element())
+                    .on_change(move |i, _, cx| {
+                        this.update(cx, |p, cx| {
+                            p.tab = i;
+                            cx.notify();
+                        })
+                    })
+                    .content(|key, _, _| {
+                        div()
+                            .child(Msg::literal(format!("Panel {key:?}")).resolve())
+                            .into_any_element()
+                    })
             })
             .state(lit("Layout spring"), {
                 let this = this.clone();
                 div()
-                    .flex().flex_col().gap(px(8.0))
-                    .child(Button::new("blocks-width", lit("Resize")).on_click(move |_, _, cx| {
-                        this.update(cx, |p, cx| { p.wide = !p.wide; cx.notify(); })
-                    }))
-                    .child(div().h(px(24.0)).w(self.width.pixels()).rounded(px(6.0)).bg(cx.theme().accent))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(
+                        Button::new("blocks-width", lit("Resize")).on_click(move |_, _, cx| {
+                            this.update(cx, |p, cx| {
+                                p.wide = !p.wide;
+                                cx.notify();
+                            })
+                        }),
+                    )
+                    .child(
+                        div()
+                            .h(px(24.0))
+                            .w(self.width.pixels())
+                            .rounded(px(6.0))
+                            .bg(cx.theme().accent),
+                    )
             })
-            .state(lit("Ambient loop"), div().w(px(160.0)).child(Skeleton::new("blocks-skeleton")));
+            .state(
+                lit("Ambient loop"),
+                div().w(px(160.0)).child(Skeleton::new("blocks-skeleton")),
+            );
 
         DemoFrame::new("Blocks and motion", Status::Done)
             .child(Note::new(lit("Switch the motion theme, then try each example. Sober has no springs, press scale or loop. Off lands at once.")))

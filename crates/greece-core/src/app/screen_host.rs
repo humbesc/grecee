@@ -2,8 +2,9 @@
 
 use crate::routing::RouteKey;
 use crate::screen::ScreenLifecycle;
+use crate::screen::ScreenScope;
 use crate::shell::RegionOverrides;
-use gpui::{AnyView, App as GpuiApp};
+use gpui::{AnyView, App as GpuiApp, AppContext};
 use std::any::TypeId;
 use std::collections::HashMap;
 
@@ -19,6 +20,8 @@ pub(super) struct Arrival {
 /// Owns every registered screen, its lifecycle adapter and its cached shell inputs.
 pub(super) struct ScreenHost {
     screens: HashMap<RouteKey, Option<AnyView>>,
+    /// The view the shell shows: the screen inside its [`ScreenScope`].
+    scoped: HashMap<RouteKey, AnyView>,
     lifecycle: HashMap<RouteKey, Box<dyn ScreenLifecycle>>,
     /// Region overrides cached when each screen is first created.
     region_overrides: HashMap<RouteKey, RegionOverrides>,
@@ -36,6 +39,7 @@ impl ScreenHost {
     ) -> Self {
         Self {
             screens: registrations.keys().map(|key| (*key, None)).collect(),
+            scoped: HashMap::new(),
             lifecycle: HashMap::new(),
             region_overrides: HashMap::new(),
             footings: HashMap::new(),
@@ -94,6 +98,12 @@ impl ScreenHost {
             .map(|lifecycle| lifecycle.footing(cx))
             .unwrap_or_default();
 
+        if !registration.reg.name.is_empty() {
+            let scope = ScreenScope::new(registration.reg.name, view.clone());
+            let scoped: AnyView = cx.new(|_| scope).into();
+            crate::screen::name_screen_view(&scoped, registration.reg.name);
+            self.scoped.insert(key, scoped);
+        }
         self.screens.insert(key, Some(view));
         if let Some(lifecycle) = lifecycle {
             self.lifecycle.insert(key, lifecycle);
@@ -105,7 +115,7 @@ impl ScreenHost {
     /// What the shell shows for `key`.
     pub(super) fn arrival(&self, key: RouteKey) -> Arrival {
         Arrival {
-            view: self.view(key),
+            view: self.scoped.get(&key).cloned().or_else(|| self.view(key)),
             overrides: self.region_overrides.get(&key).cloned().unwrap_or_default(),
             footing: self.footings.get(&key).cloned().unwrap_or_default(),
         }
@@ -141,6 +151,9 @@ impl ScreenHost {
     pub(super) fn remove(&mut self, key: RouteKey) -> bool {
         let was_active = self.active == Some(key);
         self.screens.remove(&key);
+        if let Some(scoped) = self.scoped.remove(&key) {
+            crate::screen::forget_screen_view(&scoped);
+        }
         self.lifecycle.remove(&key);
         self.region_overrides.remove(&key);
         self.footings.remove(&key);

@@ -10,8 +10,7 @@ use crate::blocks::motion::Transitions;
 use crate::components::Tooltip;
 use crate::msg::Msg;
 
-/// `Fn(A, &mut Window, &mut App)`, the handler alias components redeclared.
-pub type Callback<A> = Rc<dyn Fn(A, &mut Window, &mut App)>;
+pub use crate::blocks::behavior::Callback;
 
 /// Click handler of a pressable.
 pub type ClickCallback = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;

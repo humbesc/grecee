@@ -112,6 +112,7 @@ impl Root {
     pub(super) fn session_ended(&mut self, cx: &mut Context<Self>) {
         let hooks = cx.global::<store::SessionEndHooks>().clone();
         hooks.run(cx);
+        crate::persistence::save_all(cx);
         cx.notify();
     }
 

@@ -4,6 +4,7 @@
 //! content, every scrollbar mode, a live offset readout, and a note naming the
 //! keys that work.
 
+use crate::state::keyed_state;
 use greece::gpui::{
     AnyElement, App, Axis, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
     StatefulInteractiveElement, Styled, Window, div, px,
@@ -38,8 +39,7 @@ pub fn entries() -> Vec<Entry> {
 
 /// A stable handle kept across frames for one demo.
 fn handle(window: &mut Window, cx: &mut App, key: &'static str) -> ScrollHandle {
-    window
-        .use_keyed_state(key, cx, |_, _| ScrollHandle::new())
+    keyed_state(window, key, cx, |_, _| ScrollHandle::new())
         .read(cx)
         .clone()
 }
@@ -226,8 +226,7 @@ fn scrollbar(window: &mut Window, cx: &mut App) -> AnyElement {
 
 fn smooth_scroll(window: &mut Window, cx: &mut App) -> AnyElement {
     let h = handle(window, cx, "smooth-handle");
-    let smooth = window
-        .use_keyed_state("smooth-glide", cx, |_, _| SmoothScroll::new(&h))
+    let smooth = keyed_state(window, "smooth-glide", cx, |_, _| SmoothScroll::new(&h))
         .read(cx)
         .clone();
     let (to_end, to_top, page) = (smooth.clone(), smooth.clone(), smooth.clone());

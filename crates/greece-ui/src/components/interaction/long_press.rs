@@ -36,7 +36,8 @@ use gpui::{
     MouseUpEvent, Pixels, Point, Role, TouchPhase, Window, canvas, div, point, px,
 };
 
-use super::super::overlay::{Menu, MenuEntry, MenuItem, Placement};
+use super::super::overlay::{Menu, MenuEntry, MenuItem};
+use crate::blocks::behavior::Placement;
 use crate::blocks::levels::{FocusClaim, Host, OverlayData};
 use crate::blocks::visual::Layer;
 use crate::interactive::{Interaction, interactive};
