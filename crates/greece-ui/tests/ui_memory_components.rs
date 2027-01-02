@@ -5,13 +5,17 @@ use std::rc::Rc;
 
 use gpui::{
     Context, ElementId, InteractiveElement as _, IntoElement, ParentElement, Render, ScrollHandle,
-    Styled, TestAppContext, VisualTestContext, Window, div, px,
+    Styled, TestAppContext, TestBackgroundExecutorExt as _, VisualTestContext, Window, div, px,
 };
 use greece_ui::ui_memory::{FakeMemory, UiKey, recall, remember};
-use greece_ui::{AppearanceSettings, Msg, ScrollArea, Tab, Tabs};
+use greece_ui::{AppearanceSettings, Msg, ScrollArea, Tab, Tabs, ThemeContextExt as _};
 
+/// Draws frames for three seconds of clock, so a panel swap (Tabs, a gentle spring stepped
+/// at most 0.1 s a frame) comes to rest and only the chosen panel is built: while it runs
+/// both are built and `shown` would hold the old one.
 fn settle(visual: &mut VisualTestContext) {
-    for _ in 0..3 {
+    for _ in 0..30 {
+        visual.executor().advance_clock(std::time::Duration::from_millis(100));
         visual.update(|window, cx| {
             window.refresh();
             window.draw(cx).clear(cx);
@@ -67,9 +71,11 @@ fn scroll_view(
     (memory, content, visual)
 }
 
-/// How far the content has moved up, from where the debug selector drew it.
+/// How far the content has moved up, from where the debug selector drew it. The viewport
+/// keeps a clear focus-ring border, so the content rests that far inside the window edge.
 fn scrolled(visual: &mut VisualTestContext) -> f32 {
-    -visual.debug_bounds("content").expect("content drawn").origin.y.as_f32()
+    let ring = visual.update(|_, cx| cx.theme().metrics.focus_ring_width);
+    ring - visual.debug_bounds("content").expect("content drawn").origin.y.as_f32()
 }
 
 fn saved(cx: &mut TestAppContext) -> Option<[f32; 2]> {
