@@ -335,6 +335,7 @@ mod tests {
         _cx: &mut gpui::App,
     ) -> ScreenReg {
         let mut reg = ScreenReg {
+            name: "",
             key: Route::route_key(&route),
             shell: Default::default(),
             factory: Box::new(|cx: &mut gpui::App| AnyView::from(cx.new(|_| gpui::Empty))),

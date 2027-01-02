@@ -170,6 +170,37 @@ impl Sides {
         self.hidden_by_drag.contains(&region)
     }
 
+    /// Open state of the shell-level default panel, the one that is saved.
+    /// `None` when the shell has no default for `region`.
+    pub fn default_open(&self, region: Region) -> Option<bool> {
+        self.defaults.get(&region).map(Panel::is_open)
+    }
+
+    /// Applies a saved open state before the first frame, so the spring starts
+    /// at its target. A screen override keeps its own state.
+    pub fn restore_open(&mut self, region: Region, open: bool) {
+        if let Some(panel) = self.defaults.get_mut(&region) {
+            panel.set_open(open);
+        }
+        if !self.overrides.contains(region) {
+            if let Some(panel) = self.regions.get_mut(&region) {
+                panel.set_open(open);
+            }
+        }
+    }
+
+    /// Applies a saved drag-hidden state. Only adaptive side regions have one.
+    pub fn restore_hidden_by_drag(&mut self, region: Region, hidden: bool) {
+        if !self.is_adaptive(region) {
+            return;
+        }
+        if hidden {
+            self.hidden_by_drag.insert(region);
+        } else {
+            self.hidden_by_drag.remove(&region);
+        }
+    }
+
     /// The view of the Center panel, when a screen set one.
     pub fn center_view(&self) -> Option<gpui::AnyView> {
         self.regions

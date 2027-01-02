@@ -9,6 +9,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use greece_ui::ThemeContextExt;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::Resize;
@@ -32,6 +33,9 @@ pub struct Nav {
     rail: Pixels,
     expanded: Pixels,
     renderer: Option<NavBarRenderer>,
+    /// Labels of the folded groups. Labels, not positions: a position changes
+    /// when a screen is added, a label does not (8.7).
+    folded: BTreeSet<String>,
 }
 
 impl Default for Nav {
@@ -50,7 +54,43 @@ impl Nav {
             rail: NAV_RAIL_WIDTH,
             expanded: NAV_EXPANDED_WIDTH,
             renderer: None,
+            folded: BTreeSet::new(),
         }
+    }
+
+    /// The labels of the folded groups, sorted.
+    pub fn folded_labels(&self) -> Vec<String> {
+        self.folded.iter().cloned().collect()
+    }
+
+    /// True when the group called `label` is folded.
+    pub fn is_folded(&self, label: &str) -> bool {
+        self.folded.contains(label)
+    }
+
+    /// Folds or unfolds the group called `label`.
+    pub fn set_folded(&mut self, label: &str, folded: bool) {
+        if folded {
+            self.folded.insert(label.to_owned());
+        } else {
+            self.folded.remove(label);
+        }
+    }
+
+    /// Positions of the folded groups among `labels`, for the controlled
+    /// `NavBar`. A saved label no group has is skipped.
+    pub fn folded_indices<'a>(&self, labels: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+        labels
+            .into_iter()
+            .enumerate()
+            .filter(|(_, label)| self.folded.contains(*label))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    /// Applies saved labels before the first frame.
+    pub(super) fn restore_folded(&mut self, labels: Vec<String>) {
+        self.folded = labels.into_iter().collect();
     }
 
     /// Enables or disables the nav.

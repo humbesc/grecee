@@ -1792,3 +1792,192 @@ fn right_handle_resizes_along_its_axis(cx: &mut TestAppContext) {
     assert_eq!(layout.safe_insets.right, px(220.0));
     assert_eq!(layout.content_width, px(780.0));
 }
+
+mod persisted_facts {
+    use super::*;
+    use crate::screen::{ScreenScope, name_screen_view};
+    use greece_ui::ui_memory::{ActiveScreen, FakeMemory, UiKey, recall, remember};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn key(fact: &str) -> UiKey {
+        UiKey::new(["shell", "Workspace", "left", fact])
+    }
+
+    fn sides_open(shell: &Entity<WorkspaceShell>, visual: &mut VisualTestContext) -> Option<bool> {
+        visual.read(|cx| {
+            let host = shell.read(cx);
+            host.modules()
+                .sides
+                .as_ref()
+                .and_then(|s| s.default_open(Region::Left))
+        })
+    }
+
+    #[gpui::test]
+    fn restored_size_is_clamped(cx: &mut TestAppContext) {
+        cx.update(routing::init);
+        let memory = FakeMemory::new();
+        cx.update(|cx| {
+            memory.install(cx);
+            // Smaller than the side minimum: the resizer's own limits win.
+            remember(&key("size"), &10.0_f32, cx);
+        });
+        let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+        visual.run_until_parked_with_frame();
+        let size = visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left));
+        assert_eq!(size, Some(crate::shell::kit::modules::SIDE_REGION_MIN_SIZE));
+    }
+
+    #[gpui::test]
+    fn a_wrong_shape_size_is_ignored(cx: &mut TestAppContext) {
+        cx.update(routing::init);
+        let memory = FakeMemory::new();
+        cx.update(|cx| {
+            memory.install(cx);
+            remember(&key("size"), &"wide", cx);
+        });
+        let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+        visual.run_until_parked_with_frame();
+        let size = visual.read(|cx| shell.read(cx).resized_inline_size(Region::Left));
+        assert_eq!(size, None);
+    }
+
+    #[gpui::test]
+    fn saved_open_state_wins_over_the_default(cx: &mut TestAppContext) {
+        cx.update(routing::init);
+        let memory = FakeMemory::new();
+        cx.update(|cx| {
+            memory.install(cx);
+            remember(&key("open"), &false, cx);
+        });
+        let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+        visual.run_until_parked_with_frame();
+        assert_eq!(sides_open(&shell, &mut visual), Some(false));
+        // A restore is not written back, and the next change is.
+        shell.update(&mut visual, |shell, cx| {
+            assert!(shell.toggle_panel(Region::Left));
+            cx.notify();
+        });
+        visual.run_until_parked_with_frame();
+        let saved = visual.read(|cx| recall::<bool>(&key("open"), cx));
+        assert_eq!(saved, Some(true));
+    }
+
+    #[gpui::test]
+    fn a_dragged_size_is_saved(cx: &mut TestAppContext) {
+        cx.update(routing::init);
+        let memory = FakeMemory::new();
+        cx.update(|cx| memory.install(cx));
+        let (shell, mut visual) = test_shell(1000.0, 220.0, |shell| shell, cx);
+        visual.run_until_parked_with_frame();
+        shell.update(&mut visual, |shell, cx| {
+            shell.resize_region(Region::Left, px(300.0));
+            cx.notify();
+        });
+        visual.run_until_parked_with_frame();
+        let saved = visual.read(|cx| recall::<f32>(&key("size"), cx));
+        assert_eq!(saved, Some(300.0));
+    }
+
+    #[test]
+    fn a_shell_id_with_a_slash_is_one_segment() {
+        let mut resize = crate::shell::kit::modules::Resize::new();
+        resize.set_shell(ShellId::from_name("a/b"));
+        let key = resize.fact_key(Region::Left, "size");
+        assert_eq!(key.as_str(), "shell/a%2fb/left/size");
+    }
+
+    #[gpui::test]
+    fn screens_have_separate_scroll_ids(cx: &mut TestAppContext) {
+        let (one, two, plain) = cx.update(|cx| {
+            let one: AnyView = cx.new(|_| TestPanel).into();
+            let two: AnyView = cx.new(|_| TestPanel).into();
+            let plain: AnyView = cx.new(|_| TestPanel).into();
+            name_screen_view(&one, "app::Home");
+            name_screen_view(&two, "app::Settings");
+            (one, two, plain)
+        });
+        let mut content = crate::shell::kit::modules::Content::new().scroll(true);
+        content.set_view(one);
+        let first = content.scroll_id();
+        content.set_view(two);
+        let second = content.scroll_id();
+        content.set_view(plain);
+        assert_ne!(first, second);
+        assert!(first.contains("app::Home") && second.contains("app::Settings"));
+        assert_eq!(content.scroll_id().as_ref(), "greece-scroll-center");
+    }
+
+    struct Probe {
+        seen: Rc<RefCell<Vec<Option<String>>>>,
+    }
+
+    impl Render for Probe {
+        fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let name = ActiveScreen::current().map(|n| n.to_string());
+            self.seen.borrow_mut().push(name);
+            div().size_full()
+        }
+    }
+
+    struct Switcher {
+        first: AnyView,
+        second: AnyView,
+        show_second: bool,
+    }
+
+    impl Render for Switcher {
+        fn render(&mut self, _w: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            let view = if self.show_second {
+                &self.second
+            } else {
+                &self.first
+            };
+            div().size_full().child(view.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn a_transition_renders_each_screen_in_its_own_scope(cx: &mut TestAppContext) {
+        let seen_one = Rc::new(RefCell::new(Vec::new()));
+        let seen_two = Rc::new(RefCell::new(Vec::new()));
+        let (one, two) = cx.update(|cx| {
+            let probe = |seen: &Rc<RefCell<Vec<Option<String>>>>, cx: &mut gpui::App| -> AnyView {
+                cx.new(|_| Probe { seen: seen.clone() }).into()
+            };
+            let one = probe(&seen_one, cx);
+            let two = probe(&seen_two, cx);
+            let one: AnyView = cx.new(|_| ScreenScope::new("app::One", one)).into();
+            let two: AnyView = cx.new(|_| ScreenScope::new("app::Two", two)).into();
+            (one, two)
+        });
+        let window = cx.open_window(Size::new(px(400.0), px(300.0)), |_, _| Switcher {
+            first: one,
+            second: two,
+            show_second: false,
+        });
+        let root = window.entity(cx).expect("window root");
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked_with_frame();
+        root.update(&mut visual, |switcher, cx| {
+            switcher.show_second = true;
+            cx.notify();
+        });
+        visual.run_until_parked_with_frame();
+        assert!(!seen_one.borrow().is_empty() && !seen_two.borrow().is_empty());
+        assert!(
+            seen_one
+                .borrow()
+                .iter()
+                .all(|n| n.as_deref() == Some("app::One"))
+        );
+        assert!(
+            seen_two
+                .borrow()
+                .iter()
+                .all(|n| n.as_deref() == Some("app::Two"))
+        );
+        assert_eq!(ActiveScreen::current(), None);
+    }
+}

@@ -2,6 +2,7 @@
 
 use gpui::{AnyElement, AnyView, IntoElement, ParentElement, Pixels, SharedString, Styled, div};
 use greece_ui::ScrollArea;
+use greece_ui::ui_memory::UiScope;
 
 /// The Center slot.
 ///
@@ -9,6 +10,8 @@ use greece_ui::ScrollArea;
 /// shell root can stay clipped. Without it the view is placed as is.
 pub struct Content {
     view: Option<AnyView>,
+    /// Name of the screen `view` shows, when it is one.
+    screen: Option<SharedString>,
     center: Option<AnyView>,
     scroll: bool,
     max_width: Option<Pixels>,
@@ -26,6 +29,7 @@ impl Content {
     pub fn new() -> Self {
         Self {
             view: None,
+            screen: None,
             center: None,
             scroll: false,
             max_width: None,
@@ -53,6 +57,7 @@ impl Content {
 
     /// Sets the current view.
     pub fn set_view(&mut self, view: AnyView) {
+        self.screen = crate::screen::screen_view_name(&view);
         self.view = Some(view);
     }
 
@@ -76,14 +81,25 @@ impl Content {
         }
         let mut center = div().flex_1().min_w_0().min_h_0().h_full();
         if let Some(view) = view {
+            // Each screen has its own scroll handle and saved offset (8.7). The
+            // scope is held while the area is built, where it reads its key.
+            let _scope = self.screen.as_ref().map(|name| UiScope::enter(name));
             center = center.child(
-                ScrollArea::new(SharedString::from("greece-scroll-center"))
+                ScrollArea::new(self.scroll_id())
                     .keyboard(false)
                     .size_full()
                     .child(self.wrap(view.into_any_element())),
             );
         }
         center.into_any_element()
+    }
+
+    /// `greece-scroll-center`, plus the screen name when the view is a screen.
+    pub(crate) fn scroll_id(&self) -> SharedString {
+        match &self.screen {
+            Some(name) => SharedString::from(format!("greece-scroll-center:{name}")),
+            None => SharedString::from("greece-scroll-center"),
+        }
     }
 
     /// Applies `padding` and `max_width` around `element`.
