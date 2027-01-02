@@ -45,11 +45,12 @@ use gpui::{
     Stateful, StyleRefinement, Window, div, px, transparent_black,
 };
 
-use crate::blocks::behavior::{BoundsProbe, TabStop};
+use crate::blocks::behavior::{BoundsProbe, RovingStop};
 use crate::blocks::{Scope, Slot};
 use crate::blocks::motion::ContentSwitch;
 use crate::blocks::prelude::*;
-use crate::components::overlay::{Menu, MenuItem, Placement, Popover, Popovers};
+use crate::blocks::behavior::Placement;
+use crate::components::overlay::{Menu, MenuItem, Popover, Popovers};
 use crate::components::structure::{child_id, layout_spring};
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
@@ -434,7 +435,7 @@ impl RenderOnce for TabBar {
             (0..shown.len())
                 .filter_map(|p| state.read(cx).handle(p).cloned())
                 .enumerate()
-                .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == TabStop::Own))
+                .map(|(p, h)| h.tab_stop(roving.tab_stop(p, chosen, &enabled) == RovingStop::Own))
                 .collect(),
         );
         let (strip_probe, probes) = tab_probes(&self.id, count, window, cx);

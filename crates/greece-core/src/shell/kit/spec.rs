@@ -3,6 +3,7 @@
 use crate::room::Breakpoints;
 use crate::shell::ShellId;
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div};
+use greece_ui::blocks::shrink_cell;
 
 use super::host::{ShellHost, ShellLayout};
 use super::modules::{Content, Floating, FootingBar, Modules, Nav, Sides, TitleBar};
@@ -27,7 +28,7 @@ impl ShellLayout for SpecLayout {
 /// The standard arrangement: a row of `[nav or left] [content] [right]`,
 /// then the footing, with side overlays and the floating region on top.
 pub fn standard_frame(parts: &mut Parts) -> AnyElement {
-    let mut middle = div().flex().flex_row().flex_1().min_w_0().min_h_0();
+    let mut middle = shrink_cell().flex().flex_row().min_h_0();
     if let Some(nav) = parts.nav() {
         middle = middle.child(nav);
     } else if let Some(left) = parts.left() {

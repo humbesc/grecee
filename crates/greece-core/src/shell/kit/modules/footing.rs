@@ -9,6 +9,7 @@ use gpui::{
     div, px,
 };
 use greece_ui::ThemeContextExt;
+use greece_ui::blocks::shrink_cell;
 
 use crate::shell::kit::capability::{Measured, Rendered, ScreenAware, ScreenParts};
 use crate::shell::kit::frame::Frame;
@@ -246,11 +247,9 @@ impl ScreenAware for FootingBar {
 
 impl FootingBar {
     fn left_section(&self, frame: &Frame, overflow_needed: bool) -> Div {
-        let mut left = div()
+        let mut left = shrink_cell()
             .flex()
             .flex_row()
-            .flex_1()
-            .min_w_0()
             .items_center()
             .gap(px(4.0));
         if self.has_left {
@@ -294,11 +293,9 @@ impl FootingBar {
 
     fn right_section(&self, frame: &Frame, overflow_needed: bool, text_color: Hsla) -> Div {
         let bar = &self.bar;
-        let mut right = div()
+        let mut right = shrink_cell()
             .flex()
             .flex_row()
-            .flex_1()
-            .min_w_0()
             .items_center()
             .justify_end()
             .gap(px(4.0));

@@ -32,7 +32,10 @@ impl MsgArgs {
         let mut pairs = self.0.as_deref().cloned().unwrap_or_default();
         pairs.retain(|(existing, _)| *existing != name);
         pairs.push((name, value));
-        Self(Some(Arc::new(pairs)))
+        // shortcut: FluentValue is not Sync; Msg is only used on the UI thread. Upgrade if Msg must cross threads.
+        #[allow(clippy::arc_with_non_send_sync)]
+        let shared = Arc::new(pairs);
+        Self(Some(shared))
     }
 
     fn to_fluent(&self) -> Option<FluentArgs<'static>> {

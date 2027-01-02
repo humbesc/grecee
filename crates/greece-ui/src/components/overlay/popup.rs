@@ -27,7 +27,7 @@ use gpui::{
 };
 
 use super::menu::{Menu, MenuEntry, MenuItem};
-use super::Placement;
+use crate::blocks::behavior::Placement;
 use crate::blocks::behavior::{BoundsProbe, Dismiss};
 use crate::blocks::levels::{FocusClaim, Host, OverlayData};
 use crate::blocks::{Scope, Slot};

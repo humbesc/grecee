@@ -170,6 +170,8 @@ impl Lane {
             )
     }
 
+    // shortcut: eight arguments; group look, shared and focus into one struct when this grows.
+    #[allow(clippy::too_many_arguments)]
     /// Handle `i`: its node, numeric value for screen readers, input and bubble.
     fn handle(
         &self,

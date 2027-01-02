@@ -17,7 +17,7 @@ pub enum DismissSource {
     Scrim,
 }
 
-/// A handler that receives what dismissed the overlay.
+/// `Fn(A, &mut Window, &mut App)`, the handler alias components redeclared.
 pub type Callback<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
 
 /// Which sources dismiss, and the trigger area that does not count as "outside".

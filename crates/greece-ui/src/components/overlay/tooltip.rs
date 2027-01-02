@@ -26,7 +26,7 @@ use gpui::{AnyElement, App, ElementId, IntoElement, Role, Window, div, px};
 use crate::blocks::behavior::Dismiss;
 use crate::blocks::levels::{FocusClaim, Host, Overlay as OverlayLevel, OverlayData};
 use crate::blocks::visual::Layer;
-use super::Placement;
+use crate::blocks::behavior::Placement;
 use crate::msg::Msg;
 use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;

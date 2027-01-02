@@ -87,11 +87,10 @@ pub fn recall<T: DeserializeOwned>(key: &UiKey, cx: &App) -> Option<T> {
 }
 
 pub fn remember<T: Serialize>(key: &UiKey, value: &T, cx: &mut App) {
-    if let Some(handle) = cx.try_global::<UiMemoryHandle>().cloned() {
-        if let Ok(value) = serde_json::to_value(value) {
+    if let Some(handle) = cx.try_global::<UiMemoryHandle>().cloned()
+        && let Ok(value) = serde_json::to_value(value) {
             handle.0.remember(key, value, cx);
         }
-    }
 }
 
 pub fn forget(key: &UiKey, cx: &mut App) {

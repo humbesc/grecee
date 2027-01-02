@@ -4,9 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, Bounds, IntoElement, Pixels, Point, anchored, canvas, deferred, px};
+use gpui::{App, Bounds, IntoElement, Pixels, Point, anchored, canvas, deferred, point, px};
 
-use crate::components::overlay::Placement;
 use crate::theme::ThemeContextExt as _;
 
 /// Measures the bounds of the element it is placed in (an absolute, full-size canvas).
@@ -82,6 +81,50 @@ impl Floating {
     }
 }
 
+/// Which side of the trigger the surface prefers, and how it lines up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Placement {
+    /// Below the trigger, left edges aligned.
+    #[default]
+    BottomStart,
+    /// Below the trigger, right edges aligned.
+    BottomEnd,
+    /// Above the trigger, left edges aligned.
+    TopStart,
+    /// Above the trigger, right edges aligned.
+    TopEnd,
+    /// Left of the trigger, tops aligned.
+    Start,
+    /// Right of the trigger, tops aligned.
+    End,
+}
+
+impl Placement {
+    /// The trigger corner the surface attaches to, and the surface corner that
+    /// sits on it.
+    pub fn corners(self) -> (gpui::Anchor, gpui::Anchor) {
+        match self {
+            Placement::BottomStart => (gpui::Anchor::BottomLeft, gpui::Anchor::TopLeft),
+            Placement::BottomEnd => (gpui::Anchor::BottomRight, gpui::Anchor::TopRight),
+            Placement::TopStart => (gpui::Anchor::TopLeft, gpui::Anchor::BottomLeft),
+            Placement::TopEnd => (gpui::Anchor::TopRight, gpui::Anchor::BottomRight),
+            Placement::Start => (gpui::Anchor::TopLeft, gpui::Anchor::TopRight),
+            Placement::End => (gpui::Anchor::TopRight, gpui::Anchor::TopLeft),
+        }
+    }
+
+    /// The gap to leave between trigger and surface, as an offset that points
+    /// away from the trigger. GPUI flips it together with the placement.
+    pub fn offset(self, gap: Pixels) -> Point<Pixels> {
+        match self {
+            Placement::BottomStart | Placement::BottomEnd => point(px(0.0), gap),
+            Placement::TopStart | Placement::TopEnd => point(px(0.0), -gap),
+            Placement::Start => point(-gap, px(0.0)),
+            Placement::End => point(gap, px(0.0)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::{point, size};
@@ -95,5 +138,24 @@ mod tests {
         let bounds = Bounds::new(point(px(1.0), px(2.0)), size(px(3.0), px(4.0)));
         a.cell().set(bounds);
         assert_eq!(b.get(), bounds);
+    }
+
+    #[test]
+    fn placements_attach_to_the_opposite_corner_of_the_surface() {
+        let (corner, anchor) = Placement::BottomStart.corners();
+        assert_eq!((corner, anchor), (gpui::Anchor::BottomLeft, gpui::Anchor::TopLeft));
+        assert_eq!(
+            Placement::End.corners(),
+            (gpui::Anchor::TopRight, gpui::Anchor::TopLeft)
+        );
+    }
+
+    #[test]
+    fn offset_points_away_from_the_trigger() {
+        let gap = px(4.0);
+        assert_eq!(Placement::BottomStart.offset(gap).y, gap);
+        assert_eq!(Placement::TopEnd.offset(gap).y, -gap);
+        assert_eq!(Placement::Start.offset(gap).x, -gap);
+        assert_eq!(Placement::End.offset(gap).x, gap);
     }
 }
