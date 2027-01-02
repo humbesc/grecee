@@ -16,7 +16,7 @@ use gpui::prelude::*;
 use gpui::{App, ElementId, Role, Window, WindowAppearance, div, px};
 
 use super::rows::{Change, Rows};
-use crate::motion::{MotionPace, MotionSettings, ReduceMotion, set_motion_pace, set_reduce_motion};
+use crate::motion::{MotionContextExt as _, MotionPace, ReduceMotion, set_motion_pace, set_reduce_motion};
 use crate::msg::Msg;
 use crate::theme::{
     MAX_SCALE, MIN_SCALE, Rounding, RowSize, Theme, ThemeContextExt as _, ThemeOverrides, set_theme,
@@ -138,7 +138,7 @@ impl AppearanceSettings {
     /// not what a [`ThemeChoice`] builds (a custom palette), so it is not saved.
     pub fn from_globals(cx: &App) -> Option<Self> {
         let theme = cx.theme();
-        let motion = MotionSettings::from_app(cx);
+        let motion = cx.motion_settings();
         let asked = cx.try_global::<AppliedChoice>().map(|c| c.0);
         let resolved = if theme.is_dark { ThemeChoice::Dark } else { ThemeChoice::Light };
         let mut settings = Self {

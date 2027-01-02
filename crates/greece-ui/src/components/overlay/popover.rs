@@ -28,57 +28,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{Anchor, AnyElement, App, ElementId, Pixels, Point, Window, div, point, px};
+use gpui::{AnyElement, App, ElementId, Window, div, px};
 
+use crate::blocks::behavior::Placement;
 use crate::blocks::levels::{Host, Overlay as OverlayLevel, OverlayData};
 use crate::blocks::visual::Layer;
 use crate::msg::Msg;
 use crate::surface::Glass as _;
 use crate::theme::ThemeContextExt as _;
-
-/// Which side of the trigger the surface prefers, and how it lines up.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Placement {
-    /// Below the trigger, left edges aligned.
-    #[default]
-    BottomStart,
-    /// Below the trigger, right edges aligned.
-    BottomEnd,
-    /// Above the trigger, left edges aligned.
-    TopStart,
-    /// Above the trigger, right edges aligned.
-    TopEnd,
-    /// Left of the trigger, tops aligned.
-    Start,
-    /// Right of the trigger, tops aligned.
-    End,
-}
-
-impl Placement {
-    /// The trigger corner the surface attaches to, and the surface corner that
-    /// sits on it.
-    pub fn corners(self) -> (Anchor, Anchor) {
-        match self {
-            Placement::BottomStart => (Anchor::BottomLeft, Anchor::TopLeft),
-            Placement::BottomEnd => (Anchor::BottomRight, Anchor::TopRight),
-            Placement::TopStart => (Anchor::TopLeft, Anchor::BottomLeft),
-            Placement::TopEnd => (Anchor::TopRight, Anchor::BottomRight),
-            Placement::Start => (Anchor::TopLeft, Anchor::TopRight),
-            Placement::End => (Anchor::TopRight, Anchor::TopLeft),
-        }
-    }
-
-    /// The gap to leave between trigger and surface, as an offset that points
-    /// away from the trigger. GPUI flips it together with the placement.
-    pub fn offset(self, gap: Pixels) -> Point<Pixels> {
-        match self {
-            Placement::BottomStart | Placement::BottomEnd => point(px(0.0), gap),
-            Placement::TopStart | Placement::TopEnd => point(px(0.0), -gap),
-            Placement::Start => point(-gap, px(0.0)),
-            Placement::End => point(gap, px(0.0)),
-        }
-    }
-}
 
 /// A set of popovers of which at most one is open. Cheap to clone; clones
 /// share the same state. Keep one in caller state and pass it to each
@@ -263,24 +220,5 @@ mod tests {
         assert!(group.is_open(&b), "closing a non-open id changes nothing");
         group.close_if(&b);
         assert!(!group.is_open(&b));
-    }
-
-    #[test]
-    fn placements_attach_to_the_opposite_corner_of_the_surface() {
-        let (corner, anchor) = Placement::BottomStart.corners();
-        assert_eq!((corner, anchor), (Anchor::BottomLeft, Anchor::TopLeft));
-        assert_eq!(
-            Placement::End.corners(),
-            (Anchor::TopRight, Anchor::TopLeft)
-        );
-    }
-
-    #[test]
-    fn offset_points_away_from_the_trigger() {
-        let gap = px(4.0);
-        assert_eq!(Placement::BottomStart.offset(gap).y, gap);
-        assert_eq!(Placement::TopEnd.offset(gap).y, -gap);
-        assert_eq!(Placement::Start.offset(gap).x, -gap);
-        assert_eq!(Placement::End.offset(gap).x, gap);
     }
 }

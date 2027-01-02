@@ -24,7 +24,7 @@ use crate::blocks::behavior::{
 use crate::blocks::motion::{Animator, Transitions};
 use crate::blocks::state::{Scope, Slot};
 use crate::blocks::visual::Layer;
-use crate::components::overlay::Placement;
+use crate::blocks::behavior::Placement;
 use crate::motion::Presence;
 use crate::msg::Msg;
 use crate::theme::{Intent, Motion};

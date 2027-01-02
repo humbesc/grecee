@@ -14,7 +14,7 @@ use greece::gpui::{
     ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 use greece::motion::{
-    Cascade, CubicBezier, Flight, FlightRect, FrameClock, HoverFade, MotionSettings, Presence,
+    Cascade, CubicBezier, Flight, FlightRect, FrameClock, HoverFade, MotionContextExt as _, MotionSettings, Presence,
     PressScale, PressStrength, Springs, ease_in_out_cubic, ease_out_cubic, ease_out_expo,
     smoothstep,
 };
@@ -78,7 +78,7 @@ fn keyed<V: Render>(
 
 /// Advances time for one demo view and returns the settings used.
 fn tick(clock: &mut FrameClock, cx: &App) -> (f32, MotionSettings) {
-    (clock.tick(Instant::now()), MotionSettings::from_app(cx))
+    (clock.tick(Instant::now()), cx.motion_settings())
 }
 
 /// A labelled readout line, for example `amount: 0.42`.
