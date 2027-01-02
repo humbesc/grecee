@@ -6,7 +6,7 @@
 use gpui::{Pixels, px};
 
 /// User-selectable corner rounding. Sets `radius_sm`, `radius_md` and `radius_lg`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Rounding {
     /// Sharp corners.
     Square,
@@ -32,7 +32,7 @@ impl Rounding {
 }
 
 /// User-selectable row density for tables and lists.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum RowSize {
     /// Dense rows.
     Compact,

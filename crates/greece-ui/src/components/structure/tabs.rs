@@ -2,7 +2,10 @@
 //!
 //! Responsibility: show which of several panels is chosen and report a
 //! request to choose another. The chosen index stays with the caller
-//! (controlled). What a panel holds is the caller's business.
+//! (controlled) when the caller passes it with `selected`. Without `selected`
+//! the strip holds the choice itself, and when its id is a fixed name it saves
+//! the choice through `UiMemory` on a user click or key and restores it next
+//! run. What a panel holds is the caller's business.
 //!
 //! Layer: sits on whatever surface holds it. Two styles: [`TabStyle::Segmented`]
 //! (a filled track with a raised chosen tab) and [`TabStyle::Underline`] (a
@@ -51,6 +54,7 @@ use crate::components::structure::{child_id, layout_spring};
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
 use crate::theme::{Theme, ThemeContextExt as _};
+use crate::ui_memory::{UiKey, recall, remember};
 
 /// The tabs drawn in the strip when `chosen` must stay visible.
 fn visible(count: usize, chosen: usize, max: Option<usize>) -> std::ops::Range<usize> {
@@ -108,11 +112,34 @@ type Change = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 pub struct TabBar {
     id: ElementId,
     tabs: Vec<Tab>,
-    selected: usize,
+    /// The caller's value. `None`: the strip holds the choice (and may save it).
+    selected: Option<usize>,
+    /// The index drawn this frame. Set by `resolve`.
+    chosen: usize,
+    resolved: bool,
     style: TabStyle,
     max_visible: Option<usize>,
     label: Option<Msg>,
     on_change: Option<Change>,
+}
+
+/// The choice a strip holds when the caller passes none.
+#[derive(Default)]
+struct Held {
+    /// The user's last choice, or the recalled one. Not clamped: a saved index
+    /// past the end shows as the last tab and waits for the list to grow.
+    wanted: usize,
+    loaded: bool,
+    /// `Some` when the id is stable enough to save under.
+    key: Option<UiKey>,
+}
+
+/// Only a fixed name is a stable id; counters and pointers change between runs.
+fn stable_name(id: &ElementId) -> Option<&str> {
+    match id {
+        ElementId::Name(name) => Some(name),
+        _ => None,
+    }
 }
 
 impl TabBar {
@@ -121,7 +148,9 @@ impl TabBar {
         Self {
             id: id.into(),
             tabs: Vec::new(),
-            selected: 0,
+            selected: None,
+            chosen: 0,
+            resolved: false,
             style: TabStyle::default(),
             max_visible: None,
             label: None,
@@ -135,9 +164,9 @@ impl TabBar {
         self
     }
 
-    /// Sets the chosen tab index.
+    /// Sets the chosen tab index. The caller then owns the choice and nothing is saved.
     pub fn selected(mut self, index: usize) -> Self {
-        self.selected = index;
+        self.selected = Some(index);
         self
     }
 
@@ -176,7 +205,7 @@ impl TabBar {
     ) -> AnyElement {
         let theme = &cx.theme().clone();
         let tab = &self.tabs[index];
-        let selected = index == self.selected;
+        let selected = index == self.chosen;
         let disabled = tab.disabled;
         let segmented = self.style == TabStyle::Segmented;
         let style = tab_style(theme, selected, segmented, line);
@@ -216,7 +245,7 @@ impl TabBar {
         if self.style != TabStyle::Underline {
             return None;
         }
-        let (origin, tab) = (strip.get(), probes.get(self.selected)?.get());
+        let (origin, tab) = (strip.get(), probes.get(self.chosen)?.get());
         if tab.size.width <= px(0.0) {
             return None;
         }
@@ -227,6 +256,52 @@ impl TabBar {
         let moved_width = layout_spring::width(&id, "size", width, false, window, cx);
         (moved_left.is_some() || moved_width.is_some())
             .then(|| (moved_left.unwrap_or(left), moved_width.unwrap_or(width)))
+    }
+
+    /// Fixes the index to draw this frame and, when the caller passed none,
+    /// takes it from the held state (recalled on the first frame) and routes
+    /// user choices into that state. Safe to call twice.
+    fn resolve(&mut self, window: &mut Window, cx: &mut App) {
+        if std::mem::replace(&mut self.resolved, true) {
+            return;
+        }
+        if let Some(index) = self.selected {
+            self.chosen = index;
+            return;
+        }
+        let held = Scope::new(&self.id).slot(Slot::Part("chosen"), window, cx, |_, _| Held::default());
+        if !held.read(cx).loaded {
+            let key = stable_name(&self.id).map(|name| UiKey::scoped("tab", name));
+            let wanted = key.as_ref().and_then(|key| recall::<usize>(key, cx));
+            held.update(cx, |h, _| {
+                h.loaded = true;
+                h.wanted = wanted.unwrap_or(0);
+                h.key = key;
+            });
+        }
+        let wanted = held.read(cx).wanted;
+        // A saved index past the end, or on a disabled tab, is shown clamped and not written.
+        let last = self.tabs.len().saturating_sub(1);
+        self.chosen = match self.tabs.get(wanted) {
+            Some(tab) if !tab.disabled => wanted,
+            Some(_) => 0,
+            None => wanted.min(last),
+        };
+        let caller = self.on_change.take();
+        self.on_change = Some(Rc::new(move |index, window, cx| {
+            let key = held.update(cx, |h, cx| {
+                h.wanted = index;
+                cx.notify();
+                h.key.clone()
+            });
+            if let Some(key) = key {
+                remember(&key, &index, cx);
+            }
+            window.refresh();
+            if let Some(caller) = &caller {
+                caller(index, window, cx);
+            }
+        }));
     }
 
     /// The "More" menu holding the tabs that do not fit in the strip.
@@ -332,14 +407,15 @@ fn more_trigger(
 }
 
 impl RenderOnce for TabBar {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.resolve(window, cx);
         let popovers = Scope::new(&self.id)
             .slot(Slot::Part("more"), window, cx, |_, _| Popovers::new())
             .read(cx)
             .clone();
         let theme = &cx.theme().clone();
         let count = self.tabs.len();
-        let shown = visible(count, self.selected, self.max_visible);
+        let shown = visible(count, self.chosen, self.max_visible);
         let rest: Vec<usize> = (0..count).filter(|i| !shown.contains(i)).collect();
         // One tab stop: the chosen tab, or the first enabled one.
         let roving = Roving {
@@ -353,7 +429,7 @@ impl RenderOnce for TabBar {
         };
         let state = roving.state(window, cx);
         let enabled: Vec<bool> = shown.clone().map(|i| !self.tabs[i].disabled).collect();
-        let chosen = self.selected.checked_sub(shown.start);
+        let chosen = self.chosen.checked_sub(shown.start);
         let handles: Rc<Vec<FocusHandle>> = Rc::new(
             (0..shown.len())
                 .filter_map(|p| state.read(cx).handle(p).cloned())
@@ -513,9 +589,10 @@ impl Tabs {
 }
 
 impl RenderOnce for Tabs {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.bar.resolve(window, cx);
         let tabs_id = self.bar.id.clone();
-        let chosen = self.labels.get(self.bar.selected).cloned();
+        let chosen = self.labels.get(self.bar.chosen).cloned();
         let mut root = div()
             .flex()
             .flex_col()
