@@ -432,6 +432,7 @@ fn watch_store<S: Persist>(cx: &mut App) {
     let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
     let generation = Arc::new(AtomicU64::new(0));
     cx.observe(&entity, move |_entity, cx| {
+        save_secrets::<S>(cx);
         let current = generation.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
         let generation = generation.clone();
         // gpui's clock, so tests can `advance_clock` past the debounce.
@@ -554,6 +555,9 @@ pub(crate) struct Persistence {
     writers: Arc<Mutex<HashMap<String, Arc<Writer>>>>,
     baselines: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     last_error: Arc<Mutex<Option<String>>>,
+    /// Last secret value known to match the keyring, by keyring name (design 7.4). A name is
+    /// present only after its read finished, so an early change cannot delete a stored secret.
+    secret_last: Arc<Mutex<HashMap<String, Option<String>>>>,
 }
 
 impl Global for Persistence {}
@@ -619,6 +623,7 @@ impl Persistence {
             writers: self.writers.clone(),
             baselines: self.baselines.clone(),
             last_error: self.last_error.clone(),
+            secret_last: self.secret_last.clone(),
         }
     }
 
@@ -740,10 +745,134 @@ pub fn init(
         writers: Arc::new(Mutex::new(HashMap::new())),
         baselines: Arc::new(Mutex::new(HashMap::new())),
         last_error: Arc::new(Mutex::new(None)),
+        secret_last: Arc::new(Mutex::new(HashMap::new())),
     });
 }
 
 fn load_store<S: Persist>(cx: &mut App) {
+    load_store_json::<S>(cx);
+    load_secrets::<S>(cx);
+}
+
+/// Normal form of a secret value: an empty string is "no secret".
+fn secret_value(value: Option<String>) -> Option<String> {
+    value.filter(|value| !value.is_empty())
+}
+
+/// Reads the secret fields of `S` through the channel on `Io` (design 7.4). The result is applied
+/// on the main thread; the store notifies but no JSON write follows, since secrets are not in it.
+fn load_secrets<S: Persist>(cx: &mut App) {
+    let fields = S::secrets();
+    if fields.is_empty() {
+        return;
+    }
+    let (Some(channel), Some(io)) = (
+        cx.try_global::<SecretChannel>().cloned(),
+        cx.try_global::<crate::io::Io>().cloned(),
+    ) else {
+        return;
+    };
+    let persistence = cx.global::<Persistence>().clone_handle();
+    let key = persistence.store_key(S::KEY, S::SCOPE);
+    if S::SCOPE == Scope::User && key.part.is_none() {
+        return;
+    }
+    let names: Vec<(&'static str, String)> = fields
+        .iter()
+        .map(|field| (field.name, secret_name(&key, field.name)))
+        .collect();
+    let read = {
+        let names = names.clone();
+        async move {
+            let mut out = Vec::new();
+            for (field, name) in names {
+                out.push((field, channel.load(&name).await));
+            }
+            out
+        }
+    };
+    io.spawn_silent(read, cx, move |results, cx| {
+        if persistence.store_key(S::KEY, S::SCOPE) != key {
+            return; // the user changed while reading
+        }
+        let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
+        entity.update(cx, |store, cx| {
+            let mut last = persistence
+                .secret_last
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for (field, result) in results {
+                let name = secret_name(&key, field);
+                let value = match result {
+                    Some(value) => {
+                        store.put_secret(field, value.clone());
+                        secret_value(value)
+                    }
+                    // Unavailable, timeout or error: keep the in-memory value.
+                    None => store
+                        .take_secrets()
+                        .into_iter()
+                        .find(|(taken, _)| *taken == field)
+                        .and_then(|(_, value)| secret_value(value)),
+                };
+                last.insert(name, value);
+            }
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// Writes the secret fields that changed since the last known keyring value, through the channel
+/// on `Io`. Fields whose read has not finished are skipped.
+fn save_secrets<S: Persist>(cx: &mut App) {
+    if S::secrets().is_empty() {
+        return;
+    }
+    let (Some(channel), Some(io)) = (
+        cx.try_global::<SecretChannel>().cloned(),
+        cx.try_global::<crate::io::Io>().cloned(),
+    ) else {
+        return;
+    };
+    let persistence = cx.global::<Persistence>().clone_handle();
+    let key = persistence.store_key(S::KEY, S::SCOPE);
+    if S::SCOPE == Scope::User && key.part.is_none() {
+        return;
+    }
+    let entity = cx.global::<crate::store::StoreEntity<S>>().entity.clone();
+    let current = entity.read(cx).take_secrets();
+    let mut changed = Vec::new();
+    {
+        let mut last = persistence
+            .secret_last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (field, value) in current {
+            let name = secret_name(&key, field);
+            let value = secret_value(value);
+            if last.get(&name).is_some_and(|known| *known != value) {
+                last.insert(name.clone(), value.clone());
+                changed.push((name, value));
+            }
+        }
+    }
+    if changed.is_empty() {
+        return;
+    }
+    io.spawn_silent(
+        async move {
+            for (name, value) in changed {
+                channel.save(&name, value).await;
+            }
+        },
+        cx,
+        |(), _| {},
+    )
+    .detach();
+}
+
+fn load_store_json<S: Persist>(cx: &mut App) {
     let persistence = cx.global::<Persistence>().clone_handle();
     let key = persistence.store_key(S::KEY, S::SCOPE);
     if S::SCOPE == Scope::User && key.part.is_none() {

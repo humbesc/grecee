@@ -56,6 +56,7 @@ pub(super) fn run(app: App, cx: &mut GpuiApp) {
     // session-end hooks global.
     let _ = store::init_stores(cx, stores);
     crate::persistence::ui_state::install(cx);
+    crate::persistence::theme_sync::init(cx);
     let session_end = store::init_session(cx);
 
     cx.set_quit_mode(gpui::QuitMode::LastWindowClosed);
@@ -224,14 +225,19 @@ fn open_main_window(
             ..Default::default()
         })
     };
-    let bounds = Bounds::centered(None, DEFAULT_BOUNDS_SIZE, cx);
+    let bounds = crate::persistence::window_sync::initial_bounds(cx, min_size, DEFAULT_BOUNDS_SIZE);
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_bounds: Some(bounds),
         titlebar,
         app_id: Some(bundle_id),
         window_min_size: Some(min_size),
         ..Default::default()
     };
-    cx.open_window(options, move |_, _| root)
-        .detach_and_log_err(cx);
+    cx.open_window(options, move |window, cx| {
+        root.update(cx, |_, cx| {
+            crate::persistence::window_sync::watch(window, cx);
+        });
+        root
+    })
+    .detach_and_log_err(cx);
 }
