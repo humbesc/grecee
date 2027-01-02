@@ -3,10 +3,11 @@
 //! Every animated demo is a small view that owns its motion state, ticks it
 //! with a [`FrameClock`] on each render and asks for the next frame while it
 //! moves. A readout shows the live value. Reduced motion and pace come from
-//! the global gallery controls through `MotionSettings::from_app`.
+//! the global gallery controls through `cx.motion_settings()`.
 //! Keyboard: the demo buttons are plain mouse targets; the motion types have
 //! no key handling of their own.
 
+use crate::state::keyed_state;
 use std::time::Instant;
 
 use greece::gpui::{
@@ -14,9 +15,9 @@ use greece::gpui::{
     ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 use greece::motion::{
-    Cascade, CubicBezier, Flight, FlightRect, FrameClock, HoverFade, MotionContextExt as _, MotionSettings, Presence,
-    PressScale, PressStrength, Springs, ease_in_out_cubic, ease_out_cubic, ease_out_expo,
-    smoothstep,
+    Cascade, CubicBezier, Flight, FlightRect, FrameClock, HoverFade, MotionContextExt as _,
+    MotionSettings, Presence, PressScale, PressStrength, Springs, ease_in_out_cubic,
+    ease_out_cubic, ease_out_expo, smoothstep,
 };
 use greece::{Msg, Theme, ThemeContextExt as _};
 
@@ -71,9 +72,7 @@ fn keyed<V: Render>(
     key: &'static str,
     init: fn(&mut Context<V>) -> V,
 ) -> AnyElement {
-    window
-        .use_keyed_state(key, cx, move |_, cx| init(cx))
-        .into_any_element()
+    keyed_state(window, key, cx, move |_, cx| init(cx)).into_any_element()
 }
 
 /// Advances time for one demo view and returns the settings used.

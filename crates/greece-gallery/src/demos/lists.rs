@@ -5,6 +5,7 @@
 //! file does not embed yet (REQUEST in the agent report), so `entries`
 //! registers it once. Remove that call when the embed lands.
 
+use crate::state::keyed_state;
 use greece::gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement, ScrollHandle,
     StatefulInteractiveElement as _, Styled, Window, div, px,
@@ -55,12 +56,11 @@ fn row_text(ix: usize) -> Msg {
 }
 
 fn virtual_list(window: &mut Window, cx: &mut App) -> AnyElement {
-    let state = window
-        .use_keyed_state("demo-virtual-state", cx, |_, cx| {
-            VirtualListState::new(cx, ROWS).overscan(8)
-        })
-        .read(cx)
-        .clone();
+    let state = keyed_state(window, "demo-virtual-state", cx, |_, cx| {
+        VirtualListState::new(cx, ROWS).overscan(8)
+    })
+    .read(cx)
+    .clone();
     let theme = cx.theme();
     let hover = theme.row_hover;
     let readout = Msg::key("gallery-lists-virtual-readout")
@@ -117,9 +117,8 @@ fn lazy(_window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn scroll_anchor(window: &mut Window, cx: &mut App) -> AnyElement {
-    let above = window.use_keyed_state("demo-anchor-rows", cx, |_, _| 3usize);
-    let handle = window
-        .use_keyed_state("demo-anchor-handle", cx, |_, _| ScrollHandle::new())
+    let above = keyed_state(window, "demo-anchor-rows", cx, |_, _| 3usize);
+    let handle = keyed_state(window, "demo-anchor-handle", cx, |_, _| ScrollHandle::new())
         .read(cx)
         .clone();
     let count = *above.read(cx);
@@ -164,8 +163,7 @@ fn scroll_anchor(window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn edge_fade(window: &mut Window, cx: &mut App) -> AnyElement {
-    let handle = window
-        .use_keyed_state("demo-fade-handle", cx, |_, _| ScrollHandle::new())
+    let handle = keyed_state(window, "demo-fade-handle", cx, |_, _| ScrollHandle::new())
         .read(cx)
         .clone();
     DemoFrame::new("EdgeFade", Status::Done)

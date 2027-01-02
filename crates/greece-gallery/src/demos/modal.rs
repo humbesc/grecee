@@ -6,11 +6,12 @@
 //! trait; the Modal fades itself (`.open(bool)`); its readout shows the open flag the host
 //! holds. Keys: Escape dismisses, Tab and Shift-Tab cycle inside the dialog.
 
+use crate::state::keyed_state;
+use greece::blocks::Overlay as _;
 use greece::gpui::{
     AnyElement, App, Context, Entity, FocusHandle, IntoElement, ParentElement, Render, Styled,
     Window, div, px,
 };
-use greece::blocks::Overlay as _;
 use greece::overlay::Overlay;
 use greece::{Button, ButtonVariant, Modal, ModalSize, Msg, ThemeContextExt as _};
 
@@ -141,7 +142,7 @@ impl Render for ModalHost {
 }
 
 fn host(window: &mut Window, cx: &mut App) -> Entity<ModalHost> {
-    window.use_keyed_state("modal-live-host", cx, |_, cx| ModalHost::new(cx))
+    keyed_state(window, "modal-live-host", cx, |_, cx| ModalHost::new(cx))
 }
 
 fn modal(window: &mut Window, cx: &mut App) -> AnyElement {
@@ -158,7 +159,11 @@ fn modal(window: &mut Window, cx: &mut App) -> AnyElement {
             "gallery-modal-state-medium",
             stage(
                 ModalSize::Medium,
-                sample("modal-medium", ModalSize::Medium, "gallery-modal-body-short"),
+                sample(
+                    "modal-medium",
+                    ModalSize::Medium,
+                    "gallery-modal-body-short",
+                ),
             ),
         )
         .state(

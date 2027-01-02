@@ -5,6 +5,7 @@
 //! and a note naming the keys that work. None of these components is
 //! translucent, so there is no surface stage.
 
+use crate::state::keyed_state;
 use greece::gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
 use greece::ui::blocks::Control as _;
 use greece::{Checkbox, Msg, Radio, RadioGroup, Switch, ThemeContextExt as _};
@@ -48,7 +49,7 @@ fn held<T: Clone + 'static>(
     key: &'static str,
     start: T,
 ) -> (greece::gpui::Entity<T>, T) {
-    let state = window.use_keyed_state(key, cx, move |_, _| start);
+    let state = keyed_state(window, key, cx, move |_, _| start);
     let value = state.read(cx).clone();
     (state, value)
 }

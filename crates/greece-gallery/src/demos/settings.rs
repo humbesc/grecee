@@ -5,6 +5,7 @@
 //! `AppearanceSettings::apply`. The plan's 14.8 states: default, every
 //! rounding, and a narrow width.
 
+use crate::state::keyed_state;
 use greece::gpui::{
     AnyElement, App, AppContext as _, IntoElement, ParentElement, Styled, Window, div, px,
 };
@@ -113,7 +114,9 @@ fn persisted_store(_window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn panel(window: &mut Window, cx: &mut App) -> AnyElement {
-    let held = window.use_keyed_state("settings-value", cx, |_, _| AppearanceSettings::default());
+    let held = keyed_state(window, "settings-value", cx, |_, _| {
+        AppearanceSettings::default()
+    });
     let value = *held.read(cx);
     let editor = |id: &'static str, start: AppearanceSettings| {
         let held = held.clone();

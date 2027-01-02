@@ -5,6 +5,7 @@
 //! live readout of the value the caller holds, and a note naming the keys.
 //! The cards and panels are opaque, so there is no surface stage.
 
+use crate::state::keyed_state;
 use greece::blocks::{Control as _, Pressable as _};
 use greece::gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
 use greece::{
@@ -45,7 +46,7 @@ fn held<T: Clone + 'static>(
     key: &'static str,
     start: T,
 ) -> (Entity<T>, T) {
-    let state = window.use_keyed_state(key, cx, move |_, _| start);
+    let state = keyed_state(window, key, cx, move |_, _| start);
     let value = state.read(cx).clone();
     (state, value)
 }

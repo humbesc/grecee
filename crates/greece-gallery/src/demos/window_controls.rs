@@ -4,6 +4,7 @@
 //! short and live. A press changes a readout instead of the demo window.
 //! The buttons sit on a title-bar colored strip, the layer they are made for.
 
+use crate::state::keyed_state;
 use greece::gpui::{
     AnyElement, App, IntoElement, ParentElement, Styled, Window, WindowButton, div, px,
 };
@@ -42,7 +43,7 @@ fn strip(cx: &App, child: impl IntoElement) -> impl IntoElement {
 }
 
 fn window_buttons(window: &mut Window, cx: &mut App) -> AnyElement {
-    let live = window.use_keyed_state("wc-live", cx, |_, _| None::<WindowButton>);
+    let live = keyed_state(window, "wc-live", cx, |_, _| None::<WindowButton>);
     let last = *live.read(cx);
     let readout = match last {
         Some(button) => Msg::key("gallery-wc-readout").arg("button", button.id()),

@@ -4,6 +4,7 @@
 //! caller holds, a refused or disabled case, a long and a short label, a
 //! narrow and a wide stage, and a note naming the keys or gestures that work.
 
+use crate::state::keyed_state;
 use greece::gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
@@ -40,7 +41,7 @@ fn held<T: Clone + 'static>(
     key: &'static str,
     start: T,
 ) -> (Entity<T>, T) {
-    let state = window.use_keyed_state(key, cx, move |_, _| start);
+    let state = keyed_state(window, key, cx, move |_, _| start);
     let value = state.read(cx).clone();
     (state, value)
 }

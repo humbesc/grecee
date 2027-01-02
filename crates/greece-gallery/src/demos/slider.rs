@@ -5,6 +5,7 @@
 //! readout of the value the caller holds, and a note naming the keys that
 //! work. Neither component is translucent, so there is no surface stage.
 
+use crate::state::keyed_state;
 use greece::gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
 use greece::{Msg, RangeSlider, Slider, ThemeContextExt as _};
 
@@ -35,7 +36,7 @@ fn held<T: Clone + 'static>(
     key: &'static str,
     start: T,
 ) -> (Entity<T>, T) {
-    let state = window.use_keyed_state(key, cx, move |_, _| start);
+    let state = keyed_state(window, key, cx, move |_, _| start);
     let value = state.read(cx).clone();
     (state, value)
 }
@@ -67,23 +68,40 @@ fn slider(window: &mut Window, cx: &mut App) -> AnyElement {
             .step(1.0)
     };
     let states = StateRow::new()
-        .state("gallery-slider-state-start", cell(CELL, base("sl-start", 0.0)))
-        .state("gallery-slider-state-middle", cell(CELL, base("sl-mid", 50.0)))
-        .state("gallery-slider-state-end", cell(CELL, base("sl-end", 100.0)))
+        .state(
+            "gallery-slider-state-start",
+            cell(CELL, base("sl-start", 0.0)),
+        )
+        .state(
+            "gallery-slider-state-middle",
+            cell(CELL, base("sl-mid", 50.0)),
+        )
+        .state(
+            "gallery-slider-state-end",
+            cell(CELL, base("sl-end", 100.0)),
+        )
         .state(
             "gallery-slider-state-stepped",
             cell(CELL, base("sl-step", 30.0).step(10.0).page_step(25.0)),
         )
         .state(
             "gallery-slider-state-bubble",
-            div().pt(px(40.0)).child(cell(CELL, base("sl-bubble", 65.0).bubble(true))),
+            div()
+                .pt(px(40.0))
+                .child(cell(CELL, base("sl-bubble", 65.0).bubble(true))),
         )
         .state(
             "gallery-slider-state-disabled",
             cell(CELL, base("sl-dis", 35.0).disabled(true)),
         )
-        .state("gallery-slider-state-short", cell(96.0, base("sl-short", 50.0)))
-        .state("gallery-slider-state-long", cell(480.0, base("sl-long", 50.0)))
+        .state(
+            "gallery-slider-state-short",
+            cell(96.0, base("sl-short", 50.0)),
+        )
+        .state(
+            "gallery-slider-state-long",
+            cell(480.0, base("sl-long", 50.0)),
+        )
         .state(
             "gallery-slider-state-live",
             div()
@@ -131,17 +149,22 @@ fn range_slider(window: &mut Window, cx: &mut App) -> AnyElement {
         )
         .state(
             "gallery-slider-state-range",
-            div().pt(px(40.0)).child(cell(
-                CELL,
-                base("rs-bubble", 10.0, 90.0).bubble(true),
-            )),
+            div()
+                .pt(px(40.0))
+                .child(cell(CELL, base("rs-bubble", 10.0, 90.0).bubble(true))),
         )
         .state(
             "gallery-slider-state-range-disabled",
             cell(CELL, base("rs-dis", 30.0, 60.0).disabled(true)),
         )
-        .state("gallery-slider-state-short", cell(96.0, base("rs-short", 20.0, 80.0)))
-        .state("gallery-slider-state-long", cell(480.0, base("rs-long", 20.0, 80.0)))
+        .state(
+            "gallery-slider-state-short",
+            cell(96.0, base("rs-short", 20.0, 80.0)),
+        )
+        .state(
+            "gallery-slider-state-long",
+            cell(480.0, base("rs-long", 20.0, 80.0)),
+        )
         .state(
             "gallery-slider-state-live",
             div()

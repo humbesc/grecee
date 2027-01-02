@@ -4,6 +4,7 @@
 //! long and short text, a live readout of the value the caller holds, and a
 //! note naming the keys that work.
 
+use crate::state::keyed_state;
 use greece::gpui::{AnyElement, App, Entity, IntoElement, ParentElement, Styled, Window, div, px};
 use greece::ui::blocks::{Control as _, FieldBox as _};
 use greece::{Field, Form, Msg, OtpInput, TextInput, ThemeContextExt as _};
@@ -31,7 +32,7 @@ pub fn entries() -> Vec<Entry> {
 /// A value the demo holds for the component, kept across frames.
 fn model(window: &mut Window, cx: &mut App, key: &'static str, initial: &str) -> Entity<String> {
     let initial = initial.to_owned();
-    window.use_keyed_state(key, cx, move |_, _| initial)
+    keyed_state(window, key, cx, move |_, _| initial)
 }
 
 /// Wires a [`TextInput`] to a held value, with no spoken name of its own.
@@ -182,7 +183,10 @@ fn otp_input(window: &mut Window, cx: &mut App) -> AnyElement {
     let states = StateRow::new()
         .state(
             "gallery-text-entry-state-live",
-            column([bind("otp-live-input", &live, 6, cx).into_any_element(), readout(&live_text, cx)]),
+            column([
+                bind("otp-live-input", &live, 6, cx).into_any_element(),
+                readout(&live_text, cx),
+            ]),
         )
         .state(
             "gallery-text-entry-state-full",
@@ -222,28 +226,31 @@ fn field(window: &mut Window, cx: &mut App) -> AnyElement {
     let states = StateRow::new()
         .state(
             "gallery-text-entry-state-hint",
-            column([Field::labelled("fd-plain", TextInput::new("fd-plain-input", "Ada"))
-                .label("gallery-text-entry-field-name")
-                .hint("gallery-text-entry-field-hint")
-                .into_any_element()]),
+            column([
+                Field::labelled("fd-plain", TextInput::new("fd-plain-input", "Ada"))
+                    .label("gallery-text-entry-field-name")
+                    .hint("gallery-text-entry-field-hint")
+                    .into_any_element(),
+            ]),
         )
         .state(
             "gallery-text-entry-state-error",
-            column([Field::labelled(
-                "fd-error",
-                input("fd-email-input", &email, cx).invalid(bad),
-            )
-            .label("gallery-text-entry-field-email")
-            .hint("gallery-text-entry-field-hint")
-            .error_if(bad, "gallery-text-entry-field-error")
-            .required(true)
-            .into_any_element()]),
+            column([
+                Field::labelled("fd-error", input("fd-email-input", &email, cx).invalid(bad))
+                    .label("gallery-text-entry-field-email")
+                    .hint("gallery-text-entry-field-hint")
+                    .error_if(bad, "gallery-text-entry-field-error")
+                    .required(true)
+                    .into_any_element(),
+            ]),
         )
         .state(
             "gallery-text-entry-state-short",
-            column([Field::labelled("fd-bare", TextInput::new("fd-bare-input", ""))
-            .label("gallery-text-entry-input-name")
-            .into_any_element()]),
+            column([
+                Field::labelled("fd-bare", TextInput::new("fd-bare-input", ""))
+                    .label("gallery-text-entry-input-name")
+                    .into_any_element(),
+            ]),
         );
     DemoFrame::new("Field", Status::Done)
         .child(states)

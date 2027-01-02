@@ -13,6 +13,7 @@ mod demos;
 mod frame;
 mod overview;
 mod route;
+mod state;
 
 use greece::ui::i18n::{EN_US_FTL, PSEUDO_LOCALE, pseudo_locale_source, register_ftl};
 use greece::{App, Theme};
