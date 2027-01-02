@@ -180,6 +180,7 @@ pub fn all() -> Vec<Entry> {
     entries.extend(demos::layers::entries());
     entries.extend(demos::layout::entries());
     entries.extend(demos::motion::entries());
+    entries.extend(demos::blocks::entries());
     entries.extend(demos::scroll::entries());
     entries.extend(demos::lists::entries());
     entries.extend(demos::buttons::entries());
