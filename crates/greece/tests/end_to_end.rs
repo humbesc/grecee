@@ -170,6 +170,7 @@ fn layout(visual: &mut VisualTestContext) -> LayoutContext {
 #[gpui::test]
 fn facade_nav_bar_renders_from_screen_metadata(cx: &mut TestAppContext) {
     let app = greece::App::new("dev.greece.nav-e2e")
+        .storage("default", greece::MemoryStorage::default())
         .initial(TestRoute::Home)
         .route_with::<HomeScreen>(HomeScreen::screen_reg().nav("Home", "icons/home.svg"))
         .route_with::<DetailScreen>(DetailScreen::screen_reg().nav("Detail", "icons/detail.svg"));
@@ -267,6 +268,7 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
     .unwrap();
 
     let app = greece::App::new("dev.greece.e2e")
+        .storage("default", greece::MemoryStorage::default())
         .title("End to End")
         .min_size(greece::gpui::Size::new(px(320.0), px(240.0)))
         .initial(TestRoute::Home)
@@ -512,6 +514,7 @@ fn facade_app_boots_and_wires_navigation_stores_toasts_and_layout(cx: &mut TestA
 #[gpui::test]
 fn facade_exposes_shell_registration_aliases(cx: &mut TestAppContext) {
     let app = greece::App::new("dev.greece.e2e-aliases")
+        .storage("default", greece::MemoryStorage::default())
         .initial(TestRoute::Home)
         .register_shell(WorkspaceShell::new())
         .register_shell_with(|_| greece::FullscreenShell::new())
