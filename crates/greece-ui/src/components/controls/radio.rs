@@ -30,7 +30,6 @@ use gpui::{
 };
 
 
-use super::switch::state_amount;
 use super::toggle::Toggle;
 use crate::Block;
 use crate::blocks::behavior::TabStop as RovingStop;
@@ -88,7 +87,7 @@ impl Radio {
 impl RenderOnce for Radio {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let selected = self.selected;
-        let amount = state_amount(self.toggle.id(), selected, window, cx).clamp(0.0, 1.0);
+        let amount = self.toggle.state_amount(selected, window, cx).clamp(0.0, 1.0);
         let theme = cx.theme();
         let metrics = &theme.metrics;
         let ring = metrics.font_size_lg;

@@ -32,7 +32,7 @@ use crate::blocks::visual::{EdgeFade, FadeEdge};
 use crate::blocks::motion::glides;
 use crate::blocks::{Scope, Slot};
 use crate::components::scroll::{ScrollKey, SmoothScroll};
-use crate::motion::MotionSettings;
+use crate::motion::MotionContextExt as _;
 use crate::blocks::{Border, ControlData, Layer, Radius, Shape, Transitions};
 use crate::components::style::StateStyle;
 use crate::msg::Msg;
@@ -134,7 +134,7 @@ impl RenderOnce for Carousel {
             .clone();
         glide.tick(window, cx);
         // Pages started while motion is off must not leave a glide running.
-        let smooth = glides(&cx.theme().motion, &MotionSettings::from_app(cx)).then_some(glide);
+        let smooth = glides(&cx.theme().motion, &cx.motion_settings()).then_some(glide);
         if handle.bounds().size.width == Pixels::ZERO {
             // Sizes are known only after the first layout: draw once more.
             window.request_animation_frame();

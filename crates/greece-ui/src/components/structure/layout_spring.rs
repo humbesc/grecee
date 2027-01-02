@@ -10,7 +10,7 @@ use gpui::{App, ElementId, Window};
 
 use crate::blocks::motion::Transitions;
 use crate::blocks::{Scope, Slot};
-use crate::motion::{MotionSettings, Smooth, Sprung};
+use crate::motion::{MotionContextExt as _, Smooth, Sprung};
 use crate::theme::{Intent, Motion, ThemeContextExt as _};
 
 /// Longest step fed to the spring, so a stalled frame cannot jump.
@@ -35,7 +35,7 @@ pub(super) fn width(
     cx: &mut App,
 ) -> Option<f32> {
     let theme = cx.theme().motion.clone();
-    let settings = MotionSettings::from_app(cx);
+    let settings = cx.motion_settings();
     let mut transitions = Transitions::none();
     transitions.set(Intent::Layout, theme.get(Intent::Layout));
     let motion = transitions.resolve(Intent::Layout, &theme, &settings);

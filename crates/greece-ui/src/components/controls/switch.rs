@@ -22,34 +22,8 @@ use gpui::{App, ElementId, Role, StyleRefinement, Window, div, px};
 use super::toggle::Toggle;
 use crate::Block;
 use crate::components::style::StateStyle;
-use crate::blocks::motion::{Animator, Transitions};
-use crate::blocks::Scope;
 use crate::msg::Msg;
-use crate::theme::{Intent, ThemeContextExt as _};
-
-/// How far the State channel of a chosen control has moved: `0.0` off, `1.0` on.
-///
-/// Shares the control's keyed animator (`Slot::Motion`) with `ControlData::wire`, so the
-/// level defaults (`Transitions::chosen`) apply. With reduced motion, a theme with motion
-/// off or a caller `.still()` there is no channel and the value is the target at once.
-// shortcut: uses `Transitions::chosen()`, not the caller's set on the toggle; upgrade when
-// `Toggle` exposes its animator (REQUEST in /tmp/greece-reports/requests.md).
-pub(super) fn state_amount(id: &ElementId, on: bool, window: &mut Window, cx: &mut App) -> f32 {
-    let target = f32::from(u8::from(on));
-    let scope = Scope::new(id);
-    let rest = move |intent| if intent == Intent::State { target } else { 0.0 };
-    let Some(animator) = Animator::get(&scope, &Transitions::chosen(), rest, window, cx) else {
-        return target;
-    };
-    animator.update(cx, |a, cx| {
-        if !a.drives(Intent::State) {
-            return target;
-        }
-        a.set(Intent::State, target);
-        a.tick(window, cx);
-        a.amount(Intent::State)
-    })
-}
+use crate::theme::ThemeContextExt as _;
 
 /// Left edge of the thumb between its `off` and `on` edges, for `position` in `0..=1`.
 fn thumb_left(position: f32, off: f32, on: f32) -> f32 {
@@ -95,7 +69,7 @@ impl Switch {
 
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let position = state_amount(self.toggle.id(), self.on, window, cx).clamp(0.0, 1.0);
+        let position = self.toggle.state_amount(self.on, window, cx).clamp(0.0, 1.0);
         let thumb_selector = format!("{}-thumb", self.toggle.id());
         let theme = cx.theme();
         let metrics = &theme.metrics;

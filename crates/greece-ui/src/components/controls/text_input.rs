@@ -26,6 +26,7 @@
 //! it does not blink. Upgrade when gpui exposes shaped text offsets to
 //! elements.
 
+use crate::blocks::{Scope, Slot};
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -259,7 +260,7 @@ impl TextInput {
 impl RenderOnce for TextInput {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let selection = window.use_keyed_state((self.base.control.id.clone(), "selection"), cx, |_, _| {
+        let selection = Scope::new(&self.base.control.id).slot(Slot::Selection, window, cx, |_, _| {
             Selection::END
         });
         self.base.control.own_focus = true;

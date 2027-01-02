@@ -22,6 +22,7 @@
 //! Swipe::new("pager").on_swipe(|dir, _, _| { /* turn the page */ }).child(page)
 //! ```
 
+use crate::blocks::{Scope, Slot};
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -126,7 +127,7 @@ impl Swipe {
 
 impl RenderOnce for Swipe {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_keyed_state((self.id.clone(), "swipe"), cx, |_, _| {
+        let state = Scope::new(&self.id).slot(Slot::Part("swipe"), window, cx, |_, _| {
             SwipeTracker::default()
         });
         // shortcut: the distance is a spacing token (`spacing_6` x 2), not a

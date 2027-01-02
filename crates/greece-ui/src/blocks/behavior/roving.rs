@@ -6,6 +6,7 @@
 //! shortcut: `typeahead` is only a flag here; matching labels needs the item
 //! text, so the menu keeps its own `typeahead` until it adopts this block.
 
+use crate::blocks::{Scope, Slot};
 use gpui::{App, ElementId, Entity, FocusHandle, KeyDownEvent, Modifiers, Window};
 
 use super::{Axis, Edge, KeyIntent, Stepper, TextDir};
@@ -68,7 +69,7 @@ impl Roving {
     /// The keyed state of this set, with one handle per item in `Handles` mode.
     /// Call in render only (keyed state panics elsewhere); hand the clone to handlers.
     pub fn state(&self, window: &mut Window, cx: &mut App) -> Entity<RovingState> {
-        let state = window.use_keyed_state((self.id.clone(), "roving"), cx, |_, _| RovingState {
+        let state = Scope::new(&self.id).slot(Slot::Roving, window, cx, |_, _| RovingState {
             active: None,
             handles: Vec::new(),
         });

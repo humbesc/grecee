@@ -190,3 +190,16 @@ pub fn set_reduce_motion(cx: &mut App, reduce_motion: impl Into<ReduceMotion>) {
     settings.reduce_motion = reduce_motion.into();
     cx.set_global(settings);
 }
+
+/// `cx.motion_settings()`: the current [`MotionSettings`], so components do not
+/// read the globals themselves (design 6.10).
+pub trait MotionContextExt {
+    /// The application-wide motion settings.
+    fn motion_settings(&self) -> MotionSettings;
+}
+
+impl MotionContextExt for App {
+    fn motion_settings(&self) -> MotionSettings {
+        MotionSettings::from_app(self)
+    }
+}

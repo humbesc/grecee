@@ -24,6 +24,7 @@
 //!     .child(card)
 //! ```
 
+use crate::blocks::{Scope, Slot};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -243,7 +244,7 @@ fn fire(state: &StateHandle, at: Point<Pixels>, hooks: &Hooks, window: &mut Wind
 impl RenderOnce for LongPress {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state =
-            window.use_keyed_state((self.id.clone(), "press"), cx, |_, _| PressState::default());
+            Scope::new(&self.id).slot(Slot::Press, window, cx, |_, _| PressState::default());
         let (open, pointer) = {
             let s = state.read(cx);
             (s.open, s.pointer)

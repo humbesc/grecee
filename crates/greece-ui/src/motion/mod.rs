@@ -49,6 +49,7 @@ pub use hover::HoverFade;
 pub use presence::{Presence, PresencePhase};
 pub use press::{PressScale, PressStrength};
 pub use settings::{
+    MotionContextExt,
     DEFAULT_EFFECT_DURATION, MotionPace, MotionSettings, ReduceMotion, set_motion_pace,
     set_reduce_motion,
 };

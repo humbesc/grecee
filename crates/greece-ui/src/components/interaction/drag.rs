@@ -16,6 +16,7 @@
 //! DropTarget::<usize>::new("slot-3").allow_into(true).on_drop(|from, place, _, _| {}).child(row)
 //! ```
 
+use crate::blocks::{Scope, Slot};
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -286,8 +287,9 @@ impl<T: 'static> DropTarget<T> {
 impl<T: 'static> RenderOnce for DropTarget<T> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state =
-            window.use_keyed_state(
-                (self.id.clone(), "drop-place"),
+            Scope::new(&self.id).slot(
+                Slot::Part("drop-place"),
+                window,
                 cx,
                 |_, _| None::<DropPlace>,
             );
