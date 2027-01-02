@@ -82,7 +82,8 @@ impl Modules {
     }
 
     /// Refreshes state that depends on the app (registries, globals).
-    pub fn sync(&mut self, cx: &App, app_width: AppWidth) {
+    pub fn sync(&mut self, cx: &mut App, app_width: AppWidth) {
+        resize::sync_facts(self, cx);
         let user_left = self.user_left_supplied();
         if let Some(nav) = &mut self.nav {
             nav.sync(cx, user_left, app_width);

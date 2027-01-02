@@ -51,6 +51,25 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     };
 
     let eager = args.eager;
+    let name_expr = match args.id {
+        Some(id) => quote! { #id },
+        None => quote! {{
+            // Default name: "<module>::Enum::Variant". It is leaked once per
+            // registration, which happens once at startup.
+            fn __route_name<R>(route: &R) -> &'static str
+            where
+                R: ::greece_core::routing::Route + ::greece_core::routing::RouteRegistration,
+            {
+                let key = ::greece_core::routing::Route::route_key(route);
+                R::route_entries()
+                    .into_iter()
+                    .find(|(entry, _)| *entry == key)
+                    .map_or("", |(_, name)| name)
+            }
+            let __joined = ::std::format!("{}::{}", ::core::module_path!(), __route_name(&__route));
+            &*::std::boxed::Box::leak(__joined.into_boxed_str())
+        }},
+    };
 
     Ok(quote! {
         impl #name {
@@ -67,6 +86,7 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                 let __route = #route;
                 let __route_for_factory = ::core::clone::Clone::clone(&__route);
                 ::greece_core::screen::ScreenReg {
+                    name: #name_expr,
                     key: ::greece_core::routing::Route::route_key(&__route),
                     shell: #shell,
                     factory: ::std::boxed::Box::new(Self::factory),
@@ -88,6 +108,7 @@ struct ScreenArgs {
     shell: Option<LitStr>,
     eager: bool,
     init: Option<Path>,
+    id: Option<LitStr>,
 }
 
 impl ScreenArgs {
@@ -97,6 +118,7 @@ impl ScreenArgs {
             shell: None,
             eager: false,
             init: None,
+            id: None,
         };
 
         for attr in attrs.iter().filter(|attr| attr.path().is_ident("screen")) {
@@ -116,6 +138,12 @@ impl ScreenArgs {
                 } else if meta.path.is_ident("eager") {
                     args.eager = parse_bool_flag(&meta)?;
                     Ok(())
+                } else if meta.path.is_ident("id") {
+                    if args.id.is_some() {
+                        return Err(meta.error("duplicate `id` screen attribute"));
+                    }
+                    args.id = Some(meta.value()?.parse::<LitStr>()?);
+                    Ok(())
                 } else if meta.path.is_ident("init") {
                     if args.init.is_some() {
                         return Err(meta.error("duplicate `init` screen attribute"));
@@ -128,7 +156,7 @@ impl ScreenArgs {
                     Ok(())
                 } else {
                     Err(meta.error(
-                        "unsupported screen attribute; expected `route`, `shell`, `eager`, or `init`",
+                        "unsupported screen attribute; expected `route`, `shell`, `eager`, `init`, or `id`",
                     ))
                 }
             })?;

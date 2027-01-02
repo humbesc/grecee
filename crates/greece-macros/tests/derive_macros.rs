@@ -177,6 +177,7 @@ pub mod screen {
     use crate::shell::ShellId;
 
     pub struct ScreenReg {
+        pub name: &'static str,
         pub key: RouteKey,
         pub shell: ShellId,
         pub factory: Box<dyn Fn(&mut App) -> AnyView>,

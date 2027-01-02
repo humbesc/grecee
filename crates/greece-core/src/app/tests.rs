@@ -89,6 +89,7 @@ macro_rules! test_screen {
             fn reg() -> ScreenReg {
                 let route = $route;
                 ScreenReg {
+                    name: "",
                     key: Route::route_key(&route),
                     shell: ShellId::DEFAULT,
                     factory: Box::new(|cx| AnyView::from(cx.new(|_| Self::default()))),
@@ -1339,6 +1340,7 @@ struct OverrideHomeScreen {
 impl OverrideHomeScreen {
     fn reg() -> ScreenReg {
         ScreenReg {
+            name: "",
             key: Route::route_key(&TestRoute::Home),
             shell: ShellId::DEFAULT,
             factory: Box::new(|cx| AnyView::from(cx.new(|_| Self::default()))),
@@ -1584,6 +1586,7 @@ struct RecordingScreen;
 impl RecordingScreen {
     fn reg() -> ScreenReg {
         ScreenReg {
+            name: "",
             key: Route::route_key(&TestRoute::Settings),
             shell: ShellId::from_static("Recording"),
             factory: Box::new(|cx| AnyView::from(cx.new(|_| Self))),
@@ -1799,6 +1802,7 @@ fn workspace_renders_screen_footing_and_shell_controls(cx: &mut TestAppContext) 
             )
         })
         .route_with::<BarScreen>(ScreenReg {
+            name: "",
             key: Route::route_key(&TestRoute::Home),
             shell: ShellId::DEFAULT,
             factory: Box::new(|cx| AnyView::from(cx.new(|_| BarScreen))),

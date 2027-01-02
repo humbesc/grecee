@@ -1,10 +1,14 @@
 //! The resize module: drag handles, limits and dynamic size caps.
 
 use crate::shell::{
-    MIN_CONTENT_GUTTER, Region, RegionResize, RegionResizer, ResizeHandleStyle, clamp_inline_size,
+    MIN_CONTENT_GUTTER, Region, RegionResize, RegionResizer, ResizeHandleStyle, ShellId,
+    clamp_inline_size,
 };
 use gpui::{AnyElement, App, IntoElement, Pixels, Window, px};
 use greece_ui::ThemeContextExt;
+use greece_ui::ui_memory::{UiKey, recall, remember};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::shell::kit::updater::Updater;
 
@@ -42,6 +46,79 @@ impl AvailableSize {
     }
 }
 
+/// Key of the nav's set of folded group labels.
+fn folded_key() -> UiKey {
+    UiKey::new(["nav", "groups", "folded"])
+}
+
+/// Restores shell facts the first time each is seen and saves changes after.
+///
+/// Called once per frame from [`Modules::sync`](super::Modules::sync). A fact
+/// of the wrong shape (NaN, a string for a number) is ignored; a size is
+/// clamped by the resizer's own limits (8.6).
+pub(super) fn sync_facts(modules: &mut super::Modules, cx: &mut App) {
+    let super::Modules {
+        resize, sides, nav, ..
+    } = modules;
+    for region in [Region::Left, Region::Right] {
+        let size_key = resize.fact_key(region, "size");
+        if resize.resizer.is_resizable(region) {
+            if resize.facts.sizes.insert(region) {
+                if let Some(size) = recall::<f32>(&size_key, cx).filter(|s| s.is_finite() && *s > 0.0)
+                {
+                    resize.resizer.resize_region(region, px(size));
+                }
+                if let Some(size) = resize.resizer.resized_inline_size(region) {
+                    resize.facts.seed(&size_key, &size.as_f32());
+                }
+            }
+            if let Some(size) = resize.resizer.resized_inline_size(region) {
+                resize.facts.publish(&size_key, &size.as_f32(), cx);
+            }
+        }
+        let Some(sides) = sides.as_mut() else {
+            continue;
+        };
+        if !sides.has_default_region(region) {
+            continue;
+        }
+        let open_key = resize.fact_key(region, "open");
+        let hidden_key = resize.fact_key(region, "hidden_by_drag");
+        if resize.facts.panels.insert(region) {
+            if let Some(open) = recall::<bool>(&open_key, cx) {
+                sides.restore_open(region, open);
+            }
+            if let Some(hidden) = recall::<bool>(&hidden_key, cx) {
+                sides.restore_hidden_by_drag(region, hidden);
+            }
+            if let Some(open) = sides.default_open(region) {
+                resize.facts.seed(&open_key, &open);
+            }
+            if sides.is_adaptive(region) {
+                resize.facts.seed(&hidden_key, &sides.hidden_by_drag(region));
+            }
+        }
+        if let Some(open) = sides.default_open(region) {
+            resize.facts.publish(&open_key, &open, cx);
+        }
+        if sides.is_adaptive(region) {
+            let hidden = sides.hidden_by_drag(region);
+            resize.facts.publish(&hidden_key, &hidden, cx);
+        }
+    }
+    if let Some(nav) = nav.as_mut() {
+        let key = folded_key();
+        if !resize.facts.nav {
+            resize.facts.nav = true;
+            if let Some(labels) = recall::<Vec<String>>(&key, cx) {
+                nav.restore_folded(labels);
+            }
+            resize.facts.seed(&key, &nav.folded_labels());
+        }
+        resize.facts.publish(&key, &nav.folded_labels(), cx);
+    }
+}
+
 /// Resize state shared by the side panels and the nav.
 ///
 /// Usable alone: a shell with one resizable panel needs no `Sides`.
@@ -49,6 +126,41 @@ impl AvailableSize {
 pub struct Resize {
     resizer: RegionResizer,
     style: Option<ResizeHandleStyle>,
+    /// Names the shell in saved facts (`shell/<id>/<region>/...`).
+    shell: ShellId,
+    facts: Facts,
+}
+
+/// What was restored and what was last handed to [`UiMemory`](greece_ui::ui_memory::UiMemory).
+///
+/// Facts are saved by comparing the live state with `last` once per frame, so
+/// the code that changes a size or an open state needs no save call (8.4).
+#[derive(Clone, Default)]
+struct Facts {
+    last: BTreeMap<String, serde_json::Value>,
+    sizes: BTreeSet<Region>,
+    panels: BTreeSet<Region>,
+    nav: bool,
+}
+
+impl Facts {
+    /// Remembers `value` unless it is what was already remembered or restored.
+    fn publish<T: Serialize>(&mut self, key: &UiKey, value: &T, cx: &mut App) {
+        let Ok(json) = serde_json::to_value(value) else {
+            return;
+        };
+        if self.last.get(key.as_str()) != Some(&json) {
+            self.last.insert(key.as_str().to_owned(), json);
+            remember(key, value, cx);
+        }
+    }
+
+    /// Marks `value` as already stored, so a restore is not written back.
+    fn seed<T: Serialize>(&mut self, key: &UiKey, value: &T) {
+        if let Ok(json) = serde_json::to_value(value) {
+            self.last.insert(key.as_str().to_owned(), json);
+        }
+    }
 }
 
 impl Default for Resize {
@@ -67,7 +179,21 @@ impl Resize {
         Self {
             resizer,
             style: None,
+            shell: ShellId::DEFAULT,
+            facts: Facts::default(),
         }
+    }
+
+    /// Names the shell these facts belong to. Two shells with one name share
+    /// their saved sizes.
+    pub fn set_shell(&mut self, shell: ShellId) {
+        self.shell = shell;
+    }
+
+    /// Key of a shell fact: `shell/<shell id>/<region>/<fact>`. The id is
+    /// escaped as one segment, so a `/` in it cannot split the path.
+    pub fn fact_key(&self, region: Region, fact: &str) -> UiKey {
+        UiKey::new(["shell", self.shell.as_str(), region.name(), fact])
     }
 
     /// Declares whether `region` can be resized by the user.
