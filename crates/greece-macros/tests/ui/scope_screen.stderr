@@ -1,0 +1,5 @@
+error: `scope = "screen"` is not supported in v1: per-screen UI state is saved by the framework in ui.json
+ --> tests/ui/scope_screen.rs:3:30
+  |
+3 | #[persist(key = "k", scope = "screen")]
+  |                              ^^^^^^^^

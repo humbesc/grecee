@@ -1,0 +1,5 @@
+error: `version` must be 1 or more (versions start at 1)
+ --> tests/ui/version_zero.rs:3:32
+  |
+3 | #[persist(key = "k", version = 0)]
+  |                                ^

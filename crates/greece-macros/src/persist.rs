@@ -22,6 +22,7 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
     let args = PersistArgs::parse(&input.attrs, input.ident.span())?;
     let name = &input.ident;
     let mut persisted = Vec::new();
+    let mut secrets: Vec<(syn::Ident, bool)> = Vec::new();
     if let Data::Struct(data) = &input.data {
         for field in &data.fields {
             if let Some(field_attr) = persist_field_attr(field)? {
@@ -32,16 +33,15 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
                     ));
                 };
                 if field_attr.secret {
-                    return Err(syn::Error::new(
-                        field.span(),
-                        "`#[persist(secret)]` is not implemented yet",
-                    ));
+                    let optional = secret_kind(&field.ty)?;
+                    secrets.push((field_name.clone(), optional));
+                } else {
+                    persisted.push((field_name.clone(), field.ty.clone()));
                 }
-                persisted.push((field_name.clone(), field.ty.clone()));
             }
         }
     }
-    if persisted.is_empty() {
+    if persisted.is_empty() && secrets.is_empty() {
         return Err(syn::Error::new(
             input.ident.span(),
             "#[derive(Persist)] requires at least one #[persist] field",
@@ -118,14 +118,20 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
         },
         None => quote! {},
     };
+    let secret_code = secret_methods(&secrets);
     let key = &args.key;
     let version = args.version;
     let storage = &args.storage;
 
     Ok(quote! {
       const _: () = {
+        const __KEY: &str = #key;
+        const _: () = ::core::assert!(
+            ::greece_core::persistence::valid_key(__KEY),
+            "invalid #[persist(key = \"..\")]: use 1-48 chars of a-z, 0-9, `-`, `_`; no `--`; not a reserved Windows name",
+        );
         impl ::greece_core::persistence::Persist for #name {
-            const KEY: &'static str = #key;
+            const KEY: &'static str = __KEY;
             const VERSION: u32 = #version;
             const SCOPE: ::greece_core::persistence::Scope = #scope;
             const STORAGE: &'static str = #storage;
@@ -166,9 +172,88 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
             }
 
             #migrate
+            #secret_code
         }
       };
     })
+}
+
+/// Returns `true` for `Option<String>`, `false` for `String`; anything else is an error.
+fn secret_kind(ty: &syn::Type) -> Result<bool> {
+    let last = match ty {
+        syn::Type::Path(path) if path.qself.is_none() => path.path.segments.last(),
+        _ => None,
+    };
+    if let Some(segment) = last {
+        match (&segment.arguments, segment.ident.to_string().as_str()) {
+            (syn::PathArguments::None, "String") => return Ok(false),
+            (syn::PathArguments::AngleBracketed(args), "Option") if args.args.len() == 1 => {
+                if let syn::GenericArgument::Type(syn::Type::Path(inner)) = &args.args[0] {
+                    if inner.path.is_ident("String") {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Err(syn::Error::new(
+        ty.span(),
+        "`#[persist(secret)]` only works on `String` or `Option<String>` fields",
+    ))
+}
+
+fn secret_methods(secrets: &[(syn::Ident, bool)]) -> TokenStream {
+    if secrets.is_empty() {
+        return quote! {};
+    }
+    let fields = secrets.iter().map(|(field, optional)| {
+        let name = field.to_string();
+        quote! { ::greece_core::persistence::SecretField { name: #name, optional: #optional } }
+    });
+    let taken = secrets.iter().map(|(field, optional)| {
+        let name = field.to_string();
+        if *optional {
+            quote! { (#name, ::core::clone::Clone::clone(&self.#field)) }
+        } else {
+            quote! { (#name, ::core::option::Option::Some(::core::clone::Clone::clone(&self.#field))) }
+        }
+    });
+    let puts = secrets.iter().map(|(field, optional)| {
+        let name = field.to_string();
+        if *optional {
+            quote! { #name => self.#field = value, }
+        } else {
+            quote! {
+                #name => if let ::core::option::Option::Some(value) = value {
+                    self.#field = value;
+                },
+            }
+        }
+    });
+    quote! {
+        fn secrets() -> &'static [::greece_core::persistence::SecretField] {
+            &[#(#fields,)*]
+        }
+
+        fn take_secrets(&self) -> ::std::vec::Vec<(
+            &'static str,
+            ::core::option::Option<::std::string::String>,
+        )> {
+            ::std::vec![#(#taken,)*]
+        }
+
+        fn put_secret(
+            &mut self,
+            name: &str,
+            value: ::core::option::Option<::std::string::String>,
+        ) {
+            match name {
+                #(#puts)*
+                _ => {}
+            }
+        }
+    }
 }
 
 struct PersistFieldArgs {
@@ -259,7 +344,10 @@ impl PersistArgs {
                     let lit = meta.value()?.parse::<LitStr>()?;
                     let value = lit.value();
                     if value == "screen" {
-                        return Err(meta.error("`scope = \"screen\"` is not supported in v1"));
+                        return Err(syn::Error::new(
+                            lit.span(),
+                            "`scope = \"screen\"` is not supported in v1: per-screen UI state is saved by the framework in ui.json",
+                        ));
                     }
                     if value != "app" && value != "user" {
                         return Err(meta.error("`scope` must be `app` or `user`"));
@@ -284,63 +372,6 @@ impl PersistArgs {
                 "#[persist] requires `key = \"...\"`",
             )
         })?;
-        let value = key.value();
-        if value.is_empty() {
-            return Err(syn::Error::new(
-                key.span(),
-                "persistent store key cannot be empty",
-            ));
-        }
-        if value.len() > 48 {
-            return Err(syn::Error::new(
-                key.span(),
-                "persistent store key cannot exceed 48 bytes",
-            ));
-        }
-        if value.contains("--") {
-            return Err(syn::Error::new(
-                key.span(),
-                "persistent store key cannot contain `--`",
-            ));
-        }
-        if !value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-' || byte == b'_'
-        }) {
-            return Err(syn::Error::new(
-                key.span(),
-                "persistent store key must use lowercase ASCII letters, digits, `-`, and `_`",
-            ));
-        }
-        if matches!(
-            value.to_ascii_lowercase().as_str(),
-            "con"
-                | "prn"
-                | "aux"
-                | "nul"
-                | "com1"
-                | "com2"
-                | "com3"
-                | "com4"
-                | "com5"
-                | "com6"
-                | "com7"
-                | "com8"
-                | "com9"
-                | "lpt1"
-                | "lpt2"
-                | "lpt3"
-                | "lpt4"
-                | "lpt5"
-                | "lpt6"
-                | "lpt7"
-                | "lpt8"
-                | "lpt9"
-        ) {
-            return Err(syn::Error::new(
-                key.span(),
-                "persistent store key cannot be a reserved Windows filename",
-            ));
-        }
         Ok(Self {
             key,
             version,
@@ -348,42 +379,5 @@ impl PersistArgs {
             scope,
             storage,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::expand;
-
-    #[test]
-    fn secret_persistence_is_a_compile_error() {
-        let input: syn::DeriveInput = syn::parse_quote! {
-            #[persist(key = "secret-test")]
-            struct SecretStore {
-                #[persist(secret)]
-                token: String,
-            }
-        };
-
-        let error = expand(&input).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("`#[persist(secret)]` is not implemented yet")
-        );
-    }
-
-    #[test]
-    fn persistent_keys_reject_path_and_reserved_names() {
-        for key in ["../escape", "con", "contains--separator", "Uppercase"] {
-            let input: syn::DeriveInput = syn::parse_quote! {
-                #[persist(key = #key)]
-                struct KeyStore {
-                    #[persist]
-                    value: String,
-                }
-            };
-            assert!(expand(&input).is_err(), "accepted invalid key {key}");
-        }
     }
 }

@@ -1,0 +1,5 @@
+error: `version` must be an integer literal, for example `version = 2`
+ --> tests/ui/version_string.rs:3:32
+  |
+3 | #[persist(key = "k", version = "2")]
+  |                                ^^^
