@@ -13,8 +13,8 @@ pub fn expand(input: &DeriveInput) -> Result<TokenStream> {
         }
     }
     if !input.generics.params.is_empty() {
-        return Err(syn::Error::new(
-            input.generics.span(),
+        return Err(syn::Error::new_spanned(
+            &input.generics,
             "#[derive(Persist)] does not support generic structs",
         ));
     }
@@ -364,13 +364,11 @@ impl PersistArgs {
             })?;
         }
         let key = key.ok_or_else(|| {
-            syn::Error::new(
-                attrs
-                    .iter()
-                    .find(|attr| attr.path().is_ident("persist"))
-                    .map_or(fallback_span, syn::spanned::Spanned::span),
-                "#[persist] requires `key = \"...\"`",
-            )
+            let msg = "#[persist] requires `key = \"...\"`";
+            match attrs.iter().find(|attr| attr.path().is_ident("persist")) {
+                Some(attr) => syn::Error::new_spanned(attr, msg),
+                None => syn::Error::new(fallback_span, msg),
+            }
         })?;
         Ok(Self {
             key,
