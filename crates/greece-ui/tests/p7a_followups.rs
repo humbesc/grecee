@@ -91,9 +91,9 @@ fn thumb_drag_moves_the_offset_like_before() {
     let delta = 10.0_f32;
     let expected = delta * max / (track - thumb);
 
-    // The Always bar fades in on the wall clock (FrameClock uses Instant); the thumb is only built once it is visible.
+    // The Always bar fades in on gpui's clock; the thumb is only built once it is visible.
     for _ in 0..10 {
-        std::thread::sleep(Duration::from_millis(30));
+        visual.executor().advance_clock(Duration::from_millis(30));
         settle(&mut visual);
     }
     // gpui hit-tests a press against the last known pointer position, so hover the thumb first.

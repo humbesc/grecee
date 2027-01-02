@@ -4,6 +4,7 @@ use gpui::{
     Context, InteractiveElement as _, IntoElement, ParentElement, Render, ScrollHandle, Styled,
     TestAppContext, VisualTestContext, Window, div, px,
 };
+use gpui::TestBackgroundExecutorExt as _;
 use greece_ui::{ScrollArea, ScrollbarMode};
 
 struct Host {
@@ -43,9 +44,9 @@ fn check(both: bool) {
         both,
     });
     let mut vcx = VisualTestContext::from_window(window.into(), &cx);
-    // The bar fades in on real time (Instant), so give it frames to do so.
+    // The bar fades in on gpui's clock, so advance it and give it frames.
     for _ in 0..12 {
-        std::thread::sleep(std::time::Duration::from_millis(60));
+        vcx.executor().advance_clock(std::time::Duration::from_millis(60));
         vcx.update(|w, cx| {
             w.refresh();
             w.draw(cx).clear(cx);
