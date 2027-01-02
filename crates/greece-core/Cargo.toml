@@ -13,8 +13,13 @@ tokio.workspace = true
 futures.workspace = true
 log.workspace = true
 greece-ui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 proptest.workspace = true
 greece-macros.workspace = true
+tempfile.workspace = true

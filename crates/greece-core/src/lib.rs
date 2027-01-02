@@ -10,6 +10,7 @@ pub mod layout;
 pub mod motion;
 pub mod nav;
 pub mod overlay;
+pub mod persistence;
 pub mod room;
 pub mod routing;
 pub mod screen;
@@ -39,12 +40,19 @@ pub use nav::{
     RouteFactory, clear_nav_bar_renderer_factory, set_nav_bar_renderer_factory,
 };
 pub use overlay::{AnyOverlay, IntoDialog, Overlay, Overlays};
+pub use persistence::{
+    Envelope, FileStorage, MemoryStorage, Persist, PersistError, Scope, Storage, StorageError,
+    StoreKey, reset as reset_persisted, save as save_persisted, save_all as save_all_persisted,
+    set_user as set_persistence_user,
+};
 pub use room::{AppWidth, Breakpoints, Room, Steady};
 pub use routing::{
     AnyRoute, NavigationEvent, Route, RouteKey, RouteRegistration, Router, RouterHandle, amend,
     back, can_go_back, can_go_forward, forward, navigate, navigate_boxed, replace,
 };
 pub use screen::{Screen, ScreenHandle, ScreenLifecycle, ScreenReg};
+pub use serde;
+pub use serde_json;
 pub use shell::{
     BehaviorMap, Footing, FullscreenShell, MIN_CONTENT_GUTTER, Panel, PanelSpring, Region,
     RegionBehavior, RegionEdge, RegionGeometry, RegionOverrides, RegionResize, RegionResizer,

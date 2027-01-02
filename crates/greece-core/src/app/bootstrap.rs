@@ -26,9 +26,16 @@ pub(super) fn run(app: App, cx: &mut GpuiApp) {
         theme,
         ftl_dir,
         nav_bar,
+        storages,
+        state_dir,
     } = app;
 
+    let mut stores = stores;
+    stores.insert(0, crate::persistence::ui_state::store_def());
     install_globals(cx, &routes, ftl_dir, theme);
+    crate::persistence::init(cx, &bundle_id, storages, state_dir, &stores);
+    let io = Io::new();
+    cx.set_global(io.clone());
 
     let initial = initial.expect("greece: App requires an initial route");
     let initial_route = (initial.make)();
@@ -46,10 +53,18 @@ pub(super) fn run(app: App, cx: &mut GpuiApp) {
     // `init_stores` performs the topological sort and installs the
     // session-end hooks global.
     let _ = store::init_stores(cx, stores);
+    crate::persistence::ui_state::install(cx);
     let session_end = store::init_session(cx);
 
-    let io = Io::new();
-    cx.set_global(io.clone());
+    cx.set_quit_mode(gpui::QuitMode::LastWindowClosed);
+    cx.on_window_closed(|cx, _window| crate::persistence::save_all(cx))
+        .detach();
+    cx.on_app_quit(|cx| {
+        crate::persistence::save_all(cx);
+        async {}
+    })
+    .detach();
+
     let toasts = toast::init_toasts(cx);
 
     let shell_host = build_shell_host(cx, shells, nav_bar, breakpoints);

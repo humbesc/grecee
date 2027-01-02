@@ -228,6 +228,31 @@ impl App {
         self
     }
 
+    /// Registers a store that is loaded and automatically autosaved.
+    pub fn persisted<S>(mut self) -> Self
+    where
+        S: Store + greece_core::persistence::Persist,
+    {
+        self.inner = self.inner.persisted::<S>();
+        self
+    }
+
+    /// Registers a named persistence storage backend.
+    pub fn storage(
+        mut self,
+        name: impl Into<String>,
+        storage: impl greece_core::persistence::Storage,
+    ) -> Self {
+        self.inner = self.inner.storage(name, storage);
+        self
+    }
+
+    /// Overrides the default persistence state directory.
+    pub fn state_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.inner = self.inner.state_dir(dir);
+        self
+    }
+
     /// Sets the responsive breakpoints used by shells.
     pub fn breakpoints(mut self, breakpoints: greece_core::Breakpoints) -> Self {
         self.inner = self.inner.breakpoints(breakpoints);

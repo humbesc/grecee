@@ -31,6 +31,11 @@ unic-langid = { version = "0.9", features = ["macros"] }
 proptest = { version = "1.12", features = ["attr-macro"] }
 futures = "0.3"
 log = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+dirs = "6.0"
+sha2 = "0.10"
+tempfile = "3.27"
 
 tokio = { version = "1.54", features = [
     "rt-multi-thread",

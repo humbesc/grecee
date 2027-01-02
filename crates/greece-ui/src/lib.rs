@@ -17,6 +17,7 @@ pub mod surface;
 #[cfg(feature = "test-support")]
 pub mod testing;
 pub mod theme;
+pub mod ui_memory;
 
 pub use a11y::{
     A11yList, A11yListItemExt, ListA11y, compound_accessibility_id, compound_id, focus_or_fallback,

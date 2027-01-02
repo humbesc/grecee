@@ -94,6 +94,7 @@ use proc_macro::TokenStream;
 use syn::{DeriveInput, parse_macro_input};
 
 mod block;
+mod persist;
 mod route;
 mod screen;
 mod store;
@@ -148,6 +149,15 @@ pub fn derive_screen(input: TokenStream) -> TokenStream {
 pub fn derive_store(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     store::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Derive JSON persistence for a store struct.
+#[proc_macro_derive(Persist, attributes(persist))]
+pub fn derive_persist(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    persist::expand(&input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

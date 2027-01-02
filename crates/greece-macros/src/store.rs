@@ -63,6 +63,16 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             }
         }
     });
+    let deps_impl = if args.deps.is_empty() {
+        quote! {}
+    } else {
+        let deps = &args.deps;
+        quote! {
+            fn deps() -> Vec<::core::any::TypeId> {
+                vec![#(::core::any::TypeId::of::<#deps>(),)*]
+            }
+        }
+    };
 
     Ok(quote! {
         #[doc(hidden)]
@@ -103,6 +113,7 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                 __cx.set_global(#global_ident { entity: __entity });
             }
 
+            #deps_impl
             #on_session_end
         }
     })
@@ -111,6 +122,7 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
 struct StoreArgs {
     init: Option<Path>,
     on_session_end: Option<Path>,
+    deps: Vec<Path>,
 }
 
 impl StoreArgs {
@@ -118,6 +130,7 @@ impl StoreArgs {
         let mut args = Self {
             init: None,
             on_session_end: None,
+            deps: Vec::new(),
         };
 
         for attr in attrs.iter().filter(|attr| attr.path().is_ident("greece")) {
@@ -142,9 +155,24 @@ impl StoreArgs {
                     })?;
                     args.init = Some(path);
                     Ok(())
+                } else if meta.path.is_ident("deps") {
+                    let lit = meta.value()?.parse::<LitStr>()?;
+                    for item in lit
+                        .value()
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|item| !item.is_empty())
+                    {
+                        let path = syn::parse_str::<Path>(item).map_err(|_| {
+                            syn::Error::new(lit.span(), "`deps` must contain comma-separated paths")
+                        })?;
+                        args.deps.push(path);
+                    }
+                    Ok(())
                 } else {
-                    Err(meta
-                        .error("unsupported store attribute; expected `on_session_end` or `init`"))
+                    Err(meta.error(
+                        "unsupported store attribute; expected `on_session_end`, `init`, or `deps`",
+                    ))
                 }
             })?;
         }
