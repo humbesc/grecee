@@ -1,5 +1,6 @@
 //! Accessibility tests for the interaction group.
 
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{
     Context, IntoElement, ParentElement, Render, Role, Styled, TestAppContext, VisualTestContext,
     Window, div,

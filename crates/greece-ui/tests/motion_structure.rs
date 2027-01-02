@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gpui::TestBackgroundExecutorExt as _;
 use gpui::{Context, Entity, IntoElement, ParentElement, Render, TestAppContext, VisualTestContext, Window, div};
 use greece_ui::motion::set_reduce_motion;
 use greece_ui::{Msg, Tab, Tabs};
